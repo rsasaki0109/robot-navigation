@@ -160,7 +160,12 @@ impl SpaceTimeAstar {
         let mut out = Vec::with_capacity(27);
         out.push((node.cell, node.pos, self.wait_s));
         let dims = map.dims();
-        for dz in -1i64..=1 {
+        // A robot that cannot climb stays in the plane of its start height
+        // (which need not be a voxel centre) instead of moving to cell
+        // centres it can never reach.
+        let planar = problem.limits.max_vertical_speed_mps <= 0.0;
+        let dz_range = if planar { 0i64..=0 } else { -1i64..=1 };
+        for dz in dz_range {
             for dy in -1i64..=1 {
                 for dx in -1i64..=1 {
                     if dx == 0 && dy == 0 && dz == 0 {
@@ -178,7 +183,10 @@ impl SpaceTimeAstar {
                     if map.is_occupied_cell(cell) {
                         continue;
                     }
-                    let pos = map.cell_center(cell);
+                    let mut pos = map.cell_center(cell);
+                    if planar {
+                        pos.z = node.pos.z;
+                    }
                     let dt = problem.min_travel_time_s(pos - node.pos);
                     if dt.is_finite() {
                         out.push((cell, pos, dt));

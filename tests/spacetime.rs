@@ -224,3 +224,16 @@ fn detections_to_tracker_to_forecast_to_plan() {
         assert!(w.position_m.distance(person) > 0.55, "{w:?}");
     }
 }
+
+#[test]
+fn a_ground_robot_plans_at_a_height_between_voxel_centres() {
+    // 1.0 m is a voxel boundary at 0.25 m resolution; the robot cannot climb.
+    let mut p = problem(room(), ForecastSet::empty(0.0));
+    p.limits.max_vertical_speed_mps = 0.0;
+    let traj = SpaceTimeAstar::default().plan(&p).expect("planar plan");
+    assert!(traj
+        .waypoints
+        .iter()
+        .all(|w| (w.position_m.z - 1.0).abs() < 1e-12));
+    assert!(check_trajectory(&p, &traj, 0.05, 0.0).violation.is_none());
+}
