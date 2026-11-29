@@ -131,7 +131,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 [[package]]
 name = "robot_foresight"
 version = "0.1.0"
-source = "git+https://github.com/rsasaki0109/robot-foresight?rev=58b11cb82ad9c944b44f4fe8155e4e42d316c7b5#58b11cb82ad9c944b44f4fe8155e4e42d316c7b5"
+source = "git+https://github.com/rsasaki0109/robot-foresight?rev=71e20a104ff1923fcf3c763a0d94b24f31d28f3b#71e20a104ff1923fcf3c763a0d94b24f31d28f3b"
 dependencies = [
  "glam",
  "serde",
