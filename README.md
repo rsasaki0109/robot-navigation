@@ -110,30 +110,13 @@ once, executed against the hiker's real walk:
 Elevation data: 出典：国土地理院 標高タイル (DEM10B). The DEM is downloaded by
 the script, not redistributed here; the image above is derived from it.
 
-## Synthetic: drones over a mountain valley
-
-![A drone replanning through a mountain valley in 3D space and time](docs/media/hero_3d.gif)
-
-A drone crosses a valley in a voxel airspace that follows the terrain,
-replanning with `SpaceTimeAstar` every 0.6 s. Red voxels are the airspace
-two other drones may occupy over the next 6 s, according to a multimodal
-forecast (going straight, turning left, turning right) whose uncertainty
-grows with lookahead. Yellow shows hikers forecast along their trail. The
-plan line runs from cyan (now) to violet (+8 s), with dots at where the
-drone will be. The grey line is the same planner given only the present,
-with every agent frozen where it is now, as a costmap would show it. That
-drone stalls at first, because a parked drone appears to block its goal,
-and then flies into the crossing drone at 13.5 s. With forecasts, the
-drone keeps at least 6.8 m of clearance from everything. Render it with
-`cargo run --release --example hero_3d -- hero_3d.gif`; the terrain is
-synthetic, so no data is needed.
-
 ## Real scenes: 3D Gaussian Splatting
 
-Two real places, reconstructed from photographs with 3D Gaussian Splatting
-(Kerbl et al., SIGGRAPH 2023) by `scripts/splat/train_3dgs.py`, a minimal
-CPU-only PyTorch implementation, and turned into planning environments by
-`SplatScene`.
+Two real places, reconstructed from public photographs with 3D Gaussian
+Splatting (Kerbl et al., SIGGRAPH 2023) by `scripts/splat/train_3dgs.py`, a
+minimal CPU-only PyTorch implementation, and turned into planning
+environments by `SplatScene`: a legged robot and a URDF drone on a
+demolition site, and a drone in a living room.
 
 ### A legged robot on a demolition site
 
@@ -180,6 +163,36 @@ python3 scripts/splat/eval_3dgs.py data/rubble data/rubble.ply rubble_metrics.js
 python3 scripts/splat/align_aerial.py data/rubble data/rubble_transform.json --metres-per-unit 11.0
 cargo run --release --example splat_rubble -- data/rubble.ply \
     data/rubble_transform.json splat_rubble.gif
+```
+
+### A URDF drone over the same site
+
+![A Hector quadrotor flying over the real rubble site, avoiding a crossing drone](docs/media/splat_drone.gif)
+
+- **Place:** the same reconstruction of Mill 19 `Rubble`. The airspace is
+  the voxels the splats occupy (`SplatScene::occupancy`, 0.5 m), with
+  everything below the ground of `SplatScene::height_field` solid.
+- **Drone:** the Hector quadrotor from
+  [example-robot-data](https://github.com/Gepetto/example-robot-data)
+  (BSD-3). Its URDF and COLLADA mesh are loaded with their material
+  colours (`examples/support/urdf.rs`). The rotors spin, and the airframe
+  tilts along its acceleration plus gravity, as a quadrotor's thrust must.
+  `scripts/fetch_hector.py` downloads it.
+- **Other drone:** a survey drone crossing the site at the same height.
+  It is forecast by a blend of a multimodal intent model (a stand-in:
+  keep going, or turn 50 degrees either way) and constant velocity, and
+  drawn as the voxels it may occupy over the next 4 s.
+- **Plans:** `SpaceTimeAstar` over (x, y, z, t) every 0.4 s at 3 m/s.
+  - With forecasts, the drone climbs from 2.5 m to 3.8 m over the
+    crossing drone and arrives at 16.6 s, never closer than 0.73 m.
+  - The same planner given only the present (grey) collides at 7.2 s.
+  - The crossing drone's start and speed were chosen so that the
+    snapshot planner meets it.
+
+```bash
+python3 scripts/fetch_hector.py data/example-robot-data
+cargo run --release --example splat_drone -- data/rubble.ply \
+    data/rubble_transform.json data/example-robot-data splat_drone.gif
 ```
 
 ### A drone in a living room

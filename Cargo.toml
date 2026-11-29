@@ -22,16 +22,17 @@ approx = "0.5"
 color_quant = "1.1"
 gif = "0.14"
 png = "0.18"
+roxmltree = "0.20"
 tempfile = "3"
+
+[[example]]
+name = "splat_drone"
 
 [[example]]
 name = "splat_rubble"
 
 [[example]]
 name = "splat_room"
-
-[[example]]
-name = "hero_3d"
 
 [[example]]
 name = "trail_passing"
