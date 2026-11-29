@@ -32,6 +32,7 @@ struct Joint {
 
 /// A robot model loaded from URDF.
 pub(crate) struct Robot {
+    #[allow(dead_code)]
     pub(crate) name: String,
     root: String,
     visuals: HashMap<String, Vec<Visual>>,

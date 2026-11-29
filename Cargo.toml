@@ -26,6 +26,9 @@ roxmltree = "0.20"
 tempfile = "3"
 
 [[example]]
+name = "splat_pipeline"
+
+[[example]]
 name = "splat_drone"
 
 [[example]]
