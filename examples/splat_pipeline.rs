@@ -776,7 +776,6 @@ fn render_splats(splats: &[Splat], cam: &Camera) -> (Vec<[f32; 3]>, Vec<f64>) {
     (rgb, depth)
 }
 
-
 const SURVEY_COLOUR: [f32; 3] = [1.0, 0.55, 0.15];
 const RED: [f32; 3] = [1.0, 0.0, 0.55];
 
