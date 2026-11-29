@@ -74,6 +74,29 @@ because it zig-zags across slopes the robot walks well; the lowest-energy
 route goes nearly straight but stays under the slope limits. The rover's
 limits are tighter than every way up the upper cone.
 
+### Terrain and time: passing a hiker on a knife-edge ridge
+
+`terrain_time` adds time to terrain: `TerrainSpaceTimeAstar` searches
+(height-field node, time) with the vehicle's slope limits, walking time on
+slopes for every move, a wait action, and the collision probability of a
+forecast on the ground surface; `TimedTerrainCertifier` checks the result.
+`RouteForecaster` is a classical forecaster for agents that keep to known
+routes (trails, corridors, lanes).
+
+```bash
+cargo run --release --example trail_passing
+```
+
+An S-shaped ridge trail 1.5 m wide with 42 degree drops on both sides widens
+to 12 m only at one saddle; a hiker walks down it towards the robot. Planned
+once, executed against the hiker's real walk:
+
+| forecast of the hiker | plan | closest approach |
+|---|---|---:|
+| none | straight along the crest, 342.6 s | **collision** (-0.62 m) |
+| constant velocity (keeps its heading, off the curving ridge) | the same | **collision** (-0.62 m) |
+| `RouteForecaster` (keeps to the trail) | waits 68 s at the saddle (x = 122 m), 413.9 s | 3.47 m clear |
+
 Elevation data: 出典：国土地理院 標高タイル (DEM10B). The DEM is downloaded by
 the script, not redistributed here; the image above is derived from it.
 

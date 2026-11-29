@@ -1,0 +1,633 @@
+//! Terrain in space *and* time: slope limits and predicted people together.
+//!
+//! [`TerrainSpaceTimeAstar`] searches `(height-field node, time)` with the
+//! slope limits of [`crate::terrain`], walking time on slopes (Tobler) as the
+//! duration of every move, a wait action, and the collision probability of a
+//! [`robot_foresight::ForecastSet`] evaluated on the ground surface. On a
+//! narrow ridge it waits at the one wide spot for an oncoming hiker instead
+//! of meeting them where neither can step aside, something neither a
+//! costmap nor a terrain planner without time can express.
+//! [`RouteForecaster`] supplies such forecasts from known routes (trails,
+//! corridors, lanes), and [`TimedTerrainCertifier`] checks the result.
+
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashSet};
+use std::sync::Arc;
+
+use glam::{DVec2, DVec3};
+use robot_foresight::{
+    AgentForecast, AgentTrack, Certificate, Certifier, ForecastSet, Forecaster, ForesightError,
+    ProposalContext, Proposer, Provenance, TimedState, TrajectoryMode, WorldForecast,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::terrain::{terrain_profile, HeightField, TerrainPath, TerrainVehicle};
+
+/// A terrain query with time and predicted agents.
+#[derive(Clone, Debug)]
+pub struct TimedTerrainProblem {
+    /// The ground.
+    pub field: Arc<HeightField>,
+    /// Predicted agents on the ground.
+    pub forecast: Arc<ForecastSet>,
+    /// Start on the map (m).
+    pub start_m: DVec2,
+    /// Start time (s).
+    pub start_t_s: f64,
+    /// Goal on the map (m).
+    pub goal_m: DVec2,
+    /// Vehicle limits; its walking speed sets every move's duration.
+    pub vehicle: TerrainVehicle,
+    /// Robot bounding-sphere radius (m).
+    pub robot_radius_m: f64,
+    /// Largest acceptable collision probability at any instant.
+    pub risk_threshold: f64,
+    /// Longest plan considered (s after the start).
+    pub max_duration_s: f64,
+}
+
+/// A path on the ground with a time for every point.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TimedTerrainPath {
+    /// Ground points (m).
+    pub points: Vec<DVec3>,
+    /// Absolute time of every point (s), non-decreasing.
+    pub times_s: Vec<f64>,
+}
+
+impl TimedTerrainPath {
+    /// Position at `t_s` (held before the start and after the end).
+    #[must_use]
+    pub fn position_at(&self, t_s: f64) -> Option<DVec3> {
+        let first = *self.times_s.first()?;
+        if t_s <= first {
+            return self.points.first().copied();
+        }
+        let i = self.times_s.partition_point(|t| *t <= t_s);
+        if i >= self.points.len() {
+            return self.points.last().copied();
+        }
+        let (ta, tb) = (self.times_s[i - 1], self.times_s[i]);
+        let u = if tb > ta { (t_s - ta) / (tb - ta) } else { 1.0 };
+        Some(self.points[i - 1].lerp(self.points[i], u))
+    }
+
+    /// Arrival time (s).
+    #[must_use]
+    pub fn end_t_s(&self) -> f64 {
+        self.times_s.last().copied().unwrap_or(0.0)
+    }
+
+    /// Total time spent waiting in place (s).
+    #[must_use]
+    pub fn wait_s(&self) -> f64 {
+        self.points
+            .windows(2)
+            .zip(self.times_s.windows(2))
+            .filter(|(p, _)| p[0].distance(p[1]) < 1e-9)
+            .map(|(_, t)| t[1] - t[0])
+            .fold(0.0, |a, b| a + b)
+    }
+
+    /// The untimed geometry.
+    #[must_use]
+    pub fn path(&self) -> TerrainPath {
+        TerrainPath {
+            points: self.points.clone(),
+        }
+    }
+}
+
+/// Space-time A* over the height field (see the module docs).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TerrainSpaceTimeAstar {
+    /// Duration of the wait action (s).
+    pub wait_s: f64,
+    /// Width of the time buckets used for duplicate detection (s).
+    pub time_bucket_s: f64,
+    /// Heuristic inflation (`>= 1`).
+    pub heuristic_weight: f64,
+    /// Expansion budget.
+    pub max_expansions: usize,
+}
+
+impl Default for TerrainSpaceTimeAstar {
+    fn default() -> Self {
+        Self {
+            wait_s: 2.0,
+            time_bucket_s: 1.0,
+            heuristic_weight: 1.2,
+            max_expansions: 3_000_000,
+        }
+    }
+}
+
+const MOVES: [(i64, i64); 16] = [
+    (1, 0),
+    (-1, 0),
+    (0, 1),
+    (0, -1),
+    (1, 1),
+    (1, -1),
+    (-1, 1),
+    (-1, -1),
+    (2, 1),
+    (2, -1),
+    (-2, 1),
+    (-2, -1),
+    (1, 2),
+    (1, -2),
+    (-1, 2),
+    (-1, -2),
+];
+
+#[derive(Clone, Copy)]
+struct Node {
+    ix: usize,
+    iy: usize,
+    t_s: f64,
+    g: f64,
+    parent: Option<usize>,
+}
+
+/// Duration (s) and feasibility of the ground move `a -> b` for `v`.
+fn move_time(field: &HeightField, v: &TerrainVehicle, a: DVec2, b: DVec2) -> Option<f64> {
+    let len = a.distance(b);
+    let side = {
+        let h = (b - a) / len;
+        DVec2::new(-h.y, h.x)
+    };
+    let n = (len / (0.5 * field.resolution_m())).ceil().max(1.0) as usize;
+    let mut t = 0.0;
+    let mut prev = field.height_at(a)?;
+    for k in 1..=n {
+        let (p0, p1) = (
+            a.lerp(b, (k - 1) as f64 / n as f64),
+            a.lerp(b, k as f64 / n as f64),
+        );
+        let z = field.height_at(p1)?;
+        let h = len / n as f64;
+        let pitch = ((z - prev) / h).atan();
+        let roll = field.gradient_at(p0.lerp(p1, 0.5))?.dot(side).abs().atan();
+        if pitch > v.max_climb_rad || -pitch > v.max_descent_rad || roll > v.max_roll_rad {
+            return None;
+        }
+        t += h / v.walking_speed_mps((z - prev) / h);
+        prev = z;
+    }
+    Some(t)
+}
+
+impl TerrainSpaceTimeAstar {
+    /// Plans a timed ground path.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ForesightError::NoSolution`] when the start or goal is off
+    /// the field or at risk, no safe path exists within `max_duration_s`, or
+    /// the budget runs out.
+    pub fn plan(&self, p: &TimedTerrainProblem) -> Result<TimedTerrainPath, ForesightError> {
+        let field = &p.field;
+        let (nx, ny) = field.dims();
+        let none = |m: &str| ForesightError::NoSolution(m.into());
+        let start = field
+            .nearest_node(p.start_m)
+            .ok_or_else(|| none("start is off the height field"))?;
+        let goal = field
+            .nearest_node(p.goal_m)
+            .ok_or_else(|| none("goal is off the height field"))?;
+        let surface = |ix: usize, iy: usize| {
+            field
+                .node_position(ix, iy)
+                .extend(field.node_height(ix, iy))
+        };
+        let risk = |q: DVec3, t: f64| p.forecast.collision_probability(q, p.robot_radius_m, t);
+        if risk(surface(start.0, start.1), p.start_t_s) > p.risk_threshold {
+            return Err(none("start is at predicted risk"));
+        }
+        let speed = p.vehicle.peak_walking_speed_mps();
+        let h = |ix: usize, iy: usize| {
+            self.heuristic_weight.max(1.0)
+                * field
+                    .node_position(ix, iy)
+                    .distance(field.node_position(goal.0, goal.1))
+                / speed
+        };
+        let t_max = p.start_t_s + p.max_duration_s;
+        let bucket = |t: f64| ((t - p.start_t_s) / self.time_bucket_s).round() as i64;
+        let mut nodes = vec![Node {
+            ix: start.0,
+            iy: start.1,
+            t_s: p.start_t_s,
+            g: 0.0,
+            parent: None,
+        }];
+        let mut open = BinaryHeap::new();
+        open.push(Reverse((
+            h(start.0, start.1).to_bits(),
+            Reverse(0u64),
+            0usize,
+        )));
+        let mut closed: HashSet<(usize, usize, i64)> = HashSet::new();
+        let mut expansions = 0usize;
+        while let Some(Reverse((_, _, i))) = open.pop() {
+            let n = nodes[i];
+            if !closed.insert((n.ix, n.iy, bucket(n.t_s))) {
+                continue;
+            }
+            if (n.ix, n.iy) == goal {
+                return Ok(Self::reconstruct(field, &nodes, i));
+            }
+            expansions += 1;
+            if expansions > self.max_expansions {
+                return Err(none("expansion budget exhausted"));
+            }
+            let here = surface(n.ix, n.iy);
+            let mut succ = vec![(n.ix, n.iy, self.wait_s)];
+            for (dx, dy) in MOVES {
+                let (cx, cy) = (n.ix as i64 + dx, n.iy as i64 + dy);
+                if cx < 0 || cy < 0 || cx >= nx as i64 || cy >= ny as i64 {
+                    continue;
+                }
+                let (cx, cy) = (cx as usize, cy as usize);
+                if let Some(dt) = move_time(
+                    field,
+                    &p.vehicle,
+                    here.truncate(),
+                    field.node_position(cx, cy),
+                ) {
+                    succ.push((cx, cy, dt));
+                }
+            }
+            for (cx, cy, dt) in succ {
+                let t = n.t_s + dt;
+                if t > t_max || closed.contains(&(cx, cy, bucket(t))) {
+                    continue;
+                }
+                let there = surface(cx, cy);
+                // Risk along the move every 0.25 s or less (the certifier's rate).
+                let k = (dt / 0.25).ceil().max(1.0) as usize;
+                if (1..=k).any(|j| {
+                    let u = j as f64 / k as f64;
+                    risk(here.lerp(there, u), n.t_s + u * dt) > p.risk_threshold
+                }) {
+                    continue;
+                }
+                let g = n.g + dt;
+                nodes.push(Node {
+                    ix: cx,
+                    iy: cy,
+                    t_s: t,
+                    g,
+                    parent: Some(i),
+                });
+                open.push(Reverse((
+                    (g + h(cx, cy)).to_bits(),
+                    Reverse(g.to_bits()),
+                    nodes.len() - 1,
+                )));
+            }
+        }
+        Err(none("no safe path within the time limit"))
+    }
+
+    fn reconstruct(field: &HeightField, nodes: &[Node], goal: usize) -> TimedTerrainPath {
+        let mut rev = Vec::new();
+        let mut cur = Some(goal);
+        while let Some(i) = cur {
+            let n = nodes[i];
+            rev.push((
+                field
+                    .node_position(n.ix, n.iy)
+                    .extend(field.node_height(n.ix, n.iy)),
+                n.t_s,
+            ));
+            cur = n.parent;
+        }
+        rev.reverse();
+        TimedTerrainPath {
+            points: rev.iter().map(|r| r.0).collect(),
+            times_s: rev.iter().map(|r| r.1).collect(),
+        }
+    }
+}
+
+impl Proposer<TimedTerrainProblem, TimedTerrainPath> for TerrainSpaceTimeAstar {
+    fn name(&self) -> &str {
+        "terrain_spacetime_astar"
+    }
+
+    fn provenance(&self) -> Provenance {
+        Provenance::classical("terrain_spacetime_astar")
+    }
+
+    fn propose(
+        &self,
+        problem: &TimedTerrainProblem,
+        _ctx: &mut ProposalContext,
+    ) -> Result<Vec<TimedTerrainPath>, ForesightError> {
+        Ok(vec![self.plan(problem)?])
+    }
+}
+
+/// Rejects a timed ground path that exceeds the vehicle's slope limits,
+/// moves faster than it can walk, or passes a predicted agent above the risk
+/// threshold (sampled every `sample_dt_s`). The margin is the smallest
+/// clearance to the agents' modal positions (m).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TimedTerrainCertifier {
+    /// Sampling interval (s).
+    pub sample_dt_s: f64,
+}
+
+impl Default for TimedTerrainCertifier {
+    fn default() -> Self {
+        Self { sample_dt_s: 0.25 }
+    }
+}
+
+impl Certifier<TimedTerrainProblem, TimedTerrainPath> for TimedTerrainCertifier {
+    fn name(&self) -> &str {
+        "timed_terrain_certifier"
+    }
+
+    fn certify(&self, p: &TimedTerrainProblem, s: &TimedTerrainPath) -> Certificate {
+        let reject = |r: String, t: Option<f64>| Certificate::Rejected {
+            reason: r,
+            at_time_s: t,
+        };
+        if s.points.len() != s.times_s.len() || s.points.is_empty() {
+            return reject("malformed path".into(), None);
+        }
+        if !terrain_profile(&p.field, &p.vehicle, &s.path()).within(&p.vehicle) {
+            return reject("exceeds slope limits".into(), None);
+        }
+        for (pt, tt) in s.points.windows(2).zip(s.times_s.windows(2)) {
+            let (a, b) = (pt[0].truncate(), pt[1].truncate());
+            if a.distance(b) > 1e-9 {
+                match move_time(&p.field, &p.vehicle, a, b) {
+                    Some(need) if tt[1] - tt[0] + 1e-6 >= need => {}
+                    _ => return reject("faster than the vehicle can walk".into(), Some(tt[0])),
+                }
+            }
+        }
+        let (t0, t1) = (s.times_s[0], s.end_t_s());
+        let n = ((t1 - t0) / self.sample_dt_s).ceil() as usize;
+        let mut margin = f64::INFINITY;
+        for k in 0..=n {
+            let t = (t0 + k as f64 * self.sample_dt_s).min(t1);
+            let Some(q) = s.position_at(t) else { break };
+            if p.forecast.collision_probability(q, p.robot_radius_m, t) > p.risk_threshold {
+                return reject("predicted collision risk above threshold".into(), Some(t));
+            }
+            margin = margin.min(p.forecast.clearance(q, p.robot_radius_m, t));
+        }
+        Certificate::Certified { margin }
+    }
+}
+
+/// Classical forecaster for agents that keep to known routes (trails,
+/// corridors, lanes): each track is projected onto the nearest route and
+/// rolled along it, in the direction it is moving, at its observed speed.
+/// Tracks far from every route fall back to constant velocity.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RouteForecaster {
+    /// Routes as polylines (m).
+    pub routes: Vec<Vec<DVec3>>,
+    /// A track farther than this from every route is not on a route (m).
+    pub snap_m: f64,
+    /// Spacing of the forecast states (s).
+    pub dt_s: f64,
+    /// Position standard deviation at the forecast time (m).
+    pub sigma0_m: f64,
+    /// Standard deviation growth per second of lookahead (m/s).
+    pub sigma_growth_mps: f64,
+}
+
+impl RouteForecaster {
+    /// Routes with default uncertainty (5 cm, growing 5 cm/s) and a 3 m snap.
+    #[must_use]
+    pub fn new(routes: Vec<Vec<DVec3>>) -> Self {
+        Self {
+            routes,
+            snap_m: 3.0,
+            dt_s: 0.5,
+            sigma0_m: 0.05,
+            sigma_growth_mps: 0.05,
+        }
+    }
+
+    /// Nearest point on any route: (route, segment, fraction, distance).
+    fn project(&self, p: DVec3) -> Option<(usize, usize, f64, f64)> {
+        let mut best: Option<(usize, usize, f64, f64)> = None;
+        for (r, route) in self.routes.iter().enumerate() {
+            for (s, w) in route.windows(2).enumerate() {
+                let d = w[1] - w[0];
+                let u = if d.length_squared() > 0.0 {
+                    ((p - w[0]).dot(d) / d.length_squared()).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let dist = p.distance(w[0] + d * u);
+                if best.is_none_or(|b| dist < b.3) {
+                    best = Some((r, s, u, dist));
+                }
+            }
+        }
+        best
+    }
+
+    /// Positions `speed * tau` further along route `r` from (segment, fraction),
+    /// forwards or backwards; held at the route's ends.
+    fn walk(&self, r: usize, seg: usize, u: f64, forward: bool, dist: f64) -> DVec3 {
+        let route = &self.routes[r];
+        let (mut seg, mut u, mut left) = (seg, u, dist);
+        loop {
+            let (a, b) = (route[seg], route[seg + 1]);
+            let len = a.distance(b);
+            let room = if forward { (1.0 - u) * len } else { u * len };
+            if left <= room {
+                let du = if len > 0.0 { left / len } else { 0.0 };
+                return a.lerp(b, if forward { u + du } else { u - du });
+            }
+            left -= room;
+            if forward {
+                if seg + 2 >= route.len() {
+                    return b;
+                }
+                seg += 1;
+                u = 0.0;
+            } else {
+                if seg == 0 {
+                    return a;
+                }
+                seg -= 1;
+                u = 1.0;
+            }
+        }
+    }
+}
+
+impl Forecaster for RouteForecaster {
+    fn provenance(&self) -> Provenance {
+        Provenance::classical("route_following")
+    }
+
+    fn forecast(
+        &self,
+        tracks: &[AgentTrack],
+        now_s: f64,
+        horizon_s: f64,
+    ) -> Result<ForecastSet, ForesightError> {
+        if !(now_s.is_finite() && horizon_s.is_finite() && horizon_s >= 0.0 && self.dt_s > 0.0) {
+            return Err(ForesightError::InvalidConfig("forecast times".into()));
+        }
+        let steps = (horizon_s / self.dt_s).ceil() as usize;
+        let mut agents = Vec::with_capacity(tracks.len());
+        for track in tracks {
+            let last = *track
+                .history
+                .last()
+                .ok_or_else(|| ForesightError::InvalidInput(format!("track {}", track.agent_id)))?;
+            let v = track.velocity_estimate().unwrap_or(DVec3::ZERO);
+            let speed = v.length();
+            let along = |tau: f64| -> DVec3 {
+                match self.project(last.position_m) {
+                    Some((r, s, u, d)) if d <= self.snap_m && speed > 1e-6 => {
+                        let w = &self.routes[r];
+                        let forward = v.dot(w[s + 1] - w[s]) >= 0.0;
+                        self.walk(r, s, u, forward, speed * (now_s - last.t_s + tau))
+                    }
+                    _ => last.position_m + v * (now_s - last.t_s + tau),
+                }
+            };
+            let states: Vec<TimedState> = (0..=steps)
+                .map(|k| {
+                    let tau = (k as f64 * self.dt_s).min(horizon_s);
+                    TimedState {
+                        t_s: now_s + tau,
+                        position_m: along(tau),
+                        velocity_mps: DVec3::ZERO,
+                    }
+                })
+                .collect();
+            agents.push(AgentForecast {
+                agent_id: track.agent_id,
+                radius_m: track.radius_m,
+                sigma0_m: self.sigma0_m,
+                sigma_growth_mps: self.sigma_growth_mps,
+                modes: vec![TrajectoryMode {
+                    probability: 1.0,
+                    states,
+                }],
+            });
+        }
+        Ok(ForecastSet {
+            created_at_s: now_s,
+            horizon_s,
+            agents,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flat() -> Arc<HeightField> {
+        Arc::new(HeightField::from_fn(DVec2::ZERO, 1.0, 41, 11, |_| 0.0).unwrap())
+    }
+
+    fn problem(forecast: ForecastSet) -> TimedTerrainProblem {
+        TimedTerrainProblem {
+            field: flat(),
+            forecast: Arc::new(forecast),
+            start_m: DVec2::new(2.0, 5.0),
+            start_t_s: 0.0,
+            goal_m: DVec2::new(38.0, 5.0),
+            vehicle: TerrainVehicle::legged(),
+            robot_radius_m: 0.3,
+            risk_threshold: 0.05,
+            max_duration_s: 200.0,
+        }
+    }
+
+    #[test]
+    fn plans_and_certifies_on_empty_ground() {
+        let p = problem(ForecastSet::empty(0.0));
+        let path = TerrainSpaceTimeAstar::default().plan(&p).unwrap();
+        assert!(TimedTerrainCertifier::default()
+            .certify(&p, &path)
+            .is_certified());
+        assert!(path.wait_s() < 1e-9);
+        // Flat ground at Tobler's flat speed (1 m/s for the legged preset).
+        assert!((path.end_t_s() - 36.0).abs() < 4.0, "{}", path.end_t_s());
+    }
+
+    #[test]
+    fn route_forecaster_follows_a_bend() {
+        let route = vec![
+            DVec3::new(0.0, 0.0, 0.0),
+            DVec3::new(10.0, 0.0, 0.0),
+            DVec3::new(10.0, 10.0, 0.0),
+        ];
+        let f = RouteForecaster::new(vec![route]);
+        let track = AgentTrack {
+            agent_id: 1,
+            radius_m: 0.3,
+            history: vec![
+                TimedState {
+                    t_s: -1.0,
+                    position_m: DVec3::new(7.0, 0.0, 0.0),
+                    velocity_mps: DVec3::ZERO,
+                },
+                TimedState {
+                    t_s: 0.0,
+                    position_m: DVec3::new(8.0, 0.0, 0.0),
+                    velocity_mps: DVec3::ZERO,
+                },
+            ],
+        };
+        let set = f.forecast(&[track], 0.0, 20.0).unwrap();
+        let at = set.agents[0].modes[0].position_at(5.0).unwrap();
+        assert!(at.distance(DVec3::new(10.0, 3.0, 0.0)) < 1e-9, "{at}");
+        // Held at the end of the route.
+        assert!(
+            set.agents[0].modes[0]
+                .position_at(30.0)
+                .unwrap()
+                .distance(DVec3::new(10.0, 10.0, 0.0))
+                < 1e-9
+        );
+    }
+
+    #[test]
+    fn waits_for_an_agent_crossing_the_path() {
+        // Someone stands on the path at x = 20 until t = 30 s, then leaves.
+        let still = |t_s, y| TimedState {
+            t_s,
+            position_m: DVec3::new(20.0, y, 0.0),
+            velocity_mps: DVec3::ZERO,
+        };
+        let forecast = ForecastSet {
+            created_at_s: 0.0,
+            horizon_s: 60.0,
+            agents: vec![AgentForecast {
+                agent_id: 1,
+                radius_m: 6.0,
+                sigma0_m: 0.0,
+                sigma_growth_mps: 0.0,
+                modes: vec![TrajectoryMode {
+                    probability: 1.0,
+                    states: vec![still(0.0, 5.0), still(30.0, 5.0), still(31.0, 30.0)],
+                }],
+            }],
+        };
+        let p = problem(forecast);
+        let path = TerrainSpaceTimeAstar::default().plan(&p).unwrap();
+        assert!(TimedTerrainCertifier::default()
+            .certify(&p, &path)
+            .is_certified());
+        assert!(path.end_t_s() > 30.0, "{}", path.end_t_s());
+    }
+}
