@@ -4,21 +4,15 @@ Navigation in space **and** time, over a forecast of the world, with learned
 and classical planners competing behind one certifier. Built on
 [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
 
-![A drone replanning through a mountain valley in 3D space and time](docs/media/hero_3d.gif)
+![A quadruped crossing a real demolition site around a rubble mound, past people](docs/media/splat_rubble.gif)
 
-*A drone crosses a valley in a voxel airspace that follows the terrain,
-replanning with `SpaceTimeAstar` every 0.6 s. Red voxels are the airspace
-two other drones may occupy over the next 6 s, according to a multimodal
-forecast (going straight, turning left, turning right) whose uncertainty
-grows with lookahead. Yellow shows hikers forecast along their trail. The
-plan line runs from cyan (now) to violet (+8 s), with dots at where the
-drone will be. The grey line is the same planner given only the present,
-with every agent frozen where it is now, as a costmap would show it. That
-drone stalls at first, because a parked drone appears to block its goal,
-and then flies into the crossing drone at 13.5 s. With forecasts, the
-drone keeps at least 6.8 m of clearance from everything. Render it with
-`cargo run --release --example hero_3d -- hero_3d.gif`; the terrain is
-synthetic, so no data is needed.*
+*A legged robot crosses a real demolition site, reconstructed from drone
+photographs with 3D Gaussian Splatting. It plans over (x, y, t) on the
+ground taken from the splats, and walks around a 4 m rubble mound
+(cyan, never steeper than 18 degrees) while forecasting the two workers
+it passes. A 2D costmap planner that does not know the ground's shape
+goes straight over the top, with 47 degree slopes (magenta) the robot
+cannot walk. See [Real scenes](#real-scenes-3d-gaussian-splatting).*
 
 A 2D costmap navigator plans on a snapshot: moving obstacles are marked where
 they are now. `robot_navigation` plans in `(x, y, z, t)` instead:
@@ -116,6 +110,24 @@ once, executed against the hiker's real walk:
 Elevation data: 出典：国土地理院 標高タイル (DEM10B). The DEM is downloaded by
 the script, not redistributed here; the image above is derived from it.
 
+## Synthetic: drones over a mountain valley
+
+![A drone replanning through a mountain valley in 3D space and time](docs/media/hero_3d.gif)
+
+A drone crosses a valley in a voxel airspace that follows the terrain,
+replanning with `SpaceTimeAstar` every 0.6 s. Red voxels are the airspace
+two other drones may occupy over the next 6 s, according to a multimodal
+forecast (going straight, turning left, turning right) whose uncertainty
+grows with lookahead. Yellow shows hikers forecast along their trail. The
+plan line runs from cyan (now) to violet (+8 s), with dots at where the
+drone will be. The grey line is the same planner given only the present,
+with every agent frozen where it is now, as a costmap would show it. That
+drone stalls at first, because a parked drone appears to block its goal,
+and then flies into the crossing drone at 13.5 s. With forecasts, the
+drone keeps at least 6.8 m of clearance from everything. Render it with
+`cargo run --release --example hero_3d -- hero_3d.gif`; the terrain is
+synthetic, so no data is needed.
+
 ## Real scenes: 3D Gaussian Splatting
 
 Two real places, reconstructed from photographs with 3D Gaussian Splatting
@@ -125,7 +137,11 @@ CPU-only PyTorch implementation, and turned into planning environments by
 
 ### A legged robot on a demolition site
 
-![A quadruped crossing a real rubble site past people](docs/media/splat_rubble.gif)
+![Held-out view of the rubble site: photograph and render](docs/media/splat_rubble_test.png)
+
+The run is the GIF at the top of this README. The image shows a held-out
+photograph (left) and the trained splats rendered from the same camera
+(right).
 
 - **Place:** Mill 19 `Rubble` (Turki et al., Mega-NeRF, CVPR 2022), a
   drone survey of a demolition site.
@@ -134,8 +150,7 @@ CPU-only PyTorch implementation, and turned into planning environments by
     reading only those from the 16 GB archive.
   - Training: 2,000 iterations at 400x299 on 4 cores, 107 minutes, 200k
     Gaussians; **22.6 dB PSNR** on the 29 held-out views
-    (`scripts/splat/rubble_metrics.json`). The held-out comparison is
-    `docs/media/splat_rubble_test.png`.
+    (`scripts/splat/rubble_metrics.json`).
   - `scripts/splat/align_aerial.py` takes "up" from the plane the drone
     flew in. The scale (11.0 m per unit) is measured on a 3.35 m road lane
     in one photograph, so it is approximate.
