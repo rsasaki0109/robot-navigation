@@ -4,6 +4,22 @@ Navigation in space **and** time, over a forecast of the world, with learned
 and classical planners competing behind one certifier. Built on
 [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
 
+![A drone replanning through a mountain valley in 3D space and time](docs/media/hero_3d.gif)
+
+*A drone crosses a valley in a voxel airspace that follows the terrain,
+replanning with `SpaceTimeAstar` every 0.6 s. Red voxels are the airspace
+two other drones may occupy over the next 6 s, according to a multimodal
+forecast (going straight, turning left, turning right) whose uncertainty
+grows with lookahead. Yellow shows hikers forecast along their trail. The
+plan line runs from cyan (now) to violet (+8 s), with dots at where the
+drone will be. The grey line is the same planner given only the present,
+with every agent frozen where it is now, as a costmap would show it. That
+drone stalls at first, because a parked drone appears to block its goal,
+and then flies into the crossing drone at 13.5 s. With forecasts, the
+drone keeps at least 6.8 m of clearance from everything. Render it with
+`cargo run --release --example hero_3d -- hero_3d.gif`; the terrain is
+synthetic, so no data is needed.*
+
 A 2D costmap navigator plans on a snapshot: moving obstacles are marked where
 they are now. `robot_navigation` plans in `(x, y, z, t)` instead:
 

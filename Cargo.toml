@@ -19,8 +19,13 @@ thiserror = "2"
 
 [dev-dependencies]
 approx = "0.5"
+color_quant = "1.1"
+gif = "0.14"
 png = "0.18"
 tempfile = "3"
+
+[[example]]
+name = "hero_3d"
 
 [[example]]
 name = "trail_passing"
