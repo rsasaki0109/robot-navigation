@@ -389,7 +389,9 @@ impl Certifier<TimedTerrainProblem, TimedTerrainPath> for TimedTerrainCertifier 
 /// Classical forecaster for agents that keep to known routes (trails,
 /// corridors, lanes): each track is projected onto the nearest route and
 /// rolled along it, in the direction it is moving, at its observed speed.
-/// Tracks far from every route fall back to constant velocity.
+/// Tracks far from every route fall back to constant velocity. Where
+/// several routes are as near as the nearest (within `tie_m`), as on the
+/// shared trunk before a fork, there is one equally likely mode per branch.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RouteForecaster {
     /// Routes as polylines (m).
@@ -402,6 +404,10 @@ pub struct RouteForecaster {
     pub sigma0_m: f64,
     /// Standard deviation growth per second of lookahead (m/s).
     pub sigma_growth_mps: f64,
+    /// Routes whose nearest point is within this of the nearest route's
+    /// are equally likely: where routes share a trunk and then fork, an
+    /// agent on the trunk gets one mode per branch (m).
+    pub tie_m: f64,
 }
 
 impl RouteForecaster {
@@ -414,13 +420,15 @@ impl RouteForecaster {
             dt_s: 0.5,
             sigma0_m: 0.05,
             sigma_growth_mps: 0.05,
+            tie_m: 0.25,
         }
     }
 
-    /// Nearest point on any route: (route, segment, fraction, distance).
-    fn project(&self, p: DVec3) -> Option<(usize, usize, f64, f64)> {
-        let mut best: Option<(usize, usize, f64, f64)> = None;
+    /// Nearest point on each route: (route, segment, fraction, distance).
+    fn project_each(&self, p: DVec3) -> Vec<(usize, usize, f64, f64)> {
+        let mut out = Vec::new();
         for (r, route) in self.routes.iter().enumerate() {
+            let mut best: Option<(usize, usize, f64, f64)> = None;
             for (s, w) in route.windows(2).enumerate() {
                 let d = w[1] - w[0];
                 let u = if d.length_squared() > 0.0 {
@@ -433,8 +441,9 @@ impl RouteForecaster {
                     best = Some((r, s, u, dist));
                 }
             }
+            out.extend(best);
         }
-        best
+        out
     }
 
     /// Positions `speed * tau` further along route `r` from (segment, fraction),
@@ -491,36 +500,66 @@ impl Forecaster for RouteForecaster {
                 .ok_or_else(|| ForesightError::InvalidInput(format!("track {}", track.agent_id)))?;
             let v = track.velocity_estimate().unwrap_or(DVec3::ZERO);
             let speed = v.length();
-            let along = |tau: f64| -> DVec3 {
-                match self.project(last.position_m) {
-                    Some((r, s, u, d)) if d <= self.snap_m && speed > 1e-6 => {
-                        let w = &self.routes[r];
-                        let forward = v.dot(w[s + 1] - w[s]) >= 0.0;
-                        self.walk(r, s, u, forward, speed * (now_s - last.t_s + tau))
-                    }
-                    _ => last.position_m + v * (now_s - last.t_s + tau),
+            let near = self.project_each(last.position_m);
+            let best = near.iter().map(|n| n.3).fold(f64::INFINITY, f64::min);
+            // One mode per route the agent could be on, in route order.
+            let mut on: Vec<(usize, usize, f64)> = Vec::new();
+            for &(r, s, u, d) in &near {
+                if d <= self.snap_m && d <= best + self.tie_m && speed > 1e-6 {
+                    on.push((r, s, u));
                 }
+            }
+            let rollout = |route: Option<(usize, usize, f64)>| -> Vec<TimedState> {
+                (0..=steps)
+                    .map(|k| {
+                        let tau = (k as f64 * self.dt_s).min(horizon_s);
+                        let ahead = now_s - last.t_s + tau;
+                        let position_m = match route {
+                            Some((r, s, u)) => {
+                                let w = &self.routes[r];
+                                let forward = v.dot(w[s + 1] - w[s]) >= 0.0;
+                                self.walk(r, s, u, forward, speed * ahead)
+                            }
+                            None => last.position_m + v * ahead,
+                        };
+                        TimedState {
+                            t_s: now_s + tau,
+                            position_m,
+                            velocity_mps: DVec3::ZERO,
+                        }
+                    })
+                    .collect()
             };
-            let states: Vec<TimedState> = (0..=steps)
-                .map(|k| {
-                    let tau = (k as f64 * self.dt_s).min(horizon_s);
-                    TimedState {
-                        t_s: now_s + tau,
-                        position_m: along(tau),
-                        velocity_mps: DVec3::ZERO,
-                    }
-                })
-                .collect();
+            let mut modes: Vec<TrajectoryMode> = Vec::new();
+            for route in &on {
+                let states = rollout(Some(*route));
+                // Routes that share this stretch ahead give the same mode.
+                if !modes.iter().any(|m| {
+                    m.states.last().map(|s| s.position_m) == states.last().map(|s| s.position_m)
+                }) {
+                    modes.push(TrajectoryMode {
+                        probability: 1.0,
+                        states,
+                    });
+                }
+            }
+            if modes.is_empty() {
+                modes.push(TrajectoryMode {
+                    probability: 1.0,
+                    states: rollout(None),
+                });
+            }
+            let share = 1.0 / modes.len() as f64;
+            for m in &mut modes {
+                m.probability = share;
+            }
             agents.push(AgentForecast {
                 agent_id: track.agent_id,
                 radius_m: track.radius_m,
                 half_height_m: 0.0,
                 sigma0_m: self.sigma0_m,
                 sigma_growth_mps: self.sigma_growth_mps,
-                modes: vec![TrajectoryMode {
-                    probability: 1.0,
-                    states,
-                }],
+                modes,
             });
         }
         Ok(ForecastSet {
@@ -563,6 +602,47 @@ mod tests {
         assert!(path.wait_s() < 1e-9);
         // Flat ground at Tobler's flat speed (1 m/s for the legged preset).
         assert!((path.end_t_s() - 36.0).abs() < 4.0, "{}", path.end_t_s());
+    }
+
+    #[test]
+    fn route_forecaster_splits_at_a_fork() {
+        let left = vec![
+            DVec3::ZERO,
+            DVec3::new(10.0, 0.0, 0.0),
+            DVec3::new(10.0, 10.0, 0.0),
+        ];
+        let right = vec![
+            DVec3::ZERO,
+            DVec3::new(10.0, 0.0, 0.0),
+            DVec3::new(10.0, -10.0, 0.0),
+        ];
+        let f = RouteForecaster::new(vec![left, right]);
+        let track = |x: f64, y: f64, dx: f64, dy: f64| AgentTrack {
+            agent_id: 1,
+            radius_m: 0.3,
+            history: vec![
+                TimedState {
+                    t_s: -1.0,
+                    position_m: DVec3::new(x - dx, y - dy, 0.0),
+                    velocity_mps: DVec3::ZERO,
+                },
+                TimedState {
+                    t_s: 0.0,
+                    position_m: DVec3::new(x, y, 0.0),
+                    velocity_mps: DVec3::ZERO,
+                },
+            ],
+        };
+        // On the shared trunk: one mode per branch, equally likely.
+        let set = f.forecast(&[track(5.0, 0.0, 1.0, 0.0)], 0.0, 10.0).unwrap();
+        let modes = &set.agents[0].modes;
+        assert_eq!(modes.len(), 2);
+        assert!((modes[0].probability - 0.5).abs() < 1e-12);
+        let ends: Vec<DVec3> = modes.iter().map(|m| m.position_at(10.0).unwrap()).collect();
+        assert!(ends[0].y > 4.0 && ends[1].y < -4.0, "{ends:?}");
+        // Past the fork, on one branch: one mode.
+        let set = f.forecast(&[track(10.0, 3.0, 0.0, 1.0)], 0.0, 5.0).unwrap();
+        assert_eq!(set.agents[0].modes.len(), 1);
     }
 
     #[test]
