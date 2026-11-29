@@ -25,6 +25,9 @@ png = "0.18"
 tempfile = "3"
 
 [[example]]
+name = "splat_park"
+
+[[example]]
 name = "hero_3d"
 
 [[example]]

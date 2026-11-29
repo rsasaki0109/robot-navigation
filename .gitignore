@@ -1,3 +1,4 @@
 /target
 /data
 /*.png
+__pycache__/

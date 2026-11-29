@@ -32,6 +32,7 @@ mod problem;
 mod proposers;
 mod refine;
 mod spacetime;
+pub mod splat;
 pub mod terrain;
 pub mod terrain_time;
 mod trajectory;
@@ -50,6 +51,7 @@ pub use proposers::{
 };
 pub use refine::ShortcutRefiner;
 pub use spacetime::SpaceTimeAstar;
+pub use splat::{Splat, SplatOccupancy, SplatScene};
 pub use terrain::{
     airspace_from_heightfield, terrain_profile, HeightField, TerrainAstar, TerrainCertifier,
     TerrainCritic, TerrainObjective, TerrainPath, TerrainProblem, TerrainProfile, TerrainVehicle,
