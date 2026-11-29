@@ -1,0 +1,10 @@
+{
+  "scene": "Mip-NeRF 360 bicycle",
+  "train_views": 169,
+  "test_views": 25,
+  "width": 320,
+  "iters": 4000,
+  "gaussians": 155948,
+  "test_psnr_db": 25.14,
+  "minutes": 123.6
+}

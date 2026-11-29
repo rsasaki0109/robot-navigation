@@ -14,13 +14,15 @@
 //! - **Forecast:** the ETH/UCY trajectory model from robot-foresight
 //!   trained without `zara1` (`models/eth_ucy_traj_wo_zara1.json`):
 //!   three modes over 4.8 s for everyone in view.
-//! - **Plan:** `SpaceTimeAstar` over (x, y, z, t) every 0.4 s, visiting
-//!   three waypoints around the bench at 0.6 to 2.8 m.
+//! - **Plan:** `SpaceTimeAstar` over (x, y, z, t) every 0.4 s, patrolling
+//!   three waypoints around the bench at 1.0 to 1.2 m; when no plan is
+//!   found, the drone climbs above head height.
 //!
 //! ```bash
 //! python3 scripts/splat/fetch_bicycle.py data/bicycle
 //! python3 scripts/splat/train_3dgs.py data/bicycle data/bicycle.ply
 //! python3 scripts/splat/align_scene.py data/bicycle data/bicycle_transform.json
+//! python3 ../robot-foresight/training/download.py data/eth_ucy
 //! cargo run --release --example splat_park -- data/bicycle.ply \
 //!     data/bicycle_transform.json data/eth_ucy/zara1.txt splat_park.gif
 //! ```
@@ -36,11 +38,11 @@ use robot_navigation::{
     VoxelGrid, Waypoint3,
 };
 
-const W: usize = 560;
-const H: usize = 315;
+const W: usize = 480;
+const H: usize = 270;
 const BIAS_M: f64 = 0.03;
 const NEAR_CLIP_M: f64 = 2.0;
-const FRAME_DT_S: f64 = 0.2;
+const FRAME_DT_S: f64 = 0.4;
 const SIM_S: f64 = 24.8;
 /// ZARA1 window (frame numbers; 10 frames = 0.4 s) and the tracks used.
 const ZARA_START: f64 = 6590.0;
@@ -153,11 +155,8 @@ fn simulate(map: &Arc<VoxelGrid>, walkers: &[Walker], model: MlpModel) -> Vec<Fr
     let goals = waypoints();
     let mut leg = 1;
     let mut ego = goals[0];
-    let mut plan = Trajectory3::new(vec![Waypoint3 {
-        t_s: 0.0,
-        position_m: ego,
-    }]);
-    let mut forecast = ForecastSet::empty(0.0);
+    let mut plan: Trajectory3;
+    let mut forecast: ForecastSet;
     let mut frames = Vec::new();
     let steps = (SIM_S / FRAME_DT_S).round() as usize;
     for k in 0..=steps {
@@ -166,7 +165,7 @@ fn simulate(map: &Arc<VoxelGrid>, walkers: &[Walker], model: MlpModel) -> Vec<Fr
         if ego.distance(goals[leg]) < 0.3 {
             leg = (leg + 1) % goals.len();
         }
-        if k % 2 == 0 {
+        {
             let tracks: Vec<AgentTrack> = walkers.iter().filter_map(|w| w.track(t)).collect();
             let f = forecaster.forecast(&tracks, t, 4.8).expect("forecast");
             let problem = NavProblem {
@@ -785,17 +784,12 @@ fn draw_frame(
     }
     cv.ball(&cam, e, 0.09, EGO, 1.0);
 
-    cv.panel(6, 6, 548, 50);
-    cv.text(
-        14,
-        12,
-        "REAL PARK (MIP-NERF 360), 3D GAUSSIAN SPLATS",
-        [1.0; 3],
-    );
+    cv.panel(6, 6, 468, 50);
+    cv.text(14, 12, "REAL PARK AS 3D GAUSSIAN SPLATS", [1.0; 3]);
     cv.text(
         14,
         32,
-        &format!("REAL PEOPLE (ETH/UCY ZARA1)   T = {:4.1} S", f.t),
+        &format!("REAL PEOPLE, ETH/UCY  T = {:4.1} S", f.t),
         [0.85, 0.9, 1.0],
     );
     let legend: [([f32; 3], &str); 3] = [
@@ -924,13 +918,11 @@ fn main() {
         }
     }
     write_gif(&args[4], &images);
-    let last = frames.last().expect("frames");
     println!(
-        "wrote {}: {} frames; {} people; drone ends {:.2} m from its last waypoint; closest approach to a person {closest:.2} m",
+        "wrote {}: {} frames; {} people; closest approach to a person {closest:.2} m",
         args[4],
         frames.len(),
         walkers.len(),
-        last.ego.distance(waypoints()[2])
     );
 }
 
@@ -964,7 +956,7 @@ fn write_gif(path: &str, images: &[Vec<u8>]) {
             })
             .collect();
         let mut frame = gif::Frame::from_indexed_pixels(W as u16, H as u16, indices, None);
-        frame.delay = 10;
+        frame.delay = 16;
         enc.write_frame(&frame).expect("frame");
     }
 }

@@ -116,6 +116,55 @@ once, executed against the hiker's real walk:
 Elevation data: 出典：国土地理院 標高タイル (DEM10B). The DEM is downloaded by
 the script, not redistributed here; the image above is derived from it.
 
+## Real scenes: 3D Gaussian Splatting
+
+![A drone patrolling a real park among real pedestrians](docs/media/splat_park.gif)
+
+This is a real place with real people in it:
+
+- **Place:** the `bicycle` scene of
+  [Mip-NeRF 360](https://jonbarron.info/mipnerf360/) (Barron et al., CVPR
+  2022), 194 photographs of a park bench, a bicycle and a footpath. It is
+  reconstructed with 3D Gaussian Splatting (Kerbl et al., SIGGRAPH 2023)
+  by `scripts/splat/train_3dgs.py`, a minimal CPU-only PyTorch
+  implementation: 4,000 iterations at 320x213 on 4 cores, 124 minutes,
+  156k Gaussians. On the 25 held-out views it scores **25.1 dB PSNR**
+  (`scripts/splat/bicycle_metrics.json`). That is a low-resolution result,
+  not comparable with published full-resolution numbers.
+- **Environment:** `scripts/splat/align_scene.py` levels the
+  reconstruction on its ground plane (RANSAC) and scales it so the
+  handheld cameras sit 1.5 m above the ground. `SplatScene` reads the
+  `.ply`, and `SplatScene::occupancy` marks a voxel solid when an opaque
+  Gaussian's 2-sigma ellipsoid covers it. That gives the bench, the
+  bicycle and the bushes as a 0.2 m `VoxelGrid` for the planner.
+- **People:** 25 s of real pedestrian tracks from ETH/UCY ZARA1 (Lerner et
+  al. 2007), recorded on a pavement and laid along the park's footpath.
+  Tracks that leave the footpath are left out. They are forecast by the
+  ETH/UCY trajectory model from robot-foresight that was trained *without*
+  ZARA1 (`models/eth_ucy_traj_wo_zara1.json`), so the scene is unseen.
+- **Drone:** `SpaceTimeAstar` over (x, y, z, t) every 0.4 s, patrolling
+  three waypoints at 1.0 to 1.2 m. When the search finds no plan, it climbs
+  to 2.4 m, above everyone's head; that happened 3 times in 25 s. Its
+  closest approach to a person, after both radii, was 0.19 m.
+
+```bash
+python3 scripts/splat/fetch_bicycle.py data/bicycle
+python3 scripts/splat/train_3dgs.py data/bicycle data/bicycle.ply
+python3 scripts/splat/align_scene.py data/bicycle data/bicycle_transform.json
+python3 ../robot-foresight/training/download.py data/eth_ucy
+cargo run --release --example splat_park -- data/bicycle.ply \
+    data/bicycle_transform.json data/eth_ucy/zara1.txt splat_park.gif
+```
+
+The image below compares a held-out photograph (left) with the trained
+splats rendered from the same camera (right):
+
+![Held-out view: photograph and render](docs/media/splat_bicycle_test.png)
+
+Neither dataset is redistributed here: the scripts download them, and the
+GIF and the comparison image are derived from them. The scale is
+approximate, since it rests on the assumed 1.5 m camera height.
+
 ## Use
 
 ```toml
