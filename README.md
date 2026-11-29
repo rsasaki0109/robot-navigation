@@ -4,21 +4,49 @@ Navigation in space **and** time, over a forecast of the world, with learned
 and classical planners competing behind one certifier. Built on
 [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
 
-<p>
-<img src="docs/media/splat_rubble.gif" width="49%" alt="A quadruped crossing a real demolition site around a rubble mound, past people">
-<img src="docs/media/splat_drone.gif" width="49%" alt="A URDF quadrotor flying over the same site, climbing over a crossing drone">
-</p>
+Every scene below is a real place, reconstructed from public photographs
+with 3D Gaussian Splatting and turned into a planning environment; see
+[Real scenes](#real-scenes-3d-gaussian-splatting).
 
-*A real demolition site, reconstructed from public drone photographs with
-3D Gaussian Splatting. **Left:** a legged robot plans over (x, y, t) on
-the ground taken from the splats and walks around a 4 m rubble mound
-(cyan, never steeper than 18 degrees), forecasting the workers it passes;
-a 2D costmap planner that does not know the ground's shape goes straight
-over the top, with 47 degree slopes it cannot walk (magenta). **Right:**
-the Hector quadrotor (URDF) plans over (x, y, z, t) in the voxels the
-splats occupy and climbs over a crossing drone it forecasts; the same
-planner given only the present (grey) collides. See
-[Real scenes](#real-scenes-3d-gaussian-splatting).*
+<table>
+<tr>
+<td width="50%"><img src="docs/media/splat_rubble.gif" width="100%" alt="A quadruped walking around a rubble mound on a real demolition site"></td>
+<td width="50%"><img src="docs/media/splat_drone.gif" width="100%" alt="A URDF quadrotor climbing over a crossing drone above the same site"></td>
+</tr>
+<tr>
+<td><b>Terrain.</b> A flat costmap sends a legged robot straight over a 4 m
+rubble mound (magenta: 47 degree slopes). On the ground from the splats it
+walks around, never steeper than 18 degrees.</td>
+<td><b>3D and time.</b> A URDF quadrotor plans over (x, y, z, t) in the
+voxels of the site and climbs over a crossing drone it forecasts. Given
+only the present (grey), it collides.</td>
+</tr>
+<tr>
+<td><img src="docs/media/splat_pipeline.gif" width="100%" alt="Learned and classical planners proposing trajectories, a certifier rejecting unsafe ones"></td>
+<td><img src="docs/media/splat_team.gif" width="100%" alt="Four legged robots crossing paths by reserving space-time"></td>
+</tr>
+<tr>
+<td><b>Learned and classical, one certifier.</b> A policy trained to imitate
+the search (violet), the search (cyan) and straight lines (yellow) all
+propose; the certifier rejects what hits the site or risks the other
+drone (crosses), and the cheapest safe plan flies.</td>
+<td><b>Many robots, one space-time.</b> Four robots swap sides of a square
+by reserving space-time in turn: no collisions. Planning each alone
+(grey), they collide.</td>
+</tr>
+<tr>
+<td><img src="docs/media/splat_fork.gif" width="100%" alt="A worker's forecast splitting into two modes at a fork, then one"></td>
+<td><img src="docs/media/splat_room.gif" width="100%" alt="A drone crossing a real living room over people's heads"></td>
+</tr>
+<tr>
+<td><b>Two futures at once.</b> At a fork in the site's paths a worker may
+go either way: one forecast mode per branch until they commit, and the
+robot's plan keeps clear of both.</td>
+<td><b>Over people, under the ceiling.</b> In a real living room the drone
+climbs over two people blocking the floor. Held at 1 m, as a 2D planner
+is (grey), it waits.</td>
+</tr>
+</table>
 
 A 2D costmap navigator plans on a snapshot: moving obstacles are marked where
 they are now. `robot_navigation` plans in `(x, y, z, t)` instead:
@@ -128,7 +156,7 @@ demolition site, and a drone in a living room.
 
 ![Held-out view of the rubble site: photograph and render](docs/media/splat_rubble_test.png)
 
-The run is the left-hand GIF at the top of this README. The image shows
+The run is the top-left GIF at the top of this README. The image shows
 a held-out photograph (left) and the trained splats rendered from the
 same camera (right).
 
@@ -173,7 +201,7 @@ cargo run --release --example splat_rubble -- data/rubble.ply \
 
 ### A URDF drone over the same site
 
-The run is the right-hand GIF at the top of this README.
+The run is the top-right GIF at the top of this README.
 
 - **Place:** the same reconstruction of Mill 19 `Rubble`. The airspace is
   the voxels the splats occupy (`SplatScene::occupancy`, 0.5 m), with
@@ -200,6 +228,50 @@ python3 scripts/fetch_hector.py data/example-robot-data
 cargo run --release --example splat_drone -- data/rubble.ply \
     data/rubble_transform.json data/example-robot-data splat_drone.gif
 ```
+
+### Learned and classical planners behind one certifier
+
+The middle-left GIF at the top (`examples/splat_pipeline.rs`). Every
+0.4 s a `HybridPipeline` asks three proposers for trajectories on the
+rubble site:
+
+- `SpaceTimeAstar`, the classical search over (x, y, z, t);
+- `StraightLineProposer`, classical, at three speeds;
+- `LearnedVelocityProposer` running `models/rubble_velocity_bc_v1.json`.
+  This is an MLP (12 -> 64 -> 64 -> 3) trained by
+  `scripts/train_velocity_policy.py` to imitate the search on this site:
+  36,890 samples from 373 plans between random points with a random
+  crossing drone, which `SPLAT_DEMOS=demos.csv` writes. It sees the goal
+  and the nearest forecast agent, not the map.
+
+`ForecastCertifier` rejects any candidate that hits the site's voxels or
+risks the forecast survey drone, whoever proposed it, and the cheapest
+certified one flies. Over the flight the learned policy was chosen 7
+times and had 72 candidates rejected; the search was chosen 20 times and
+the straight line 11.
+
+### Two futures at once
+
+The bottom-left GIF at the top (`examples/splat_fork.rs`). A worker on
+the site walks towards a fork in its paths.
+
+- `RouteForecaster` gives one equally likely mode per branch while the
+  worker is on the shared trunk (`tie_m`), and one mode once they are on
+  a branch.
+- The legged robot's `TerrainSpaceTimeAstar` plan keeps clear of both
+  futures, then of the one left. The worker goes left, away from it.
+
+### Many robots, one space-time
+
+The middle-right GIF at the top (`examples/splat_team.rs`). Four legged
+robots swap sides of a square on the site, so every route crosses the
+middle.
+
+- **Reserving space-time:** every 0.8 s each robot replans in a fixed
+  priority order, against the plans the robots before it just made (as
+  certain forecasts). No collisions; all four arrive in 13.2 to 14.8 s.
+- **Each alone (grey):** the same planners, each blind to the others,
+  collide once.
 
 ### A drone in a living room
 
