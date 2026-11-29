@@ -275,10 +275,8 @@ middle.
 
 ### A drone in a living room
 
-
-![A drone crossing a real living room over people's heads](docs/media/splat_room.gif)
-
-This is a real room, and the drone needs the third dimension to cross it:
+The bottom-right GIF at the top (`examples/splat_room.rs`). The drone needs
+the third dimension to cross this room:
 
 - **Place:** the `room` scene of
   [Mip-NeRF 360](https://jonbarron.info/mipnerf360/) (Barron et al., CVPR
