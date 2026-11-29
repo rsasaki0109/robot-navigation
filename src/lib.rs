@@ -32,6 +32,7 @@ mod problem;
 mod proposers;
 mod refine;
 mod spacetime;
+pub mod terrain;
 mod trajectory;
 mod voxel;
 
@@ -48,5 +49,9 @@ pub use proposers::{
 };
 pub use refine::ShortcutRefiner;
 pub use spacetime::SpaceTimeAstar;
+pub use terrain::{
+    airspace_from_heightfield, terrain_profile, HeightField, TerrainAstar, TerrainCertifier,
+    TerrainCritic, TerrainObjective, TerrainPath, TerrainProblem, TerrainProfile, TerrainVehicle,
+};
 pub use trajectory::{Trajectory3, Waypoint3};
 pub use voxel::VoxelGrid;

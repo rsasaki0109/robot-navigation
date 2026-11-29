@@ -237,3 +237,28 @@ fn a_ground_robot_plans_at_a_height_between_voxel_centres() {
         .all(|w| (w.position_m.z - 1.0).abs() < 1e-12));
     assert!(check_trajectory(&p, &traj, 0.05, 0.0).violation.is_none());
 }
+
+#[test]
+fn a_small_robot_on_a_coarse_grid_does_not_cut_corners() {
+    // 10 m voxels, a 0.2 m robot: inflation covers no neighbour, so only the
+    // corner rule keeps diagonal moves off the obstacle's edge.
+    let mut map = VoxelGrid::new(DVec3::ZERO, 10.0, [6, 6, 1]).unwrap();
+    map.set_occupied_cell([2, 2, 0], true);
+    let p = NavProblem {
+        map: Arc::new(map),
+        forecast: Arc::new(ForecastSet::empty(0.0)),
+        start_m: DVec3::new(15.0, 25.0, 5.0),
+        start_t_s: 0.0,
+        goal_m: DVec3::new(25.0, 15.0, 5.0),
+        goal_tolerance_m: 1.0,
+        robot_radius_m: 0.2,
+        limits: KinematicLimits {
+            max_speed_mps: 5.0,
+            max_vertical_speed_mps: 0.0,
+        },
+        risk_threshold: 0.05,
+    };
+    let traj = SpaceTimeAstar::default().plan(&p).unwrap();
+    let check = check_trajectory(&p, &traj, 0.05, 0.0);
+    assert!(check.violation.is_none(), "{check:?} {traj:?}");
+}

@@ -19,7 +19,11 @@ thiserror = "2"
 
 [dev-dependencies]
 approx = "0.5"
+png = "0.18"
 tempfile = "3"
+
+[[example]]
+name = "mountain"
 
 [[example]]
 name = "drone_warehouse"

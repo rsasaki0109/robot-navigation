@@ -40,6 +40,43 @@ constant-velocity forecast it hits the worker; on a learned + constant-velocity
 blended forecast it passes 0.50 m clear of both. The models are labelled
 stand-ins with the shapes a trained network would have.
 
+## Terrain: mountains a costmap cannot see
+
+![Mt. Fuji, Fujinomiya 5th station (white) to the summit (black): red is the costmap's straight shot, blue the legged robot's fastest route, green its lowest-energy route, purple the drone](docs/media/fuji.png)
+
+`terrain` plans over a `HeightField` (a DEM): direction-dependent edges with
+separate climb, descent and side-slope (roll) limits per vehicle, and four
+objectives: map distance (what a 2D costmap minimises), surface distance,
+mechanical energy, and walking time on slopes (Tobler's hiking function).
+`TerrainCertifier` rejects a path that exceeds the vehicle's limits, and
+`airspace_from_heightfield` turns the terrain into a voxel band 30-300 m above
+the ground for terrain-following flight with `SpaceTimeAstar`.
+
+```bash
+python3 scripts/fetch_gsi_dem.py      # GSI DEM10B around Mt. Fuji -> data/fuji_dem.txt
+cargo run --release --example mountain -- data/fuji_dem.txt fuji.png
+cargo run --example mountain          # synthetic massif, no download
+```
+
+Fujinomiya 5th station (2,321 m on the DEM) to the summit (3,768 m), 2.9 km apart:
+
+| plan | map km | ground km | climb | steepest up | steepest side slope | energy | walking time | within a quadruped's 30°/25° limits |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| costmap (shortest on the map) | 2.93 | 3.29 | 1,447 m | 39.2° | 36.0° | 358 kJ | 5.00 h | **no**: it would slip or tip over |
+| legged, fastest | 4.86 | 5.09 | 1,449 m | 29.9° | 24.9° | 438 kJ | **4.03 h** | yes |
+| legged, least energy | 3.33 | 3.66 | 1,449 m | 30.0° | 24.7° | **375 kJ** | 4.71 h | yes |
+| wheeled rover (20°/15°) | — | — | — | — | — | — | — | no route exists |
+| drone, 30-300 m AGL | 3.80 (flown) | — | — | — | — | — | 8 min | certified, 138-235 m AGL |
+
+The costmap's route is the shortest on paper and impossible on the ground.
+The fastest legged route is 66 % longer on the map yet an hour quicker,
+because it zig-zags across slopes the robot walks well; the lowest-energy
+route goes nearly straight but stays under the slope limits. The rover's
+limits are tighter than every way up the upper cone.
+
+Elevation data: 出典：国土地理院 標高タイル (DEM10B). The DEM is downloaded by
+the script, not redistributed here; the image above is derived from it.
+
 ## Use
 
 ```toml

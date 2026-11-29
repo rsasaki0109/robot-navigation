@@ -12,7 +12,8 @@ use crate::{NavProblem, Trajectory3, Waypoint3};
 /// Classical proposer: A* over 26-connected voxels plus a wait action, in
 /// continuous time.
 ///
-/// Each move takes the shortest time the speed limits allow; a state is
+/// Diagonal moves may not cut the corner of an occupied cell. Each move
+/// takes the shortest time the speed limits allow; a state is
 /// rejected when its cell is occupied in the map inflated by the robot
 /// radius plus half a cell diagonal or when the forecast collision probability at the move's midpoint
 /// or end exceeds the problem threshold. States are deduplicated per cell
@@ -180,7 +181,7 @@ impl SpaceTimeAstar {
                         continue;
                     }
                     let cell = [c[0] as usize, c[1] as usize, c[2] as usize];
-                    if map.is_occupied_cell(cell) {
+                    if map.is_occupied_cell(cell) || cuts_corner(map, node.cell, [dx, dy, dz]) {
                         continue;
                     }
                     let mut pos = map.cell_center(cell);
@@ -218,6 +219,28 @@ impl SpaceTimeAstar {
         }
         Trajectory3::new(rev)
     }
+}
+
+/// Whether a diagonal move from `cell` by `delta` passes an occupied cell:
+/// every cell reached by a non-empty proper subset of the move's components
+/// must be free. Inflation alone does not prevent this when the robot is
+/// much smaller than a voxel.
+fn cuts_corner(map: &crate::VoxelGrid, cell: [usize; 3], delta: [i64; 3]) -> bool {
+    let axes: Vec<usize> = (0..3).filter(|&a| delta[a] != 0).collect();
+    if axes.len() < 2 {
+        return false;
+    }
+    let full = (1u32 << axes.len()) - 1;
+    (1..full).any(|mask| {
+        let mut c = cell.map(|v| v as i64);
+        for (bit, &a) in axes.iter().enumerate() {
+            if mask & (1 << bit) != 0 {
+                c[a] += delta[a];
+            }
+        }
+        c.iter().any(|v| *v < 0)
+            || map.is_occupied_cell([c[0] as usize, c[1] as usize, c[2] as usize])
+    })
 }
 
 impl Proposer<NavProblem, Trajectory3> for SpaceTimeAstar {
