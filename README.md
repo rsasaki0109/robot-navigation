@@ -4,15 +4,21 @@ Navigation in space **and** time, over a forecast of the world, with learned
 and classical planners competing behind one certifier. Built on
 [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
 
-![A quadruped crossing a real demolition site around a rubble mound, past people](docs/media/splat_rubble.gif)
+<p>
+<img src="docs/media/splat_rubble.gif" width="49%" alt="A quadruped crossing a real demolition site around a rubble mound, past people">
+<img src="docs/media/splat_drone.gif" width="49%" alt="A URDF quadrotor flying over the same site, climbing over a crossing drone">
+</p>
 
-*A legged robot crosses a real demolition site, reconstructed from drone
-photographs with 3D Gaussian Splatting. It plans over (x, y, t) on the
-ground taken from the splats, and walks around a 4 m rubble mound
-(cyan, never steeper than 18 degrees) while forecasting the two workers
-it passes. A 2D costmap planner that does not know the ground's shape
-goes straight over the top, with 47 degree slopes (magenta) the robot
-cannot walk. See [Real scenes](#real-scenes-3d-gaussian-splatting).*
+*A real demolition site, reconstructed from public drone photographs with
+3D Gaussian Splatting. **Left:** a legged robot plans over (x, y, t) on
+the ground taken from the splats and walks around a 4 m rubble mound
+(cyan, never steeper than 18 degrees), forecasting the workers it passes;
+a 2D costmap planner that does not know the ground's shape goes straight
+over the top, with 47 degree slopes it cannot walk (magenta). **Right:**
+the Hector quadrotor (URDF) plans over (x, y, z, t) in the voxels the
+splats occupy and climbs over a crossing drone it forecasts; the same
+planner given only the present (grey) collides. See
+[Real scenes](#real-scenes-3d-gaussian-splatting).*
 
 A 2D costmap navigator plans on a snapshot: moving obstacles are marked where
 they are now. `robot_navigation` plans in `(x, y, z, t)` instead:
@@ -122,9 +128,9 @@ demolition site, and a drone in a living room.
 
 ![Held-out view of the rubble site: photograph and render](docs/media/splat_rubble_test.png)
 
-The run is the GIF at the top of this README. The image shows a held-out
-photograph (left) and the trained splats rendered from the same camera
-(right).
+The run is the left-hand GIF at the top of this README. The image shows
+a held-out photograph (left) and the trained splats rendered from the
+same camera (right).
 
 - **Place:** Mill 19 `Rubble` (Turki et al., Mega-NeRF, CVPR 2022), a
   drone survey of a demolition site.
@@ -167,7 +173,7 @@ cargo run --release --example splat_rubble -- data/rubble.ply \
 
 ### A URDF drone over the same site
 
-![A Hector quadrotor flying over the real rubble site, avoiding a crossing drone](docs/media/splat_drone.gif)
+The run is the right-hand GIF at the top of this README.
 
 - **Place:** the same reconstruction of Mill 19 `Rubble`. The airspace is
   the voxels the splats occupy (`SplatScene::occupancy`, 0.5 m), with
