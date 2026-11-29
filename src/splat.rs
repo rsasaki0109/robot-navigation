@@ -57,6 +57,10 @@ pub struct SplatOccupancy {
     /// Gaussians whose largest axis exceeds this (m) are ignored: in a
     /// reconstruction those are sky and distant background, not obstacles.
     pub max_axis_m: f64,
+    /// A voxel is occupied only when at least this many Gaussians cover it.
+    /// Surfaces are covered by many overlapping Gaussians; floaters (stray
+    /// blobs in free space, a common reconstruction artefact) by few.
+    pub min_count: usize,
 }
 
 impl Default for SplatOccupancy {
@@ -65,6 +69,7 @@ impl Default for SplatOccupancy {
             min_opacity: 0.5,
             sigma: 2.0,
             max_axis_m: 1.0,
+            min_count: 1,
         }
     }
 }
@@ -212,15 +217,21 @@ impl SplatScene {
             return Err(ForesightError::InvalidConfig("splat occupancy rule".into()));
         }
         let mut grid = VoxelGrid::new(origin_m, resolution_m, dims)?;
+        let mut count = vec![0u32; dims[0] * dims[1] * dims[2]];
+        let index = |c: [usize; 3]| (c[2] * dims[1] + c[1]) * dims[0] + c[0];
         for s in &self.splats {
             if s.opacity < rule.min_opacity || s.scale.max_element() > rule.max_axis_m {
                 continue;
             }
+            let mut covered = std::collections::BTreeSet::new();
             if let Some(c) = grid.cell_of(s.mean) {
-                grid.set_occupied_cell(c, true);
+                covered.insert(c);
             }
             let cov = s.covariance();
             if cov.determinant() <= 1e-30 {
+                for c in covered {
+                    count[index(c)] += 1;
+                }
                 continue;
             }
             let inv = cov.inverse();
@@ -230,6 +241,9 @@ impl SplatScene {
             let hi = ((s.mean + half - origin_m) / resolution_m).floor();
             let clamp = |v: f64, d: usize| v.clamp(0.0, d as f64 - 1.0) as usize;
             if hi.x < 0.0 || hi.y < 0.0 || hi.z < 0.0 {
+                for c in covered {
+                    count[index(c)] += 1;
+                }
                 continue;
             }
             for iz in clamp(lo.z, dims[2])..=clamp(hi.z, dims[2]) {
@@ -237,8 +251,20 @@ impl SplatScene {
                     for ix in clamp(lo.x, dims[0])..=clamp(hi.x, dims[0]) {
                         let d = grid.cell_center([ix, iy, iz]) - s.mean;
                         if d.dot(inv * d) <= rule.sigma * rule.sigma {
-                            grid.set_occupied_cell([ix, iy, iz], true);
+                            covered.insert([ix, iy, iz]);
                         }
+                    }
+                }
+            }
+            for c in covered {
+                count[index(c)] += 1;
+            }
+        }
+        for iz in 0..dims[2] {
+            for iy in 0..dims[1] {
+                for ix in 0..dims[0] {
+                    if count[index([ix, iy, iz])] as usize >= rule.min_count.max(1) {
+                        grid.set_occupied_cell([ix, iy, iz], true);
                     }
                 }
             }
@@ -353,6 +379,41 @@ mod tests {
             !occ(DVec3::new(2.0, 0.0, 0.0)),
             "faint Gaussians are not obstacles"
         );
+    }
+
+    #[test]
+    fn lone_gaussians_can_be_ignored() {
+        let blob = |x: f32| {
+            [
+                x,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                5.0,
+                0.05f32.ln(),
+                0.05f32.ln(),
+                0.05f32.ln(),
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+            ]
+        };
+        // Three overlapping Gaussians at the origin, one lone one at x = 1.
+        let scene =
+            SplatScene::from_ply(&ply(&[blob(0.0), blob(0.01), blob(-0.01), blob(1.0)])).unwrap();
+        let rule = SplatOccupancy {
+            min_count: 2,
+            ..SplatOccupancy::default()
+        };
+        let grid = scene
+            .occupancy(DVec3::splat(-2.05), 0.1, [41, 41, 41], rule)
+            .unwrap();
+        let occ = |p: DVec3| grid.is_occupied_cell(grid.cell_of(p).unwrap());
+        assert!(occ(DVec3::ZERO));
+        assert!(!occ(DVec3::X), "a lone Gaussian is a floater");
     }
 
     #[test]

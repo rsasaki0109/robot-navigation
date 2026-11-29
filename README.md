@@ -118,51 +118,66 @@ the script, not redistributed here; the image above is derived from it.
 
 ## Real scenes: 3D Gaussian Splatting
 
-![A drone patrolling a real park among real pedestrians](docs/media/splat_park.gif)
+![A drone crossing a real living room over people's heads](docs/media/splat_room.gif)
 
-This is a real place with real people in it:
+This is a real room, and the drone needs the third dimension to cross it:
 
-- **Place:** the `bicycle` scene of
+- **Place:** the `room` scene of
   [Mip-NeRF 360](https://jonbarron.info/mipnerf360/) (Barron et al., CVPR
-  2022), 194 photographs of a park bench, a bicycle and a footpath. It is
-  reconstructed with 3D Gaussian Splatting (Kerbl et al., SIGGRAPH 2023)
-  by `scripts/splat/train_3dgs.py`, a minimal CPU-only PyTorch
-  implementation: 4,000 iterations at 320x213 on 4 cores, 124 minutes,
-  156k Gaussians. On the 25 held-out views it scores **25.1 dB PSNR**
-  (`scripts/splat/bicycle_metrics.json`). That is a low-resolution result,
-  not comparable with published full-resolution numbers.
-- **Environment:** `scripts/splat/align_scene.py` levels the
-  reconstruction on its ground plane (RANSAC) and scales it so the
-  handheld cameras sit 1.5 m above the ground. `SplatScene` reads the
-  `.ply`, and `SplatScene::occupancy` marks a voxel solid when an opaque
-  Gaussian's 2-sigma ellipsoid covers it. That gives the bench, the
-  bicycle and the bushes as a 0.2 m `VoxelGrid` for the planner.
-- **People:** 25 s of real pedestrian tracks from ETH/UCY ZARA1 (Lerner et
-  al. 2007), recorded on a pavement and laid along the park's footpath.
-  Tracks that leave the footpath are left out. They are forecast by the
-  ETH/UCY trajectory model from robot-foresight that was trained *without*
-  ZARA1 (`models/eth_ucy_traj_wo_zara1.json`), so the scene is unseen.
-- **Drone:** `SpaceTimeAstar` over (x, y, z, t) every 0.4 s, patrolling
-  three waypoints at 1.0 to 1.2 m. When the search finds no plan, it climbs
-  to 2.4 m, above everyone's head; that happened 3 times in 25 s. Its
-  closest approach to a person, after both radii, was 0.19 m.
+  2022), 311 photographs of a living room with a sofa, side tables, a
+  piano, bookshelves and plants.
+  - It is reconstructed with 3D Gaussian Splatting (Kerbl et al., SIGGRAPH
+    2023) by `scripts/splat/train_3dgs.py`, a minimal CPU-only PyTorch
+    implementation: 2,000 iterations at 320x213 on 4 cores, 103 minutes,
+    179k Gaussians. Training was planned for 3,000 iterations but became
+    unstable after 2,000, so the 2,000-iteration checkpoint is used.
+  - On the 39 held-out views it scores **24.1 dB PSNR**
+    (`scripts/splat/room_metrics.json`). That is a low-resolution result,
+    not comparable with published full-resolution numbers.
+- **Environment:**
+  - `scripts/splat/align_scene.py` levels the reconstruction on its floor
+    (RANSAC) and scales it so the handheld cameras sit 1.5 m above it.
+  - `SplatScene::occupancy` marks a voxel solid when an opaque Gaussian's
+    2-sigma ellipsoid covers it. Only voxels covered by at least three such
+    Gaussians count as solid, so stray floaters do not. The result is a
+    0.2 m `VoxelGrid` of the furniture, from the floor to an assumed 2.7 m
+    ceiling (the ceiling is not in the photographs).
+- **People:** two people stand talking in the middle of the room, which
+  fills its width at body height, until one walks off at 14 s; a third
+  paces beside the sofa. They are drawn as articulated figures whose arms
+  and legs swing with their pace.
+  - Their routes are scripted, not recorded: replaying outdoor ETH/UCY
+    tracks in a living room would not be realistic.
+  - They are forecast by the ETH/UCY trajectory model from
+    robot-foresight. For planning, each person is an upright capsule from
+    the floor to 1.8 m (`AgentForecast::half_height_m`), uncertain only
+    horizontally.
+- **Drone:** `SpaceTimeAstar` replans every 0.4 s while patrolling between
+  the two ends of the room, and the same planner is flown twice:
+  - **3D**, over (x, y, z, t), climbs over the two heads, in the space under
+    the ceiling while they block the floor. It made 5 crossings in 25 s,
+    never failed to find a plan, kept at least 0.12 m from every person
+    (after both radii), and climbed only while the pair blocked the floor.
+  - **2D** (grey), held at 1.0 m over (x, y, t) as a 2D costmap planner
+    would be, waits until the pair breaks up. It made 2 crossings, and 42
+    of its 63 replans found no plan.
 
 ```bash
-python3 scripts/splat/fetch_bicycle.py data/bicycle
-python3 scripts/splat/train_3dgs.py data/bicycle data/bicycle.ply
-python3 scripts/splat/align_scene.py data/bicycle data/bicycle_transform.json
-python3 ../robot-foresight/training/download.py data/eth_ucy
-cargo run --release --example splat_park -- data/bicycle.ply \
-    data/bicycle_transform.json data/eth_ucy/zara1.txt splat_park.gif
+python3 scripts/splat/fetch_mipnerf360.py room data/room
+python3 scripts/splat/train_3dgs.py data/room data/room.ply --iters 2000
+python3 scripts/splat/eval_3dgs.py data/room data/room.ply room_metrics.json
+python3 scripts/splat/align_scene.py data/room data/room_transform.json
+cargo run --release --example splat_room -- data/room.ply \
+    data/room_transform.json splat_room.gif
 ```
 
 The image below compares a held-out photograph (left) with the trained
 splats rendered from the same camera (right):
 
-![Held-out view: photograph and render](docs/media/splat_bicycle_test.png)
+![Held-out view: photograph and render](docs/media/splat_room_test.png)
 
-Neither dataset is redistributed here: the scripts download them, and the
-GIF and the comparison image are derived from them. The scale is
+The dataset is not redistributed here: the scripts download it, and the
+GIF and the comparison image are derived from it. The scale is
 approximate, since it rests on the assumed 1.5 m camera height.
 
 ## Use

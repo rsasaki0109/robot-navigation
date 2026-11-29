@@ -1,0 +1,11 @@
+{
+  "scene": "Mip-NeRF 360 room",
+  "test_views": 39,
+  "width": 320,
+  "gaussians": 178932,
+  "test_psnr_db": 24.06,
+  "train_views": 272,
+  "iters": 2000,
+  "minutes": 103,
+  "note": "Planned 3000 iterations; training became unstable after 2000 (loss spikes), so the 2000-iteration checkpoint is used."
+}

@@ -514,6 +514,7 @@ impl Forecaster for RouteForecaster {
             agents.push(AgentForecast {
                 agent_id: track.agent_id,
                 radius_m: track.radius_m,
+                half_height_m: 0.0,
                 sigma0_m: self.sigma0_m,
                 sigma_growth_mps: self.sigma_growth_mps,
                 modes: vec![TrajectoryMode {
@@ -615,6 +616,7 @@ mod tests {
             agents: vec![AgentForecast {
                 agent_id: 1,
                 radius_m: 6.0,
+                half_height_m: 0.0,
                 sigma0_m: 0.0,
                 sigma_growth_mps: 0.0,
                 modes: vec![TrajectoryMode {

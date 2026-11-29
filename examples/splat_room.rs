@@ -1,30 +1,33 @@
-//! A drone in a real place among real people: navigation in a 3D Gaussian
-//! Splatting reconstruction, around pedestrians replayed from a real
-//! dataset and forecast by a learned model that never saw them.
+//! A drone crossing a real, furnished living room past people: a place
+//! where flying at one height is not enough.
 //!
-//! - **Place:** the `bicycle` scene of Mip-NeRF 360 (Barron et al., CVPR
-//!   2022), 194 photographs of a park bench and a bicycle on a lawn,
-//!   reconstructed with 3D Gaussian Splatting by
+//! - **Place:** the `room` scene of Mip-NeRF 360 (Barron et al., CVPR
+//!   2022), 311 photographs of a living room (sofa, side tables, piano,
+//!   bookshelves, plants). It is reconstructed with 3D Gaussian Splatting by
 //!   `scripts/splat/train_3dgs.py` (CPU) and put into a metric, z-up frame
 //!   by `scripts/splat/align_scene.py`. [`SplatScene::occupancy`] turns the
-//!   Gaussians into the voxel map the planner uses.
-//! - **People:** 25 s of ETH/UCY `zara1` (Lerner et al. 2007), real
-//!   pedestrian tracks from a pavement, sampled every 0.4 s, laid along the
-//!   park's footpath. Tracks that leave the footpath are left out.
+//!   Gaussians into a 0.2 m voxel map from the floor to an assumed 2.7 m
+//!   ceiling, counting a voxel as solid only where at least three opaque
+//!   Gaussians cover it (stray floaters do not).
+//! - **People:** three people walking and pausing along the free floor
+//!   (scripted routes, sampled every 0.4 s), drawn as articulated, walking
+//!   figures. For planning, each person is a stack of three spheres, from
+//!   ankles to head.
 //! - **Forecast:** the ETH/UCY trajectory model from robot-foresight
-//!   trained without `zara1` (`models/eth_ucy_traj_wo_zara1.json`):
-//!   three modes over 4.8 s for everyone in view.
-//! - **Plan:** `SpaceTimeAstar` over (x, y, z, t) every 0.4 s, patrolling
-//!   three waypoints around the bench at 1.0 to 1.2 m; when no plan is
-//!   found, the drone climbs above head height.
+//!   (`models/eth_ucy_traj_wo_zara1.json`): three modes over 4.8 s.
+//! - **Plan:** `SpaceTimeAstar` every 0.4 s, patrolling between the two
+//!   ends of the room. The same planner is flown twice: over (x, y, z, t),
+//!   and held at 1.0 m over (x, y, t) as a 2D costmap planner would be
+//!   (grey). The floor path between the furniture is as wide as a person,
+//!   so at 1.0 m the people block it; the free space is above the
+//!   furniture.
 //!
 //! ```bash
-//! python3 scripts/splat/fetch_bicycle.py data/bicycle
-//! python3 scripts/splat/train_3dgs.py data/bicycle data/bicycle.ply
-//! python3 scripts/splat/align_scene.py data/bicycle data/bicycle_transform.json
-//! python3 ../robot-foresight/training/download.py data/eth_ucy
-//! cargo run --release --example splat_park -- data/bicycle.ply \
-//!     data/bicycle_transform.json data/eth_ucy/zara1.txt splat_park.gif
+//! python3 scripts/splat/fetch_mipnerf360.py room data/room
+//! python3 scripts/splat/train_3dgs.py data/room data/room.ply --iters 2000
+//! python3 scripts/splat/align_scene.py data/room data/room_transform.json
+//! cargo run --release --example splat_room -- data/room.ply \
+//!     data/room_transform.json splat_room.gif
 //! ```
 
 use std::sync::Arc;
@@ -32,6 +35,7 @@ use std::sync::Arc;
 use glam::{DMat3, DQuat, DVec2, DVec3};
 use robot_foresight::{
     AgentTrack, ForecastSet, Forecaster, LearnedTrajectoryForecaster, MlpModel, TimedState,
+    WorldForecast,
 };
 use robot_navigation::{
     KinematicLimits, NavProblem, SpaceTimeAstar, Splat, SplatOccupancy, SplatScene, Trajectory3,
@@ -41,28 +45,62 @@ use robot_navigation::{
 const W: usize = 480;
 const H: usize = 270;
 const BIAS_M: f64 = 0.03;
-const NEAR_CLIP_M: f64 = 2.0;
+const NEAR_CLIP_M: f64 = 1.0;
+/// Which Gaussians count as solid: opaque ones of furniture size. Faint or
+/// large ones are mostly floaters in mid-air and blur over walls.
+const OCC_MIN_OPACITY: f64 = 0.7;
+const OCC_MAX_AXIS_M: f64 = 0.25;
+const OCC_MIN_COUNT: usize = 3;
+/// The planning volume: the room's floor plan, from the floor up; the
+/// ceiling is not in the reconstruction, so it is assumed (`CEILING_M`).
+const ROOM_ORIGIN: DVec3 = DVec3::new(-1.6, -2.6, 0.0);
+const ROOM_DIMS: [usize; 3] = [16, 27, 14];
+/// Assumed ceiling height (m); the grid above it is solid.
+const CEILING_M: f64 = 2.7;
 const FRAME_DT_S: f64 = 0.4;
 const SIM_S: f64 = 24.8;
-/// ZARA1 window (frame numbers; 10 frames = 0.4 s) and the tracks used.
-const ZARA_START: f64 = 6590.0;
-const ZARA_IDS: [u32; 9] = [112, 116, 117, 118, 120, 121, 122, 124, 125];
-const PERSON_Z_M: f64 = 1.0;
-const PERSON_RADIUS_M: f64 = 0.55;
+/// Forecasts are made for a point at mid-height; for planning each person
+/// is a capsule of radius 0.28 m from 0 to 1.8 m (`as_people`).
+const PERSON_Z_M: f64 = 0.9;
+const PERSON_RADIUS_M: f64 = 0.28;
+const PERSON_HALF_HEIGHT_M: f64 = 0.62;
 const DRONE_RADIUS_M: f64 = 0.2;
-/// Above everyone's head (and forecast): where the drone climbs when no
-/// plan is found.
-const SAFE_Z_M: f64 = 2.4;
 
 // ---------------------------------------------------------------- people
 
 struct Walker {
     id: u64,
+    /// Which way the person faces when standing still.
+    facing: DVec2,
     /// (t s, position) every 0.4 s.
     samples: Vec<(f64, DVec2)>,
 }
 
 impl Walker {
+    /// Walking direction and speed at `t`.
+    fn velocity(&self, t: f64) -> DVec2 {
+        match (
+            self.at(t - 0.2).or(self.at(t)),
+            self.at(t + 0.2).or(self.at(t)),
+        ) {
+            (Some(a), Some(b)) => (b - a) / 0.4,
+            _ => DVec2::ZERO,
+        }
+    }
+
+    /// Distance walked since the track began (drives the gait).
+    fn walked(&self, t: f64) -> f64 {
+        let mut d = 0.0;
+        for w in self.samples.windows(2) {
+            if t <= w[0].0 {
+                break;
+            }
+            let u = ((t - w[0].0) / (w[1].0 - w[0].0)).min(1.0);
+            d += w[0].1.distance(w[1].1) * u;
+        }
+        d
+    }
+
     fn at(&self, t: f64) -> Option<DVec2> {
         let (first, last) = (self.samples.first()?, self.samples.last()?);
         if t < first.0 || t > last.0 {
@@ -93,36 +131,77 @@ impl Walker {
     }
 }
 
-/// ZARA1 rows are `frame id x y`. ZARA1 is a pavement; its walking
-/// direction (x) becomes the park's footpath, which runs north-south (y)
-/// beside the bench. Only tracks that stay on the footpath are used.
-fn load_walkers(text: &str) -> Vec<Walker> {
-    let mut walkers: Vec<Walker> = ZARA_IDS
+/// People in the living room, sampled every 0.4 s like the ETH/UCY data
+/// the forecaster was trained on. Two stand talking in the middle of the
+/// room, which fills its width at body height, until one walks off at 14 s;
+/// a third paces the near half, by the sofa.
+/// `(t s, x m, y m)` keyframes of a person's route.
+type Keyframes = &'static [(f64, f64, f64)];
+
+fn walkers() -> Vec<Walker> {
+    // (id, [(t s, x, y)] keyframes, facing when standing)
+    let scripts: [(u64, Keyframes, f64); 3] = [
+        (0, &[(0.0, -0.5, 0.15), (40.0, -0.45, 0.2)], 0.0),
+        (
+            1,
+            &[
+                (0.0, 0.42, 0.25),
+                (14.0, 0.45, 0.22),
+                (15.6, 0.5, 1.0),
+                (18.0, 0.75, 2.1),
+                (40.0, 0.75, 2.1),
+            ],
+            180.0,
+        ),
+        (
+            2,
+            &[
+                (0.0, -0.65, -2.0),
+                (1.0, -0.65, -2.0),
+                (2.6, -0.6, -0.8),
+                (4.6, -0.6, -0.8),
+                (6.2, -0.65, -2.0),
+                (8.0, -0.65, -2.0),
+                (9.6, -0.6, -0.8),
+                (11.6, -0.6, -0.8),
+                (13.2, -0.65, -2.0),
+                (15.0, -0.65, -2.0),
+                (16.6, -0.6, -0.8),
+                (18.6, -0.6, -0.8),
+                (20.2, -0.65, -2.0),
+                (40.0, -0.65, -2.0),
+            ],
+            90.0,
+        ),
+    ];
+    scripts
         .iter()
-        .map(|&id| Walker {
-            id: u64::from(id),
-            samples: Vec::new(),
+        .map(|&(id, keys, facing_deg)| {
+            let pos = |t: f64| {
+                let w = keys
+                    .windows(2)
+                    .find(|w| t <= w[1].0)
+                    .unwrap_or(&keys[keys.len() - 2..]);
+                let u = ((t - w[0].0) / (w[1].0 - w[0].0)).clamp(0.0, 1.0);
+                // Ease in and out of each leg; a small sway, even standing.
+                let e = u * u * (3.0 - 2.0 * u);
+                DVec2::new(w[0].1, w[0].2).lerp(DVec2::new(w[1].1, w[1].2), e)
+                    + DVec2::new(
+                        (t * 0.9 + id as f64).sin(),
+                        (t * 0.7 + 2.0 * id as f64).cos(),
+                    ) * 0.02
+            };
+            let n = ((SIM_S + 2.0) / 0.4) as usize;
+            Walker {
+                id,
+                samples: (0..=n)
+                    .map(|k| 0.4 * k as f64)
+                    .map(|t| (t, pos(t)))
+                    .collect(),
+                facing: DVec2::from_angle(facing_deg.to_radians()),
+            }
         })
-        .collect();
-    for line in text.lines() {
-        let v: Vec<f64> = line
-            .split_whitespace()
-            .filter_map(|s| s.parse().ok())
-            .collect();
-        if v.len() < 4 || v[0] < ZARA_START || v[0] > ZARA_START + 10.0 * (SIM_S / 0.4 + 1.0) {
-            continue;
-        }
-        if let Some(w) = walkers.iter_mut().find(|w| w.id == v[1] as u64) {
-            let t = (v[0] - ZARA_START) / 10.0 * 0.4;
-            w.samples
-                .push((t, DVec2::new(-(v[3] - 6.0) - 0.25, v[2] - 7.5)));
-        }
-    }
-    for w in &mut walkers {
-        w.samples.sort_by(|a, b| a.0.total_cmp(&b.0));
-    }
-    walkers.retain(|w| w.samples.len() >= 2);
-    walkers
+        .collect()
 }
 
 // ---------------------------------------------------------------- sim
@@ -134,27 +213,91 @@ struct Frame {
     forecast: ForecastSet,
 }
 
-fn waypoints() -> [DVec3; 3] {
-    [
-        DVec3::new(-2.6, -1.4, 1.0),
-        DVec3::new(1.0, 3.8, 1.2),
-        DVec3::new(2.2, -3.6, 1.1),
-    ]
+/// The two ends of the room, at 1.0 m.
+fn waypoints() -> [DVec3; 2] {
+    [DVec3::new(0.35, -2.05, 1.0), DVec3::new(0.0, 1.6, 1.0)]
 }
 
-fn simulate(map: &Arc<VoxelGrid>, walkers: &[Walker], model: MlpModel) -> Vec<Frame> {
-    let forecaster = LearnedTrajectoryForecaster::eth_ucy(model).expect("eth/ucy layout");
+/// A person's forecast as an upright capsule from the floor to 1.8 m, so
+/// the planner knows a person is tall rather than a ball, and that their
+/// position is uncertain only horizontally.
+fn as_people(f: &ForecastSet) -> ForecastSet {
+    let mut out = f.clone();
+    for a in &mut out.agents {
+        a.half_height_m = PERSON_HALF_HEIGHT_M;
+    }
+    out
+}
+
+/// Gap between the drone and a person's body (a 0.3 m-radius column from
+/// 0.25 m to 1.55 m, plus the head), after both radii.
+fn person_clearance(ego: DVec3, foot: DVec2) -> f64 {
+    // The same capsule the planner uses.
+    let z = ego.z.clamp(
+        PERSON_Z_M - PERSON_HALF_HEIGHT_M,
+        PERSON_Z_M + PERSON_HALF_HEIGHT_M,
+    );
+    ego.distance(foot.extend(z)) - PERSON_RADIUS_M - DRONE_RADIUS_M
+}
+
+/// Last resort when no plan is found at all: the 0.4 s step (of 26
+/// directions, or staying) that keeps the most clearance from the forecast
+/// over the next 1.2 s without entering the map's obstacles.
+fn evade(map: &VoxelGrid, f: &ForecastSet, ego: DVec3, t: f64, speed: f64, planar: bool) -> DVec3 {
+    let mut best = (f64::NEG_INFINITY, ego);
+    for dz in if planar { 0..=0 } else { -1..=1 } {
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let dir =
+                    DVec3::new(f64::from(dx), f64::from(dy), f64::from(dz)).normalize_or_zero();
+                let to = ego + dir * speed * FRAME_DT_S;
+                if map.sphere_collides(to, DRONE_RADIUS_M + map.resolution_m() * 0.87) {
+                    continue;
+                }
+                let gap = (1..=3)
+                    .map(|k| f.clearance(to, DRONE_RADIUS_M, t + 0.4 * f64::from(k)))
+                    .fold(f64::INFINITY, f64::min);
+                if gap > best.0 {
+                    best = (gap, to);
+                }
+            }
+        }
+    }
+    best.1
+}
+
+/// One planner variant flown through the scene.
+struct Run {
+    frames: Vec<Frame>,
+    /// Waypoints reached.
+    arrivals: usize,
+    /// Frame index of each arrival.
+    arrived_at: Vec<usize>,
+    /// Replans that found no plan within the risk bound.
+    failures: usize,
+}
+
+/// Flies the patrol with replanning every frame. `planar` keeps the drone
+/// at its waypoint altitude, as a 2D costmap planner would (the map slice
+/// at that height); otherwise the search is over (x, y, z, t).
+fn simulate(map: &Arc<VoxelGrid>, walkers: &[Walker], model: MlpModel, planar: bool) -> Run {
+    let mut forecaster = LearnedTrajectoryForecaster::eth_ucy(model).expect("eth/ucy layout");
+    // Horizontal uncertainty growth: the model's three modes already cover
+    // turns, so the spread around each mode stays small.
+    forecaster.sigma_growth_mps = 0.06;
     let planner = SpaceTimeAstar {
-        wait_s: 0.3,
-        time_bucket_s: 0.3,
+        wait_s: 0.4,
+        time_bucket_s: 0.4,
         max_duration_s: 20.0,
         risk_weight: 4.0,
         heuristic_weight: 1.5,
-        max_expansions: 2_000_000,
+        max_expansions: 1_500_000,
     };
     let goals = waypoints();
     let mut leg = 1;
     let mut ego = goals[0];
+    let (mut arrivals, mut failures) = (0, 0);
+    let mut arrived_at = Vec::new();
     let mut plan: Trajectory3;
     let mut forecast: ForecastSet;
     let mut frames = Vec::new();
@@ -164,54 +307,59 @@ fn simulate(map: &Arc<VoxelGrid>, walkers: &[Walker], model: MlpModel) -> Vec<Fr
         // Patrol the waypoints in a loop.
         if ego.distance(goals[leg]) < 0.3 {
             leg = (leg + 1) % goals.len();
+            arrivals += 1;
+            arrived_at.push(k);
         }
-        {
-            let tracks: Vec<AgentTrack> = walkers.iter().filter_map(|w| w.track(t)).collect();
-            let f = forecaster.forecast(&tracks, t, 4.8).expect("forecast");
-            let problem = NavProblem {
-                map: map.clone(),
-                forecast: Arc::new(f.clone()),
-                start_m: ego,
-                start_t_s: t,
-                goal_m: goals[leg],
-                goal_tolerance_m: 0.25,
-                robot_radius_m: DRONE_RADIUS_M,
-                limits: KinematicLimits {
-                    max_speed_mps: 1.1,
-                    max_vertical_speed_mps: 0.7,
-                },
-                risk_threshold: 0.05,
-            };
-            match planner.plan(&problem) {
-                Ok(p) => plan = p,
-                Err(e) => {
-                    let near = tracks
-                        .iter()
-                        .map(|tr| {
-                            tr.history
-                                .last()
-                                .map_or(f64::INFINITY, |s| s.position_m.distance(ego))
-                        })
-                        .fold(f64::INFINITY, f64::min);
+        let tracks: Vec<AgentTrack> = walkers.iter().filter_map(|w| w.track(t)).collect();
+        let f = forecaster.forecast(&tracks, t, 4.8).expect("forecast");
+        let problem = NavProblem {
+            map: map.clone(),
+            forecast: Arc::new(as_people(&f)),
+            start_m: ego,
+            start_t_s: t,
+            goal_m: goals[leg],
+            goal_tolerance_m: 0.25,
+            robot_radius_m: DRONE_RADIUS_M,
+            limits: KinematicLimits {
+                max_speed_mps: 1.0,
+                max_vertical_speed_mps: if planar { 0.0 } else { 0.6 },
+            },
+            risk_threshold: 0.05,
+        };
+        // With no plan inside the risk bound, take the least risky one the
+        // search finds with the bound relaxed, and hover only if even that
+        // fails.
+        let relaxed = NavProblem {
+            risk_threshold: 0.5,
+            ..problem.clone()
+        };
+        match planner.plan(&problem).or_else(|_| {
+            failures += 1;
+            planner.plan(&relaxed)
+        }) {
+            Ok(p) => plan = p,
+            Err(e) => {
+                if std::env::var_os("SPLAT_DEBUG").is_some() {
                     eprintln!(
-                        "t={t:.1}: replan failed ({e}); nearest person {near:.2} m; ego {ego:.2?}; climbing"
+                        "{} t={t:.1}: no plan ({e}); evading from {ego:.2?}",
+                        if planar { "2D" } else { "3D" }
                     );
-                    // Fallback: climb straight up above head height.
-                    let top = ego.truncate().extend(SAFE_Z_M.max(ego.z));
-                    plan = Trajectory3::new(vec![
-                        Waypoint3 {
-                            t_s: t,
-                            position_m: ego,
-                        },
-                        Waypoint3 {
-                            t_s: t + (top.z - ego.z) / 0.7 + 0.4,
-                            position_m: top,
-                        },
-                    ]);
                 }
+                let people = as_people(&f);
+                let to = evade(map, &people, ego, t, 0.8, planar);
+                plan = Trajectory3::new(vec![
+                    Waypoint3 {
+                        t_s: t,
+                        position_m: ego,
+                    },
+                    Waypoint3 {
+                        t_s: t + FRAME_DT_S,
+                        position_m: to,
+                    },
+                ]);
             }
-            forecast = f;
         }
+        forecast = f;
         frames.push(Frame {
             t,
             ego,
@@ -220,7 +368,142 @@ fn simulate(map: &Arc<VoxelGrid>, walkers: &[Walker], model: MlpModel) -> Vec<Fr
         });
         ego = plan.position_at(t + FRAME_DT_S).unwrap_or(ego);
     }
-    frames
+    Run {
+        frames,
+        arrivals,
+        arrived_at,
+        failures,
+    }
+}
+
+// ---------------------------------------------------------------- people as people
+
+/// Clothes and skin of one pedestrian.
+#[derive(Clone, Copy)]
+struct Look {
+    shirt: [f32; 3],
+    trousers: [f32; 3],
+    skin: [f32; 3],
+    hair: [f32; 3],
+    height_m: f64,
+}
+
+const LOOKS: [Look; 6] = [
+    Look {
+        shirt: [0.75, 0.18, 0.15],
+        trousers: [0.15, 0.18, 0.3],
+        skin: [0.87, 0.68, 0.55],
+        hair: [0.2, 0.13, 0.08],
+        height_m: 1.78,
+    },
+    Look {
+        shirt: [0.92, 0.85, 0.75],
+        trousers: [0.25, 0.25, 0.28],
+        skin: [0.62, 0.43, 0.3],
+        hair: [0.08, 0.06, 0.05],
+        height_m: 1.70,
+    },
+    Look {
+        shirt: [0.2, 0.45, 0.7],
+        trousers: [0.55, 0.5, 0.42],
+        skin: [0.92, 0.75, 0.63],
+        hair: [0.75, 0.6, 0.35],
+        height_m: 1.65,
+    },
+    Look {
+        shirt: [0.2, 0.55, 0.35],
+        trousers: [0.12, 0.12, 0.14],
+        skin: [0.8, 0.6, 0.45],
+        hair: [0.12, 0.08, 0.05],
+        height_m: 1.82,
+    },
+    Look {
+        shirt: [0.95, 0.65, 0.2],
+        trousers: [0.3, 0.35, 0.5],
+        skin: [0.45, 0.3, 0.2],
+        hair: [0.05, 0.04, 0.04],
+        height_m: 1.74,
+    },
+    Look {
+        shirt: [0.55, 0.3, 0.6],
+        trousers: [0.35, 0.3, 0.25],
+        skin: [0.9, 0.72, 0.6],
+        hair: [0.45, 0.25, 0.12],
+        height_m: 1.62,
+    },
+];
+
+/// A walking person: a shaded capsule skeleton (head, torso, arms, legs)
+/// posed by a simple gait cycle driven by the distance walked.
+fn draw_person(
+    cv: &mut Canvas,
+    cam: &Camera,
+    foot: DVec2,
+    heading: DVec2,
+    walked_m: f64,
+    speed_mps: f64,
+    look: Look,
+) {
+    let s = look.height_m / 1.75;
+    let fwd = if heading.length() > 1e-6 {
+        heading.normalize()
+    } else {
+        DVec2::Y
+    }
+    .extend(0.0);
+    let side = DVec3::new(-fwd.y, fwd.x, 0.0);
+    let base = foot.extend(0.0);
+    let phase = walked_m / (1.3 * s) * std::f64::consts::TAU;
+    let amp = (speed_mps / 1.2).clamp(0.0, 1.0);
+    let at = |lat: f64, up: f64| base + side * lat * s + DVec3::Z * up * s;
+    let bob = 0.02 * amp * (2.0 * phase).cos();
+    let hip_c = at(0.0, 0.95 + bob);
+    let neck = at(0.0, 1.47 + bob);
+    // Legs and arms swing in the sagittal plane (fwd, z).
+    let limb = |from: DVec3, angle: f64, len: f64| {
+        from + (fwd * angle.sin() - DVec3::Z * angle.cos()) * len * s
+    };
+    let mut parts: Vec<(DVec3, DVec3, f64, [f32; 3])> = Vec::new();
+    for (lat, sign) in [(-0.1, 1.0), (0.1, -1.0)] {
+        let swing = sign * 0.42 * amp * phase.sin();
+        let knee_flex = 0.55 * amp * (sign * phase.cos()).max(0.0);
+        let hip = hip_c + side * lat * s;
+        let knee = limb(hip, swing, 0.46);
+        let ankle = limb(knee, swing - knee_flex, 0.44);
+        let toe = ankle + fwd * 0.17 * s - DVec3::Z * 0.03 * s;
+        parts.push((hip, knee, 0.075, look.trousers));
+        parts.push((knee, ankle, 0.06, look.trousers));
+        parts.push((ankle, toe, 0.045, [0.12, 0.1, 0.09]));
+    }
+    for (lat, sign) in [(-0.2, -1.0), (0.2, 1.0)] {
+        let swing = sign * 0.35 * amp * phase.sin();
+        let shoulder = neck + side * lat * s - DVec3::Z * 0.05 * s;
+        let elbow = limb(shoulder, swing, 0.3);
+        let wrist = limb(elbow, swing + 0.35 * amp + 0.1, 0.27);
+        parts.push((shoulder, elbow, 0.055, look.shirt));
+        parts.push((elbow, wrist, 0.045, look.skin));
+    }
+    // Torso: pelvis to chest, wide; shoulders bar.
+    parts.push((hip_c, neck - DVec3::Z * 0.08 * s, 0.17, look.shirt));
+    parts.push((
+        neck - DVec3::Z * 0.06 * s + side * 0.14 * s,
+        neck - DVec3::Z * 0.06 * s - side * 0.14 * s,
+        0.08,
+        look.shirt,
+    ));
+    parts.push((neck, neck + DVec3::Z * 0.06 * s, 0.05, look.skin));
+    let head = neck + DVec3::Z * 0.17 * s;
+    parts.push((head, head, 0.11, look.skin));
+    parts.push((
+        head + DVec3::Z * 0.03 * s - fwd * 0.03 * s,
+        head + DVec3::Z * 0.03 * s - fwd * 0.03 * s,
+        0.105,
+        look.hair,
+    ));
+    // Draw far parts first; the z-buffer sorts the rest.
+    for (a, b, r, c) in parts {
+        cv.capsule(cam, a, b, r * s, c);
+    }
 }
 
 // ---------------------------------------------------------------- render
@@ -395,6 +678,47 @@ impl Canvas {
                     );
                 }
             }
+        }
+    }
+
+    /// An opaque, lit sphere with per-pixel depth (for bodies).
+    fn solid_ball(&mut self, cam: &Camera, centre: DVec3, radius_m: f64, c: [f32; 3]) {
+        let Some((x, y, z)) = cam.project(centre) else {
+            return;
+        };
+        let r = cam.focal * radius_m / z;
+        if r < 0.5 {
+            return;
+        }
+        let light = DVec3::new(-0.35, 0.55, 0.75).normalize();
+        let ri = r.ceil() as i64;
+        for dy in -ri..=ri {
+            for dx in -ri..=ri {
+                let (nx, ny) = (dx as f64 / r, -(dy as f64) / r);
+                let d2 = nx * nx + ny * ny;
+                if d2 > 1.0 {
+                    continue;
+                }
+                let nz = (1.0 - d2).sqrt();
+                let lam = (nx * light.x + ny * light.y + nz * light.z).max(0.0) as f32;
+                let col = c.map(|v| (v * (0.38 + 0.72 * lam)).min(1.0));
+                self.blend(
+                    x as i64 + dx,
+                    y as i64 + dy,
+                    z - radius_m * nz,
+                    col,
+                    1.0,
+                    true,
+                );
+            }
+        }
+    }
+
+    /// A capsule from `a` to `b` as overlapping solid spheres.
+    fn capsule(&mut self, cam: &Camera, a: DVec3, b: DVec3, radius_m: f64, c: [f32; 3]) {
+        let n = ((a.distance(b) / (0.4 * radius_m)).ceil() as usize).max(1);
+        for k in 0..=n {
+            self.solid_ball(cam, a.lerp(b, k as f64 / n as f64), radius_m, c);
         }
     }
 
@@ -630,31 +954,26 @@ fn render_splats(splats: &[Splat], cam: &Camera) -> (Vec<[f32; 3]>, Vec<f64>) {
     (rgb, depth)
 }
 
-const PERSON_COLOURS: [[f32; 3]; 5] = [
-    [1.0, 0.45, 0.25],
-    [1.0, 0.8, 0.2],
-    [0.95, 0.3, 0.55],
-    [1.0, 0.6, 0.1],
-    [0.85, 0.35, 0.95],
-];
+fn look_of(id: u64) -> Look {
+    LOOKS[(id as usize * 2 + 1) % LOOKS.len()]
+}
 
 fn person_colour(id: u64) -> [f32; 3] {
-    PERSON_COLOURS[id as usize % PERSON_COLOURS.len()]
+    look_of(id).shirt
 }
 
 const EGO: [f32; 3] = [0.2, 0.95, 1.0];
+const FLAT: [f32; 3] = [0.75, 0.75, 0.75];
 const EGO_FAR: [f32; 3] = [0.35, 0.35, 1.0];
 
-const CAMERA_FOV_DEG: f64 = 48.0;
+const CAMERA_FOV_DEG: f64 = 56.0;
 
 /// A slow orbit on the south side of the lawn, outside the action.
 fn camera_pose(k: usize, n: usize) -> (DVec3, DVec3) {
-    let target = DVec3::new(0.2, 0.3, 0.6);
-    let az = (-125.0 + 50.0 * k as f64 / n as f64).to_radians();
-    (
-        target + DVec3::new(az.cos() * 5.6, az.sin() * 5.6, 2.6),
-        target,
-    )
+    // From the near end of the room, high, drifting across it.
+    let u = k as f64 / n as f64;
+    let eye = DVec3::new(0.25 - 0.5 * u, -2.6, 1.75);
+    (eye, DVec3::new(0.0, 0.8, 1.15))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -664,6 +983,8 @@ fn draw_frame(
     walkers: &[Walker],
     f: &Frame,
     history: &[DVec3],
+    flat: (&[DVec3], &Frame),
+    crossings: (usize, usize),
     k: usize,
     n: usize,
 ) -> Vec<u8> {
@@ -767,13 +1088,34 @@ fn draw_frame(
         cv.ring(&cam, g.truncate().extend(0.03), 0.25, [1.0; 3], 0.6);
     }
 
-    // People now: a capsule of three balls.
+    // The same planner held at one height (a 2D costmap planner's view).
+    let (flat_hist, flat_now) = flat;
+    for w in flat_hist.windows(2) {
+        cv.line(&cam, w[0], w[1], FLAT, FLAT, 0.7, 2);
+    }
+    let fe = flat_now.ego;
+    for a in [DVec3::new(0.16, 0.16, 0.0), DVec3::new(0.16, -0.16, 0.0)] {
+        cv.line(&cam, fe - a, fe + a, [0.1; 3], [0.1; 3], 1.0, 2);
+    }
+    cv.ball(&cam, fe, 0.09, FLAT, 1.0);
+
+    // People, with a soft shadow.
     for w in walkers {
         if let Some(p) = w.at(f.t) {
-            let c = person_colour(w.id);
-            for (h, r) in [(0.35, 0.2), (0.85, 0.24), (1.35, 0.2), (1.65, 0.12)] {
-                cv.ball(&cam, p.extend(h), r, c, 1.0);
+            for i in 0..14 {
+                for j in 0..14 {
+                    let q = p + DVec2::new(i as f64 - 6.5, j as f64 - 6.5) * 0.04;
+                    if q.distance(p) < 0.28 {
+                        if let Some((x, y, z)) = cam.project(q.extend(0.01)) {
+                            cv.blend(x as i64, y as i64, z - 0.2, [0.0; 3], 0.18, false);
+                        }
+                    }
+                }
             }
+            let v = w.velocity(f.t);
+            let look = look_of(w.id);
+            let heading = if v.length() > 0.2 { v } else { w.facing };
+            draw_person(&mut cv, &cam, p, heading, w.walked(f.t), v.length(), look);
         }
     }
     // The drone: body, four arms, a line down to the ground.
@@ -784,20 +1126,20 @@ fn draw_frame(
     }
     cv.ball(&cam, e, 0.09, EGO, 1.0);
 
-    cv.panel(6, 6, 468, 50);
-    cv.text(14, 12, "REAL PARK AS 3D GAUSSIAN SPLATS", [1.0; 3]);
+    let (n3, n2) = crossings;
+    cv.panel(6, 6, 468, 28);
     cv.text(
         14,
-        32,
-        &format!("REAL PEOPLE, ETH/UCY  T = {:4.1} S", f.t),
-        [0.85, 0.9, 1.0],
+        13,
+        &format!("T={:4.1}S   ROOM CROSSINGS  3D:{n3}  2D:{n2}", f.t),
+        [1.0; 3],
     );
     let legend: [([f32; 3], &str); 3] = [
-        (EGO, "DRONE PLAN IN X,Y,Z,T"),
-        ([1.0, 0.6, 0.2], "LEARNED FORECAST, 4.8 S"),
-        ([0.85, 0.95, 1.0], "VOXELS FROM THE SPLATS"),
+        (EGO, "PLAN IN X,Y,Z,T"),
+        (FLAT, "SAME, 2D AT 1.0 M"),
+        ([1.0, 0.6, 0.2], "PEOPLE FORECAST 4.8 S"),
     ];
-    cv.panel(6, H as i64 - 74, 300, 68);
+    cv.panel(6, H as i64 - 74, 280, 68);
     for (i, (c, label)) in legend.iter().enumerate() {
         let y = H as i64 - 67 + 21 * i as i64;
         for dy in 3..11 {
@@ -817,10 +1159,69 @@ struct Alignment {
     translation: [f64; 3],
 }
 
+/// Debug views: `SPLAT_MAP` prints the occupancy slices; `SPLAT_STILL=k`
+/// renders frame k's view (with sample people under `SPLAT_PEOPLE`) to
+/// OUT.png and returns true.
+fn debug_views(render: &SplatScene, map: &VoxelGrid, res: f64, out: &str) -> bool {
+    if std::env::var_os("SPLAT_MAP").is_some() {
+        for iz in 0..ROOM_DIMS[2] {
+            println!(
+                "z = {:.1} m (rows: y from {:.1} down; columns: x)",
+                (iz as f64 + 0.5) * res,
+                ROOM_ORIGIN.y + ROOM_DIMS[1] as f64 * res
+            );
+            for iy in (0..ROOM_DIMS[1]).rev() {
+                let row: String = (0..ROOM_DIMS[0])
+                    .map(|ix| {
+                        if map.is_occupied_cell([ix, iy, iz]) {
+                            '#'
+                        } else {
+                            '.'
+                        }
+                    })
+                    .collect();
+                println!("{:5.1} {row}", ROOM_ORIGIN.y + (iy as f64 + 0.5) * res);
+            }
+        }
+    }
+    // SPLAT_STILL=k renders frame k's view of the scene alone to OUT.png.
+    if let Some(k) = std::env::var("SPLAT_STILL")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    {
+        let (eye, target) = camera_pose(k, 125);
+        let cam = Camera::look(eye, target, CAMERA_FOV_DEG);
+        let (rgb, depth) = render_splats(&render.splats, &cam);
+        let mut cv = Canvas::new(rgb, depth);
+        if std::env::var_os("SPLAT_PEOPLE").is_some() {
+            for (i, look) in LOOKS.iter().enumerate() {
+                let foot = target.truncate()
+                    + DVec2::new(-1.5 + 0.6 * i as f64, -1.2 + 0.3 * (i % 2) as f64);
+                let heading = DVec2::from_angle(0.6 * i as f64);
+                draw_person(&mut cv, &cam, foot, heading, 0.33 * i as f64, 1.2, *look);
+            }
+        }
+        let bytes: Vec<u8> = cv
+            .rgb
+            .iter()
+            .flat_map(|c| c.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8))
+            .collect();
+        let file = std::fs::File::create(out).expect("png");
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), W as u32, H as u32);
+        enc.set_color(png::ColorType::Rgb);
+        enc.write_header()
+            .expect("png")
+            .write_image_data(&bytes)
+            .expect("png");
+        return true;
+    }
+    false
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() < 5 {
-        eprintln!("usage: splat_park SCENE.ply TRANSFORM.json ZARA1.txt OUT.gif");
+    if args.len() < 4 {
+        eprintln!("usage: splat_room SCENE.ply TRANSFORM.json OUT.gif");
         std::process::exit(2);
     }
     let raw = SplatScene::from_ply_path(&args[1]).expect("splat ply");
@@ -835,94 +1236,126 @@ fn main() {
     // Render everything within 25 m; plan in a 10 x 10 x 3 m box.
     let render = scene.filtered(|s| s.mean.truncate().length() < 25.0 && s.opacity > 0.02);
     let res = 0.2;
-    let map = scene
+    let mut map = scene
         .occupancy(
-            DVec3::new(-5.0, -5.0, 0.0),
+            ROOM_ORIGIN,
             res,
-            [50, 50, 15],
+            ROOM_DIMS,
             SplatOccupancy {
-                min_opacity: 0.5,
+                min_opacity: OCC_MIN_OPACITY,
                 sigma: 2.0,
-                max_axis_m: 0.4,
+                max_axis_m: OCC_MAX_AXIS_M,
+                min_count: OCC_MIN_COUNT,
             },
         )
         .expect("occupancy");
+    let top = ROOM_ORIGIN
+        + DVec3::new(
+            ROOM_DIMS[0] as f64,
+            ROOM_DIMS[1] as f64,
+            ROOM_DIMS[2] as f64,
+        ) * res;
+    map.fill_box(ROOM_ORIGIN.truncate().extend(CEILING_M), top);
     println!(
         "{} splats ({} rendered); {} of {} voxels occupied",
         scene.splats.len(),
         render.splats.len(),
         map.occupied_count(),
-        50 * 50 * 15
+        ROOM_DIMS.iter().product::<usize>()
     );
-    // SPLAT_STILL=k renders frame k's view of the scene alone to OUT.png.
-    if let Some(k) = std::env::var("SPLAT_STILL")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-    {
-        let (eye, target) = camera_pose(k, 125);
-        let (rgb, _) = render_splats(&render.splats, &Camera::look(eye, target, CAMERA_FOV_DEG));
-        let bytes: Vec<u8> = rgb
-            .iter()
-            .flat_map(|c| c.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8))
-            .collect();
-        let file = std::fs::File::create(&args[4]).expect("png");
-        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), W as u32, H as u32);
-        enc.set_color(png::ColorType::Rgb);
-        enc.write_header()
-            .expect("png")
-            .write_image_data(&bytes)
-            .expect("png");
+    if debug_views(&render, &map, res, &args[3]) {
         return;
     }
     let map = Arc::new(map);
-    let walkers = load_walkers(&std::fs::read_to_string(&args[3]).expect("zara1"));
+    let mut walkers = walkers();
+    if std::env::var_os("SPLAT_NO_PEOPLE").is_some() {
+        walkers.clear();
+    }
+    if let Ok(only) = std::env::var("SPLAT_ONLY") {
+        walkers.retain(|w| only.split(',').any(|i| i.parse() == Ok(w.id)));
+    }
     let model_path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("models/eth_ucy_traj_wo_zara1.json");
     let model =
         MlpModel::from_json(&std::fs::read_to_string(model_path).expect("model")).expect("mlp");
-    let frames = simulate(&map, &walkers, model);
-
+    let run = simulate(&map, &walkers, model.clone(), false);
+    let flat = simulate(&map, &walkers, model, true);
+    let clearance = |r: &Run| {
+        r.frames
+            .iter()
+            .flat_map(|f| {
+                walkers
+                    .iter()
+                    .filter_map(|w| w.at(f.t))
+                    .map(|p| person_clearance(f.ego, p))
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    let summary = |name: &str, r: &Run| {
+        let (lo, hi) = r
+            .frames
+            .iter()
+            .fold((f64::INFINITY, 0.0f64), |(lo, hi), f| {
+                (lo.min(f.ego.z), hi.max(f.ego.z))
+            });
+        println!(
+            "{name}: {} waypoints reached, {} replans without a plan, closest approach to a person {:.2} m, altitude {lo:.2}-{hi:.2} m",
+            r.arrivals,
+            r.failures,
+            clearance(r)
+        );
+    };
+    summary("3D (x, y, z, t)", &run);
+    summary("2D (x, y, t) at 1.0 m", &flat);
     if std::env::var_os("SPLAT_SIM_ONLY").is_some() {
-        for f in &frames {
-            let d = walkers
-                .iter()
-                .filter_map(|w| w.at(f.t))
-                .map(|p| f.ego.distance(p.extend(PERSON_Z_M)) - PERSON_RADIUS_M - DRONE_RADIUS_M)
-                .fold(f64::INFINITY, f64::min);
-            println!("t={:.1} ego={:.2?} clearance={d:.2}", f.t, f.ego);
+        if std::env::var_os("SPLAT_DEBUG").is_some() {
+            for (a, b) in run.frames.iter().zip(&flat.frames) {
+                let c = |e: DVec3| {
+                    walkers
+                        .iter()
+                        .filter_map(|w| w.at(a.t))
+                        .map(|p| person_clearance(e, p))
+                        .fold(f64::INFINITY, f64::min)
+                };
+                println!(
+                    "t={:4.1} 3D {:.2?} gap {:5.2} | 2D {:.2?} gap {:5.2}",
+                    a.t,
+                    a.ego,
+                    c(a.ego),
+                    b.ego,
+                    c(b.ego)
+                );
+            }
         }
         return;
     }
-    let mut closest = f64::INFINITY;
-    let mut history = Vec::new();
+    // Room crossings completed by frame k (arrivals at either end after the
+    // start).
+    let arrivals_by = |r: &Run, k: usize| r.arrived_at.iter().filter(|&&j| j <= k).count();
     let mut images = Vec::new();
-    for (k, f) in frames.iter().enumerate() {
-        history.push(f.ego);
-        for w in &walkers {
-            if let Some(p) = w.at(f.t) {
-                closest = closest
-                    .min(f.ego.distance(p.extend(PERSON_Z_M)) - PERSON_RADIUS_M - DRONE_RADIUS_M);
-            }
-        }
+    for (k, f) in run.frames.iter().enumerate() {
+        // The last 6 s of each flight.
+        let from = k.saturating_sub(15);
+        let history: Vec<DVec3> = run.frames[from..=k].iter().map(|f| f.ego).collect();
+        let flat_hist: Vec<DVec3> = flat.frames[from..=k].iter().map(|f| f.ego).collect();
         images.push(draw_frame(
             &render.splats,
             &map,
             &walkers,
             f,
             &history,
+            (&flat_hist, &flat.frames[k]),
+            (arrivals_by(&run, k), arrivals_by(&flat, k)),
             k,
-            frames.len(),
+            run.frames.len(),
         ));
-        if std::env::var_os("SPLAT_FRAMES").is_some() && k % 20 == 0 {
-            eprintln!("frame {k}/{}", frames.len());
-        }
     }
-    write_gif(&args[4], &images);
+    write_gif(&args[3], &images);
     println!(
-        "wrote {}: {} frames; {} people; closest approach to a person {closest:.2} m",
-        args[4],
-        frames.len(),
-        walkers.len(),
+        "wrote {}: {} frames, {} people",
+        args[3],
+        run.frames.len(),
+        walkers.len()
     );
 }
 

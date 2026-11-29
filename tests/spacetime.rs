@@ -43,6 +43,7 @@ fn crossing() -> ForecastSet {
         agents: vec![AgentForecast {
             agent_id: 7,
             radius_m: 0.35,
+            half_height_m: 0.0,
             sigma0_m: 0.05,
             sigma_growth_mps: 0.05,
             modes: vec![TrajectoryMode {
