@@ -118,6 +118,58 @@ the script, not redistributed here; the image above is derived from it.
 
 ## Real scenes: 3D Gaussian Splatting
 
+Two real places, reconstructed from photographs with 3D Gaussian Splatting
+(Kerbl et al., SIGGRAPH 2023) by `scripts/splat/train_3dgs.py`, a minimal
+CPU-only PyTorch implementation, and turned into planning environments by
+`SplatScene`.
+
+### A legged robot on a demolition site
+
+![A quadruped crossing a real rubble site past people](docs/media/splat_rubble.gif)
+
+- **Place:** Mill 19 `Rubble` (Turki et al., Mega-NeRF, CVPR 2022), a
+  drone survey of a demolition site.
+  - `scripts/splat/fetch_rubble.py` takes the 226 photographs that look at
+    the valley around one rubble mound (`scripts/splat/rubble_images.txt`),
+    reading only those from the 16 GB archive.
+  - Training: 2,000 iterations at 400x299 on 4 cores, 107 minutes, 200k
+    Gaussians; **22.6 dB PSNR** on the 29 held-out views
+    (`scripts/splat/rubble_metrics.json`). The held-out comparison is
+    `docs/media/splat_rubble_test.png`.
+  - `scripts/splat/align_aerial.py` takes "up" from the plane the drone
+    flew in. The scale (11.0 m per unit) is measured on a 3.35 m road lane
+    in one photograph, so it is approximate.
+- **Ground:** `SplatScene::height_field` turns the Gaussians into a 0.25 m
+  `HeightField`: the top of each occupied voxel column, holes bridged, then
+  smoothed. The mound between the start and the goal is about 4 m high.
+- **Robot:** a quadruped (`TerrainVehicle::legged`: 30 degree climbs and
+  descents, 25 degrees of roll, 1 m/s), drawn trotting.
+- **People:** two site workers walking the valley (scripted routes on the
+  ground), forecast by the ETH/UCY trajectory model and planned around as
+  upright capsules.
+- **Plans:**
+  - `TerrainSpaceTimeAstar` over (x, y, t), replanned every 0.8 s, walks
+    around the mound: 31.7 m in 38.4 s, never steeper than 18 degrees up,
+    16 down or 23 degrees of roll. It never failed to find a plan, and kept
+    at least 0.18 m from the workers (after both radii).
+  - A 2D costmap planner that does not know the ground's shape
+    (`TerrainAstar` with the slope limits off) goes straight over the top:
+    21.0 m, but with 47 degree climbs, 45 degree descents and 49 degrees of
+    roll; 33 of its 84 segments are beyond what the robot can walk. They
+    are drawn in magenta.
+
+```bash
+python3 scripts/splat/fetch_rubble.py data/rubble
+python3 scripts/splat/train_3dgs.py data/rubble data/rubble.ply --width 400 --iters 2000
+python3 scripts/splat/eval_3dgs.py data/rubble data/rubble.ply rubble_metrics.json --width 400
+python3 scripts/splat/align_aerial.py data/rubble data/rubble_transform.json --metres-per-unit 11.0
+cargo run --release --example splat_rubble -- data/rubble.ply \
+    data/rubble_transform.json splat_rubble.gif
+```
+
+### A drone in a living room
+
+
 ![A drone crossing a real living room over people's heads](docs/media/splat_room.gif)
 
 This is a real room, and the drone needs the third dimension to cross it:
@@ -126,9 +178,7 @@ This is a real room, and the drone needs the third dimension to cross it:
   [Mip-NeRF 360](https://jonbarron.info/mipnerf360/) (Barron et al., CVPR
   2022), 311 photographs of a living room with a sofa, side tables, a
   piano, bookshelves and plants.
-  - It is reconstructed with 3D Gaussian Splatting (Kerbl et al., SIGGRAPH
-    2023) by `scripts/splat/train_3dgs.py`, a minimal CPU-only PyTorch
-    implementation: 2,000 iterations at 320x213 on 4 cores, 103 minutes,
+  - Training: 2,000 iterations at 320x213 on 4 cores, 103 minutes,
     179k Gaussians. Training was planned for 3,000 iterations but became
     unstable after 2,000, so the 2,000-iteration checkpoint is used.
   - On the 39 held-out views it scores **24.1 dB PSNR**

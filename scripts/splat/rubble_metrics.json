@@ -1,0 +1,10 @@
+{
+  "scene": "Mill 19 Rubble (226 of 1678 photographs)",
+  "train_views": 197,
+  "test_views": 29,
+  "width": 400,
+  "iters": 2000,
+  "gaussians": 199608,
+  "test_psnr_db": 22.61,
+  "minutes": 107.2
+}

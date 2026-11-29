@@ -25,6 +25,9 @@ png = "0.18"
 tempfile = "3"
 
 [[example]]
+name = "splat_rubble"
+
+[[example]]
 name = "splat_room"
 
 [[example]]

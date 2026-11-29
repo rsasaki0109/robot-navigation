@@ -9,10 +9,10 @@
 //! covers it. The same Gaussians can be rendered for visualisation (see
 //! `examples/splat_park.rs`).
 
-use glam::{DMat3, DQuat, DVec3};
+use glam::{DMat3, DQuat, DVec2, DVec3};
 use robot_foresight::ForesightError;
 
-use crate::VoxelGrid;
+use crate::{HeightField, VoxelGrid};
 
 const SH_C0: f64 = 0.282_094_791_773_878_14;
 
@@ -273,6 +273,97 @@ impl SplatScene {
     }
 }
 
+impl SplatScene {
+    /// The ground as a [`HeightField`], for robots that walk or drive on
+    /// it: the top of the highest occupied voxel of each column of an
+    /// [`SplatScene::occupancy`] grid (origin `origin_m`, `nx` x `ny`
+    /// columns of `resolution_m`, from `z_min_m` to `z_max_m`). Columns with
+    /// nothing in them take the mean of their filled neighbours, repeatedly,
+    /// so holes in the reconstruction are bridged; a 3 x 3 median then
+    /// removes single-column spikes, and a 5 x 5 mean smooths the voxel
+    /// steps into slopes.
+    ///
+    /// # Errors
+    ///
+    /// As [`SplatScene::occupancy`], or when no column is occupied.
+    #[allow(clippy::too_many_arguments)]
+    pub fn height_field(
+        &self,
+        origin_m: DVec2,
+        resolution_m: f64,
+        nx: usize,
+        ny: usize,
+        z_min_m: f64,
+        z_max_m: f64,
+        rule: SplatOccupancy,
+    ) -> Result<HeightField, ForesightError> {
+        let nz = ((z_max_m - z_min_m) / resolution_m).ceil().max(1.0) as usize;
+        let grid = self.occupancy(origin_m.extend(z_min_m), resolution_m, [nx, ny, nz], rule)?;
+        let mut z: Vec<Option<f64>> = (0..nx * ny)
+            .map(|i| {
+                let (ix, iy) = (i % nx, i / nx);
+                (0..nz)
+                    .rev()
+                    .find(|&iz| grid.is_occupied_cell([ix, iy, iz]))
+                    .map(|iz| z_min_m + (iz as f64 + 1.0) * resolution_m)
+            })
+            .collect();
+        if z.iter().all(Option::is_none) {
+            return Err(ForesightError::InvalidInput(
+                "no ground in the splats".into(),
+            ));
+        }
+        while z.iter().any(Option::is_none) {
+            let prev = z.clone();
+            for i in 0..nx * ny {
+                if prev[i].is_some() {
+                    continue;
+                }
+                let (ix, iy) = ((i % nx) as i64, (i / nx) as i64);
+                let around: Vec<f64> = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+                    .iter()
+                    .filter_map(|(dx, dy)| {
+                        let (jx, jy) = (ix + dx, iy + dy);
+                        (jx >= 0 && jy >= 0 && jx < nx as i64 && jy < ny as i64)
+                            .then(|| prev[(jy * nx as i64 + jx) as usize])
+                            .flatten()
+                    })
+                    .collect();
+                if !around.is_empty() {
+                    z[i] = Some(around.iter().sum::<f64>() / around.len() as f64);
+                }
+            }
+        }
+        let filled: Vec<f64> = z.into_iter().map(|v| v.unwrap_or(z_min_m)).collect();
+        let median: Vec<f64> = (0..nx * ny)
+            .map(|i| {
+                let (ix, iy) = ((i % nx) as i64, (i / nx) as i64);
+                let mut w: Vec<f64> = (-1..=1)
+                    .flat_map(|dy| (-1..=1).map(move |dx| (ix + dx, iy + dy)))
+                    .filter(|&(x, y)| x >= 0 && y >= 0 && x < nx as i64 && y < ny as i64)
+                    .map(|(x, y)| filled[(y * nx as i64 + x) as usize])
+                    .collect();
+                w.sort_by(f64::total_cmp);
+                w[w.len() / 2]
+            })
+            .collect();
+        // Heights come in voxel-sized steps; a 5 x 5 mean turns them into
+        // slopes a robot's footprint would feel.
+        let mean: Vec<f64> = (0..nx * ny)
+            .map(|i| {
+                let (ix, iy) = ((i % nx) as i64, (i / nx) as i64);
+                let w: Vec<f64> = (-2..=2)
+                    .flat_map(|dy| (-2..=2).map(move |dx| (ix + dx, iy + dy)))
+                    .filter(|&(x, y)| x >= 0 && y >= 0 && x < nx as i64 && y < ny as i64)
+                    .map(|(x, y)| median[(y * nx as i64 + x) as usize])
+                    .collect();
+                w.iter().sum::<f64>() / w.len() as f64
+            })
+            .collect();
+        HeightField::new(origin_m, resolution_m, nx, ny, mean)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,6 +505,52 @@ mod tests {
         let occ = |p: DVec3| grid.is_occupied_cell(grid.cell_of(p).unwrap());
         assert!(occ(DVec3::ZERO));
         assert!(!occ(DVec3::X), "a lone Gaussian is a floater");
+    }
+
+    #[test]
+    fn height_field_follows_the_top_surface() {
+        // A flat floor of small Gaussians at z = 0 with a block on it.
+        let mut rows = Vec::new();
+        for i in 0..20 {
+            for j in 0..20 {
+                let (x, y) = (i as f32 * 0.1, j as f32 * 0.1);
+                let z = if (0.5..1.5).contains(&x) && (0.5..1.5).contains(&y) {
+                    0.5
+                } else {
+                    0.0
+                };
+                for dz in [0.0, 0.01, 0.02] {
+                    rows.push([
+                        x,
+                        y,
+                        z + dz,
+                        0.0,
+                        0.0,
+                        0.0,
+                        5.0,
+                        0.05f32.ln(),
+                        0.05f32.ln(),
+                        0.02f32.ln(),
+                        1.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                    ]);
+                }
+            }
+        }
+        let scene = SplatScene::from_ply(&ply(&rows)).unwrap();
+        let rule = SplatOccupancy {
+            min_count: 2,
+            ..SplatOccupancy::default()
+        };
+        let field = scene
+            .height_field(DVec2::ZERO, 0.1, 20, 20, -0.25, 1.0, rule)
+            .unwrap();
+        let floor = field.height_at(DVec2::new(0.15, 0.15)).unwrap();
+        let block = field.height_at(DVec2::new(1.0, 1.0)).unwrap();
+        assert!(floor.abs() < 0.11, "{floor}");
+        assert!((block - 0.55).abs() < 0.11, "{block}");
     }
 
     #[test]
