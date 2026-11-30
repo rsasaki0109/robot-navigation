@@ -29,6 +29,9 @@ tempfile = "3"
 name = "splat_team"
 
 [[example]]
+name = "splat_crawl"
+
+[[example]]
 name = "splat_fork"
 
 [[example]]

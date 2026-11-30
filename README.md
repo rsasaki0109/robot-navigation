@@ -5,10 +5,23 @@ and classical planners competing behind one certifier. Built on
 [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
 
 Every scene below is a real place, reconstructed from public photographs
-with 3D Gaussian Splatting and turned into a planning environment; see
-[Real scenes](#real-scenes-3d-gaussian-splatting).
+with 3D Gaussian Splatting or scanned (HM3D), and turned into a planning
+environment; see [Real scenes](#real-scenes-3d-gaussian-splatting).
 
 <table>
+<tr>
+<td width="50%"><img src="docs/media/splat_crawl.gif" width="100%" alt="A Go2 quadruped crouching under a table-tennis table in a real basement while two people play"></td>
+<td width="50%"><img src="docs/media/splat_room.gif" width="100%" alt="A drone crossing a real living room over people's heads"></td>
+</tr>
+<tr>
+<td><b>Posture as an axis.</b> Two people play table tennis in a scanned
+basement, closing both ways round the table. A Go2 (URDF) crouches under
+it: 0.44 m of clearance, 0.43 m standing. Kept standing, as a 2D planner
+is (grey), it is stuck by a player.</td>
+<td><b>Over people, under the ceiling.</b> In a real living room the drone
+climbs over two people blocking the floor. Held at 1 m, as a 2D planner
+is (grey), it waits.</td>
+</tr>
 <tr>
 <td width="50%"><img src="docs/media/splat_rubble.gif" width="100%" alt="A quadruped walking around a rubble mound on a real demolition site"></td>
 <td width="50%"><img src="docs/media/splat_drone.gif" width="100%" alt="A URDF quadrotor climbing over a crossing drone above the same site"></td>
@@ -36,15 +49,13 @@ by reserving space-time in turn: no collisions. Planning each alone
 </tr>
 <tr>
 <td><img src="docs/media/splat_fork.gif" width="100%" alt="A worker's forecast splitting into two modes at a fork, then one"></td>
-<td><img src="docs/media/splat_room.gif" width="100%" alt="A drone crossing a real living room over people's heads"></td>
+<td></td>
 </tr>
 <tr>
 <td><b>Two futures at once.</b> At a fork in the site's paths a worker may
 go either way: one forecast mode per branch until they commit, and the
 robot's plan keeps clear of both.</td>
-<td><b>Over people, under the ceiling.</b> In a real living room the drone
-climbs over two people blocking the floor. Held at 1 m, as a 2D planner
-is (grey), it waits.</td>
+<td></td>
 </tr>
 </table>
 
@@ -146,17 +157,18 @@ the script, not redistributed here; the image above is derived from it.
 
 ## Real scenes: 3D Gaussian Splatting
 
-Two real places, reconstructed from public photographs with 3D Gaussian
+Two real places reconstructed from public photographs with 3D Gaussian
 Splatting (Kerbl et al., SIGGRAPH 2023) by `scripts/splat/train_3dgs.py`, a
-minimal CPU-only PyTorch implementation, and turned into planning
-environments by `SplatScene`: a legged robot and a URDF drone on a
-demolition site, and a drone in a living room.
+minimal CPU-only PyTorch implementation: a demolition site (a legged robot
+and a URDF drone) and a living room (a drone). A third, a basement games
+room, is a Matterport scan from HM3D turned into flat Gaussians. All three
+become planning environments through `SplatScene`.
 
 ### A legged robot on a demolition site
 
 ![Held-out view of the rubble site: photograph and render](docs/media/splat_rubble_test.png)
 
-The run is the top-left GIF at the top of this README. The image shows
+The run is the rubble GIF in the grid at the top of this README. The image shows
 a held-out photograph (left) and the trained splats rendered from the
 same camera (right).
 
@@ -201,7 +213,7 @@ cargo run --release --example splat_rubble -- data/rubble.ply \
 
 ### A URDF drone over the same site
 
-The run is the top-right GIF at the top of this README.
+The run is the drone GIF in the grid at the top of this README.
 
 - **Place:** the same reconstruction of Mill 19 `Rubble`. The airspace is
   the voxels the splats occupy (`SplatScene::occupancy`, 0.5 m), with
@@ -231,7 +243,7 @@ cargo run --release --example splat_drone -- data/rubble.ply \
 
 ### Learned and classical planners behind one certifier
 
-The middle-left GIF at the top (`examples/splat_pipeline.rs`). Every
+The certifier GIF at the top (`examples/splat_pipeline.rs`). Every
 0.4 s a `HybridPipeline` asks three proposers for trajectories on the
 rubble site:
 
@@ -252,7 +264,7 @@ the straight line 11.
 
 ### Two futures at once
 
-The bottom-left GIF at the top (`examples/splat_fork.rs`). A worker on
+The fork GIF at the top (`examples/splat_fork.rs`). A worker on
 the site walks towards a fork in its paths.
 
 - `RouteForecaster` gives one equally likely mode per branch while the
@@ -263,7 +275,7 @@ the site walks towards a fork in its paths.
 
 ### Many robots, one space-time
 
-The middle-right GIF at the top (`examples/splat_team.rs`). Four legged
+The four-robot GIF at the top (`examples/splat_team.rs`). Four legged
 robots swap sides of a square on the site, so every route crosses the
 middle.
 
@@ -275,7 +287,7 @@ middle.
 
 ### A drone in a living room
 
-The bottom-right GIF at the top (`examples/splat_room.rs`). The drone needs
+The living-room GIF at the top (`examples/splat_room.rs`). The drone needs
 the third dimension to cross this room:
 
 - **Place:** the `room` scene of
@@ -333,6 +345,60 @@ splats rendered from the same camera (right):
 The dataset is not redistributed here: the scripts download it, and the
 GIF and the comparison image are derived from it. The scale is
 approximate, since it rests on the assumed 1.5 m camera height.
+
+### A quadruped under a table-tennis table
+
+The top-left GIF (`examples/splat_crawl.rs`). Posture is the third axis
+the robot needs here:
+
+- **Place:** the basement games room of scene `00808-y9hTuugGdiq` in HM3D
+  (Habitat-Matterport 3D, Ramakrishnan et al., NeurIPS 2021), a Matterport
+  scan of a real home, with a table-tennis table, a bar and a sofa.
+  - `scripts/splat/fetch_hm3d.py` streams the minival split and keeps that
+    one scene (HM3D needs a Matterport API token).
+  - `scripts/splat/hm3d_to_splats.py` samples the textured mesh every 2 cm
+    into 342k thin Gaussians, discs lying in the surface and coloured from
+    the texture, with the floor at z = 0.
+- **The table:** its top is 0.79 m high, and its frame hangs down to
+  0.44 m above the floor (read from the scan). The legs leave about
+  1.5 m between them.
+- **Robot:** the Unitree Go2 URDF and meshes from
+  [example-robot-data](https://github.com/Gepetto/example-robot-data),
+  drawn with their own material colours and trotting.
+  - Measured on the meshes, it is 0.43 m tall in the SRDF's `standing`
+    pose and 0.25 m crouched. With a 5 cm margin it needs 0.48 m standing
+    and 0.30 m crouched.
+- **Planning space:** `SpaceTimeAstar` over (x, y, posture, t). There is
+  one 0.1 m layer per posture, and a cell is blocked for a posture when
+  the splats put something between 8 cm above the floor and that
+  posture's height. Changing posture is a move along z and takes 1.2 s.
+- **People:** two players at the ends of the table, moving with the
+  rally. Each is planned around as an upright capsule of 0.4 m radius,
+  to cover the paddle arm, under a constant-velocity forecast (the same
+  for both runs).
+- **Results:** the same planner, replanning every 0.4 s, runs twice:
+  - **With posture**, the Go2 crouches at the table, crosses under it and
+    stands up on the other side: it arrives in 5.8 s, after 3.8 s
+    crouched, and stays at least 0.85 m outside the players' circles.
+  - **Standing only** (grey), as a 2D planner with one footprint height
+    would be, the table is a wall. It heads round the east end and is
+    boxed in next to the player there, inside the paddle's reach. It has
+    not arrived after 30 s.
+
+```bash
+MATTERPORT_TOKEN_ID=... MATTERPORT_TOKEN_SECRET=... \
+    python3 scripts/splat/fetch_hm3d.py data/hm3d 00808-y9hTuugGdiq
+python3 scripts/splat/hm3d_to_splats.py \
+    data/hm3d/00808-y9hTuugGdiq/y9hTuugGdiq.glb data/basement.ply \
+    --box 3.5 10.3 -6.0 1.3 -2.85 -0.6 --lift 2.79 --spacing 0.02
+python3 scripts/fetch_go2.py data/example-robot-data
+cargo run --release --example splat_crawl -- data/basement.ply \
+    data/example-robot-data splat_crawl.gif
+```
+
+HM3D is free for academic, non-commercial research under Matterport's
+terms. The scan is not redistributed here: the scripts download it, and
+the GIF is derived from it.
 
 ## Use
 

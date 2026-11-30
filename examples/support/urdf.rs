@@ -13,6 +13,7 @@ pub(crate) struct Tri {
     pub(crate) p: [DVec3; 3],
     pub(crate) colour: [f32; 3],
     /// Name of the mesh material it came from (empty for STL).
+    #[allow(dead_code)] // not every example looks at it
     pub(crate) material: String,
 }
 
@@ -245,7 +246,7 @@ fn load_dae(text: &str, colour: Option<[f32; 3]>) -> Result<Vec<Tri>, String> {
         .and_then(|m| m.parse().ok())
         .unwrap_or(1.0);
     // material id -> diffuse colour
-    let diffuse = |material_id: &str| -> [f32; 3] {
+    let diffuse = |material_id: &str| -> Option<[f32; 3]> {
         by_id(material_id)
             .and_then(|m| m.descendants().find(|n| n.has_tag_name("instance_effect")))
             .and_then(|e| by_id(e.attribute("url").unwrap_or_default()))
@@ -255,7 +256,6 @@ fn load_dae(text: &str, colour: Option<[f32; 3]>) -> Result<Vec<Tri>, String> {
                 let v = floats(c.text().unwrap_or_default());
                 [v[0] as f32, v[1] as f32, v[2] as f32]
             })
-            .unwrap_or([0.6; 3])
     };
     let mut out = Vec::new();
     for inst in doc
@@ -346,7 +346,9 @@ fn load_dae(text: &str, colour: Option<[f32; 3]>) -> Result<Vec<Tri>, String> {
             };
             let symbol = prims.attribute("material").unwrap_or_default();
             let target = symbols.get(symbol).cloned().unwrap_or_default();
-            let c = colour.unwrap_or_else(|| diffuse(&target));
+            // The mesh's own material colours win over the URDF's single
+            // `<color>`, which is often a placeholder (white).
+            let c = diffuse(&target).or(colour).unwrap_or([0.6; 3]);
             let vertex = |k: usize| {
                 let i = p[k * stride + voff];
                 m.transform_point3(DVec3::new(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]))
