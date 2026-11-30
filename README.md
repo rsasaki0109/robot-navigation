@@ -17,41 +17,52 @@ is stuck by a player.
 
 <table>
 <tr>
+<td width="50%"><img src="docs/media/splat_stairs.gif" width="100%" alt="A Go2 on a real staircase backing down to make way for a person coming down, then climbing to the next floor"></td>
 <td width="50%"><img src="docs/media/splat_room.gif" width="100%" alt="A drone crossing a real living room over people's heads"></td>
-<td width="50%"><img src="docs/media/splat_rubble.gif" width="100%" alt="A quadruped walking around a rubble mound on a real demolition site"></td>
 </tr>
 <tr>
+<td><b>Upstairs, in time.</b> A costmap has one floor. On a scanned
+staircase the Go2 starts up, sees from the forecast that a person is
+coming down, backs off and waits at the foot. Given only where they are
+now (grey), it stops on the stairs and is walked into.</td>
 <td><b>Over people, under the ceiling.</b> In a real living room the drone
 climbs over two people blocking the floor. Held at 1 m, as a 2D planner
 is (grey), it waits.</td>
+</tr>
+<tr>
+<td><img src="docs/media/splat_rubble.gif" width="100%" alt="A quadruped walking around a rubble mound on a real demolition site"></td>
+<td><img src="docs/media/splat_drone.gif" width="100%" alt="A URDF quadrotor climbing over a crossing drone above the same site"></td>
+</tr>
+<tr>
 <td><b>Terrain.</b> A flat costmap sends a legged robot straight over a 4 m
 rubble mound (magenta: 47 degree slopes). On the ground from the splats it
 walks around, never steeper than 18 degrees.</td>
-</tr>
-<tr>
-<td><img src="docs/media/splat_drone.gif" width="100%" alt="A URDF quadrotor climbing over a crossing drone above the same site"></td>
-<td><img src="docs/media/splat_pipeline.gif" width="100%" alt="Learned and classical planners proposing trajectories, a certifier rejecting unsafe ones"></td>
-</tr>
-<tr>
 <td><b>3D and time.</b> A URDF quadrotor plans over (x, y, z, t) in the
 voxels of the site and climbs over a crossing drone it forecasts. Given
 only the present (grey), it collides.</td>
+</tr>
+<tr>
+<td><img src="docs/media/splat_pipeline.gif" width="100%" alt="Learned and classical planners proposing trajectories, a certifier rejecting unsafe ones"></td>
+<td><img src="docs/media/splat_team.gif" width="100%" alt="Four legged robots crossing paths by reserving space-time"></td>
+</tr>
+<tr>
 <td><b>Learned and classical, one certifier.</b> A policy trained to imitate
 the search (violet), the search (cyan) and straight lines (yellow) all
 propose; the certifier rejects what hits the site or risks the other
 drone (crosses), and the cheapest safe plan flies.</td>
-</tr>
-<tr>
-<td><img src="docs/media/splat_team.gif" width="100%" alt="Four legged robots crossing paths by reserving space-time"></td>
-<td><img src="docs/media/splat_fork.gif" width="100%" alt="A worker's forecast splitting into two modes at a fork, then one"></td>
-</tr>
-<tr>
 <td><b>Many robots, one space-time.</b> Four robots swap sides of a square
 by reserving space-time in turn: no collisions. Planning each alone
 (grey), they collide.</td>
+</tr>
+<tr>
+<td><img src="docs/media/splat_fork.gif" width="100%" alt="A worker's forecast splitting into two modes at a fork, then one"></td>
+<td></td>
+</tr>
+<tr>
 <td><b>Two futures at once.</b> At a fork in the site's paths a worker may
 go either way: one forecast mode per branch until they commit, and the
 robot's plan keeps clear of both.</td>
+<td></td>
 </tr>
 </table>
 
@@ -156,9 +167,10 @@ the script, not redistributed here; the image above is derived from it.
 Two real places reconstructed from public photographs with 3D Gaussian
 Splatting (Kerbl et al., SIGGRAPH 2023) by `scripts/splat/train_3dgs.py`, a
 minimal CPU-only PyTorch implementation: a demolition site (a legged robot
-and a URDF drone) and a living room (a drone). A third, a basement games
-room, is a Matterport scan from HM3D turned into flat Gaussians. All three
-become planning environments through `SplatScene`.
+and a URDF drone) and a living room (a drone). Two more, a basement games
+room and a hall with a staircase, are Matterport scans from HM3D turned
+into flat Gaussians. All of them become planning environments through
+`SplatScene`.
 
 ### A legged robot on a demolition site
 
@@ -395,6 +407,48 @@ cargo run --release --example splat_crawl -- data/basement.ply \
 HM3D is free for academic, non-commercial research under Matterport's
 terms. The scan is not redistributed here: the scripts download it, and
 the GIF is derived from it.
+
+### A quadruped up a staircase, making way
+
+The staircase GIF at the top (`examples/splat_stairs.rs`). A costmap
+navigator's map has one floor; this one has the stairs and the floor
+above, and time:
+
+- **Place:** the hall and staircase of `00337-CFVBbU9Rsyb`, one of HM3D's
+  three public example scenes (no token needed:
+  `scripts/splat/fetch_hm3d.py --example`), turned into 962k flat
+  Gaussians at 2 cm.
+- **Ground:** `SplatScene::height_field` at 5 cm, one surface from the hall
+  (z = 0) up the stairs (17 cm steps, a 31 degree ramp once smoothed) to
+  the upper floor (2.9 m). The ground floor under the upper landing is
+  left out, so each point has one floor; walls and banisters, grown by
+  half the robot's width, are raised out of reach.
+- **Robot:** the Go2 URDF, planned with `TerrainSpaceTimeAstar` over
+  (x, y, t) as a legged vehicle that climbs 40 degrees (the steps on 5 cm
+  voxels are locally 39) and slows to about 0.3 m/s on stairs.
+  `TerrainVehicle::grade_decay` sets how fast speed falls with grade
+  (1.6 here; Tobler's hiking value, 3.5, the default, would crawl).
+- **Person:** stands at a door on the upper landing for 4.5 s, then comes
+  down the stairs, which are under a metre wide, and walks off along the
+  hall. Forecast along the house's way down (`RouteForecaster`), as an
+  upright capsule.
+- **Results:** both robots start up while the person stands, since
+  nothing yet says they will come down.
+  - **With the forecast**, once they move the Go2 backs down, waits at
+    the foot and climbs after them: on the upper floor in 36.0 s, without
+    touching them (closest 0.05 m after both radii).
+  - **With a snapshot** of where they are (grey), as a costmap planner
+    has, it stops on the stairs, and the person walks into it at 13.4 s.
+
+```bash
+python3 scripts/splat/fetch_hm3d.py --example data/hm3d 00337-CFVBbU9Rsyb
+python3 scripts/splat/hm3d_to_splats.py \
+    data/hm3d/00337-CFVBbU9Rsyb/CFVBbU9Rsyb.glb data/stairs.ply \
+    --box -2 5 -5 5 -0.4 3.3 --spacing 0.02
+python3 scripts/fetch_go2.py data/example-robot-data
+cargo run --release --example splat_stairs -- data/stairs.ply \
+    data/example-robot-data splat_stairs.gif
+```
 
 ## Use
 

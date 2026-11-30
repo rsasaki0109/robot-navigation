@@ -321,6 +321,15 @@ pub struct TerrainVehicle {
     pub resistance: f64,
     /// Speed on flat ground (m/s).
     pub flat_speed_mps: f64,
+    /// How fast the speed falls off with grade: `exp(-grade_decay * |grade|)`
+    /// (Tobler's hiking function is 3.5). A robot built for stairs slows
+    /// down less.
+    #[serde(default = "tobler_decay")]
+    pub grade_decay: f64,
+}
+
+fn tobler_decay() -> f64 {
+    3.5
 }
 
 impl TerrainVehicle {
@@ -334,6 +343,7 @@ impl TerrainVehicle {
             mass_kg: 15.0,
             resistance: 0.3,
             flat_speed_mps: 1.0,
+            grade_decay: tobler_decay(),
         }
     }
 
@@ -347,19 +357,21 @@ impl TerrainVehicle {
             mass_kg: 50.0,
             resistance: 0.05,
             flat_speed_mps: 1.5,
+            grade_decay: tobler_decay(),
         }
     }
 
-    /// Tobler speed (m/s) on slope `dz/dxy` (positive uphill).
+    /// Tobler-style speed (m/s) on slope `dz/dxy` (positive uphill), with
+    /// `grade_decay` in place of Tobler's 3.5.
     #[must_use]
     pub fn walking_speed_mps(&self, slope: f64) -> f64 {
-        self.flat_speed_mps * (-3.5 * ((slope + 0.05).abs() - 0.05)).exp()
+        self.flat_speed_mps * (-self.grade_decay * ((slope + 0.05).abs() - 0.05)).exp()
     }
 
     /// Fastest speed on any slope (m/s), at a 5 % downhill grade.
     #[must_use]
     pub fn peak_walking_speed_mps(&self) -> f64 {
-        self.flat_speed_mps * (3.5f64 * 0.05).exp()
+        self.flat_speed_mps * (self.grade_decay * 0.05).exp()
     }
 }
 
@@ -883,6 +895,24 @@ mod tests {
         assert!(v.walking_speed_mps(-0.05) > v.walking_speed_mps(0.0));
         assert!(v.walking_speed_mps(0.0) > v.walking_speed_mps(0.3));
         assert!(v.walking_speed_mps(-0.3) > v.walking_speed_mps(0.3));
+    }
+
+    #[test]
+    fn grade_decay_sets_the_slowdown_and_defaults_to_tobler() {
+        let hiker = TerrainVehicle::legged();
+        approx::assert_relative_eq!(hiker.grade_decay, 3.5);
+        let stairs = TerrainVehicle {
+            grade_decay: 1.6,
+            ..hiker
+        };
+        // Same on the flat, faster up a 31 degree flight of stairs.
+        approx::assert_relative_eq!(stairs.walking_speed_mps(0.0), hiker.walking_speed_mps(0.0));
+        assert!(stairs.walking_speed_mps(0.6) > 2.0 * hiker.walking_speed_mps(0.6));
+        // Older serialized vehicles without the field read as Tobler's.
+        let mut json = serde_json::to_value(stairs).unwrap();
+        json.as_object_mut().unwrap().remove("grade_decay");
+        let back: TerrainVehicle = serde_json::from_value(json).unwrap();
+        approx::assert_relative_eq!(back.grade_decay, 3.5);
     }
 
     #[test]

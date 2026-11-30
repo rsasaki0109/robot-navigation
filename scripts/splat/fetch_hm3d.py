@@ -1,4 +1,5 @@
-"""Fetch one scene of HM3D's minival split (textured .glb).
+"""Fetch one scene of HM3D (textured .glb): from the minival split, or with
+--example from the three public example scenes.
 
 HM3D (Habitat-Matterport 3D, Ramakrishnan et al., NeurIPS 2021) is 1,000
 Matterport scans of real homes, free for academic, non-commercial research
@@ -11,6 +12,12 @@ only the chosen scene is written; this repository never redistributes it.
 
     MATTERPORT_TOKEN_ID=... MATTERPORT_TOKEN_SECRET=... \\
         python3 fetch_hm3d.py data/hm3d 00808-y9hTuugGdiq
+
+The example scenes (00337-CFVBbU9Rsyb, 00770-NBg5UqG3di3,
+00861-GLAQ4DNUx5U) come from Matterport's habitat-matterport-3dresearch
+repository and need no token:
+
+    python3 fetch_hm3d.py --example data/hm3d 00337-CFVBbU9Rsyb
 """
 
 import base64
@@ -21,14 +28,19 @@ import urllib.request
 from pathlib import Path
 
 URL = "https://api.matterport.com/resources/habitat/hm3d-minival-glb-v0.2.tar"
+EXAMPLE_URL = ("https://media.githubusercontent.com/media/matterport/"
+               "habitat-matterport-3dresearch/main/example/hm3d-example-glb-v0.2.tar")
 
 
 def main():
-    out = Path(sys.argv[1] if len(sys.argv) > 1 else "data/hm3d")
-    scene = sys.argv[2] if len(sys.argv) > 2 else "00808-y9hTuugGdiq"
-    req = urllib.request.Request(URL)
+    args = sys.argv[1:]
+    example = "--example" in args
+    args = [a for a in args if a != "--example"]
+    out = Path(args[0] if args else "data/hm3d")
+    scene = args[1] if len(args) > 1 else "00808-y9hTuugGdiq"
+    req = urllib.request.Request(EXAMPLE_URL if example else URL)
     tid, secret = os.environ.get("MATTERPORT_TOKEN_ID"), os.environ.get("MATTERPORT_TOKEN_SECRET")
-    if tid and secret:
+    if tid and secret and not example:
         token = base64.b64encode(f"{tid}:{secret}".encode()).decode()
         req.add_header("Authorization", f"Basic {token}")
     with urllib.request.urlopen(req, timeout=120) as r, tarfile.open(fileobj=r, mode="r|") as tar:

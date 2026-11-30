@@ -32,6 +32,9 @@ name = "splat_team"
 name = "splat_crawl"
 
 [[example]]
+name = "splat_stairs"
+
+[[example]]
 name = "splat_fork"
 
 [[example]]
