@@ -8,54 +8,50 @@ Every scene below is a real place, reconstructed from public photographs
 with 3D Gaussian Splatting or scanned (HM3D), and turned into a planning
 environment; see [Real scenes](#real-scenes-3d-gaussian-splatting).
 
+<p align="center"><img src="docs/media/splat_crawl.gif" width="100%" alt="A Go2 quadruped crouching under a table-tennis table in a real basement while two people play"></p>
+
+**Posture as an axis.** Two people play table tennis in a scanned basement,
+closing both ways round the table. A Go2 (URDF) crouches under it: 0.44 m
+of clearance, 0.43 m standing. Kept standing, as a 2D planner is (grey), it
+is stuck by a player.
+
 <table>
 <tr>
-<td width="50%"><img src="docs/media/splat_crawl.gif" width="100%" alt="A Go2 quadruped crouching under a table-tennis table in a real basement while two people play"></td>
 <td width="50%"><img src="docs/media/splat_room.gif" width="100%" alt="A drone crossing a real living room over people's heads"></td>
+<td width="50%"><img src="docs/media/splat_rubble.gif" width="100%" alt="A quadruped walking around a rubble mound on a real demolition site"></td>
 </tr>
 <tr>
-<td><b>Posture as an axis.</b> Two people play table tennis in a scanned
-basement, closing both ways round the table. A Go2 (URDF) crouches under
-it: 0.44 m of clearance, 0.43 m standing. Kept standing, as a 2D planner
-is (grey), it is stuck by a player.</td>
 <td><b>Over people, under the ceiling.</b> In a real living room the drone
 climbs over two people blocking the floor. Held at 1 m, as a 2D planner
 is (grey), it waits.</td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/media/splat_rubble.gif" width="100%" alt="A quadruped walking around a rubble mound on a real demolition site"></td>
-<td width="50%"><img src="docs/media/splat_drone.gif" width="100%" alt="A URDF quadrotor climbing over a crossing drone above the same site"></td>
-</tr>
-<tr>
 <td><b>Terrain.</b> A flat costmap sends a legged robot straight over a 4 m
 rubble mound (magenta: 47 degree slopes). On the ground from the splats it
 walks around, never steeper than 18 degrees.</td>
+</tr>
+<tr>
+<td><img src="docs/media/splat_drone.gif" width="100%" alt="A URDF quadrotor climbing over a crossing drone above the same site"></td>
+<td><img src="docs/media/splat_pipeline.gif" width="100%" alt="Learned and classical planners proposing trajectories, a certifier rejecting unsafe ones"></td>
+</tr>
+<tr>
 <td><b>3D and time.</b> A URDF quadrotor plans over (x, y, z, t) in the
 voxels of the site and climbs over a crossing drone it forecasts. Given
 only the present (grey), it collides.</td>
-</tr>
-<tr>
-<td><img src="docs/media/splat_pipeline.gif" width="100%" alt="Learned and classical planners proposing trajectories, a certifier rejecting unsafe ones"></td>
-<td><img src="docs/media/splat_team.gif" width="100%" alt="Four legged robots crossing paths by reserving space-time"></td>
-</tr>
-<tr>
 <td><b>Learned and classical, one certifier.</b> A policy trained to imitate
 the search (violet), the search (cyan) and straight lines (yellow) all
 propose; the certifier rejects what hits the site or risks the other
 drone (crosses), and the cheapest safe plan flies.</td>
+</tr>
+<tr>
+<td><img src="docs/media/splat_team.gif" width="100%" alt="Four legged robots crossing paths by reserving space-time"></td>
+<td><img src="docs/media/splat_fork.gif" width="100%" alt="A worker's forecast splitting into two modes at a fork, then one"></td>
+</tr>
+<tr>
 <td><b>Many robots, one space-time.</b> Four robots swap sides of a square
 by reserving space-time in turn: no collisions. Planning each alone
 (grey), they collide.</td>
-</tr>
-<tr>
-<td><img src="docs/media/splat_fork.gif" width="100%" alt="A worker's forecast splitting into two modes at a fork, then one"></td>
-<td></td>
-</tr>
-<tr>
 <td><b>Two futures at once.</b> At a fork in the site's paths a worker may
 go either way: one forecast mode per branch until they commit, and the
 robot's plan keeps clear of both.</td>
-<td></td>
 </tr>
 </table>
 
@@ -348,8 +344,8 @@ approximate, since it rests on the assumed 1.5 m camera height.
 
 ### A quadruped under a table-tennis table
 
-The top-left GIF (`examples/splat_crawl.rs`). Posture is the third axis
-the robot needs here:
+The large GIF at the top of this README (`examples/splat_crawl.rs`).
+Posture is the third axis the robot needs here:
 
 - **Place:** the basement games room of scene `00808-y9hTuugGdiq` in HM3D
   (Habitat-Matterport 3D, Ramakrishnan et al., NeurIPS 2021), a Matterport
