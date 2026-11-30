@@ -19,6 +19,10 @@
 //! [`ForecastCertifier`] gates both with the same collision and limit
 //! checks. [`default_pipeline`] assembles the classical stages.
 //!
+//! [`WorldModel`] keeps obstacles in three layers by how long they stay
+//! put: the static building, quasi-static objects (furniture) whose belief
+//! fades from when they were last seen, and dynamic agents as a forecast.
+//!
 //! For robots that only need a plane, [`planar`] carries the classical 2D
 //! stack (occupancy grid, costmap, A*, pure pursuit, DWA) ported from RNE.
 
@@ -37,6 +41,7 @@ pub mod terrain;
 pub mod terrain_time;
 mod trajectory;
 mod voxel;
+pub mod world;
 
 pub use certify::{check_trajectory, ForecastCertifier, TrajectoryCheck};
 pub use critics::{
@@ -62,3 +67,4 @@ pub use terrain_time::{
 };
 pub use trajectory::{Trajectory3, Waypoint3};
 pub use voxel::VoxelGrid;
+pub use world::{look_or_detour, LookOrDetour, Permanence, QuasiStaticObject, WorldModel};

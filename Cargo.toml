@@ -35,6 +35,9 @@ name = "splat_crawl"
 name = "splat_stairs"
 
 [[example]]
+name = "splat_moved"
+
+[[example]]
 name = "splat_fork"
 
 [[example]]

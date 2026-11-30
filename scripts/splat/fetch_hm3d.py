@@ -18,6 +18,10 @@ The example scenes (00337-CFVBbU9Rsyb, 00770-NBg5UqG3di3,
 repository and need no token:
 
     python3 fetch_hm3d.py --example data/hm3d 00337-CFVBbU9Rsyb
+
+With --semantics it fetches the scene's semantic annotations instead
+(`<scene>.semantic.glb` and `.semantic.txt`, minival, token needed), for
+hm3d_semantics.py.
 """
 
 import base64
@@ -28,6 +32,8 @@ import urllib.request
 from pathlib import Path
 
 URL = "https://api.matterport.com/resources/habitat/hm3d-minival-glb-v0.2.tar"
+SEMANTICS_URL = ("https://api.matterport.com/resources/habitat/"
+                 "hm3d-minival-semantic-annots-v0.2.tar")
 EXAMPLE_URL = ("https://media.githubusercontent.com/media/matterport/"
                "habitat-matterport-3dresearch/main/example/hm3d-example-glb-v0.2.tar")
 
@@ -35,10 +41,12 @@ EXAMPLE_URL = ("https://media.githubusercontent.com/media/matterport/"
 def main():
     args = sys.argv[1:]
     example = "--example" in args
-    args = [a for a in args if a != "--example"]
+    semantics = "--semantics" in args
+    args = [a for a in args if a not in ("--example", "--semantics")]
     out = Path(args[0] if args else "data/hm3d")
     scene = args[1] if len(args) > 1 else "00808-y9hTuugGdiq"
-    req = urllib.request.Request(EXAMPLE_URL if example else URL)
+    req = urllib.request.Request(
+        EXAMPLE_URL if example else SEMANTICS_URL if semantics else URL)
     tid, secret = os.environ.get("MATTERPORT_TOKEN_ID"), os.environ.get("MATTERPORT_TOKEN_SECRET")
     if tid and secret and not example:
         token = base64.b64encode(f"{tid}:{secret}".encode()).decode()

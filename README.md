@@ -56,13 +56,16 @@ by reserving space-time in turn: no collisions. Planning each alone
 </tr>
 <tr>
 <td><img src="docs/media/splat_fork.gif" width="100%" alt="A worker's forecast splitting into two modes at a fork, then one"></td>
-<td></td>
+<td><img src="docs/media/splat_moved.gif" width="100%" alt="A Go2 with a three-day-old map going to look at a stool the map has in a passage, finding it gone"></td>
 </tr>
 <tr>
 <td><b>Two futures at once.</b> At a fork in the site's paths a worker may
 go either way: one forecast mode per branch until they commit, and the
 robot's plan keeps clear of both.</td>
-<td></td>
+<td><b>Static, quasi-static, dynamic.</b> The map is three days old and has
+a stool in the passage (orange: furniture, from the scan's semantics). A
+stool seen days ago is a maybe, not a wall: the Go2 goes to look, finds it
+gone and goes through. A static map (grey) goes round.</td>
 </tr>
 </table>
 
@@ -75,6 +78,10 @@ they are now. `robot_navigation` plans in `(x, y, z, t)` instead:
   multimodal predicted agents, from a classical, learned or blended forecaster.
 - **Timed plans:** a solution is a `Trajectory3`, so "wait for the person to
   pass, then go" is a plan, not a recovery behaviour.
+- **Three kinds of obstacle:** `WorldModel` keeps the static building, the
+  quasi-static objects (furniture: where they were last seen, believed less
+  as that ages) and dynamic agents (forecast) apart, and `look_or_detour`
+  decides when a doubtful object is worth going to look at.
 - **Learned and classical as peers:** `SpaceTimeAstar`, `StraightLineProposer`
   and `LearnedVelocityProposer` are proposers in one
   `robot_foresight::HybridPipeline`; `ShortcutRefiner` refines;
@@ -448,6 +455,63 @@ python3 scripts/splat/hm3d_to_splats.py \
 python3 scripts/fetch_go2.py data/example-robot-data
 cargo run --release --example splat_stairs -- data/stairs.ply \
     data/example-robot-data splat_stairs.gif
+```
+
+### Static, quasi-static, dynamic
+
+The quasi-static GIF at the top (`examples/splat_moved.rs`). A costmap
+navigator has a static map, believed for ever, and what its sensors see
+now. Furniture is neither, so `WorldModel` keeps obstacles in three
+layers:
+
+- **Static:** the building, a `VoxelGrid`, never doubted.
+- **Quasi-static:** `QuasiStaticObject`s, each a box with when it was last
+  seen and whether it was there. Belief that it is still there fades
+  towards a prior with a half-life (`QuasiStaticObject::presence`), and
+  `WorldModel::observe` updates the objects a sensor has in line of sight.
+- **Dynamic:** people and robots, as a forecast.
+
+`look_or_detour` decides whether a doubtful object on the short way is
+worth going to look at: the time to where it can be seen, then, weighted
+by belief, the way on if it has gone or round from there if it has not,
+against going round now.
+
+- **Place:** the basement of HM3D scene `00808-y9hTuugGdiq` again.
+  `scripts/splat/hm3d_semantics.py` reads the scan's semantic annotations
+  (`fetch_hm3d.py --semantics`) and splits the splats into the static
+  building (walls, floor, the bar, the table-tennis table) and 11
+  quasi-static objects (four bar stools, two chairs, two sofas, two tables
+  and a bin), each with its box.
+- **The map:** made three days before the run, with every object seen
+  then, and one stool standing in the passage between the bar and the
+  table. With an even prior and a one-day half-life, that stool is at
+  0.56 now. The scan is the world now: the stool is back at the bar.
+- **Robot:** the Go2 URDF, planned with `SpaceTimeAstar` over (x, y, t)
+  around a person crossing the room, with a depth camera that sees
+  objects in line of sight within 3 m.
+- **Results:**
+  - **Three layers**: at the start, looking is expected to take 11.5 s
+    and going round 14.6 s, so it goes to look. It sees the passage clear
+    after about a second and arrives in 10.8 s (6.0 m).
+  - **Static map** (grey), believing every object where it was seen, as
+    a static costmap layer does: it goes round the far end of the table
+    and arrives in 17.4 s (10.0 m).
+
+```bash
+python3 scripts/splat/fetch_hm3d.py data/hm3d 00808-y9hTuugGdiq
+python3 scripts/splat/fetch_hm3d.py --semantics data/hm3d 00808-y9hTuugGdiq
+python3 scripts/splat/hm3d_to_splats.py \
+    data/hm3d/00808-y9hTuugGdiq/y9hTuugGdiq.glb data/basement.ply \
+    --box 3.5 10.3 -6.0 1.3 -2.85 -0.6 --lift 2.79 --spacing 0.02
+python3 scripts/splat/hm3d_semantics.py \
+    data/hm3d/00808-y9hTuugGdiq/y9hTuugGdiq.semantic.glb \
+    data/hm3d/00808-y9hTuugGdiq/y9hTuugGdiq.semantic.txt data/basement.ply \
+    data/basement_static.ply data/basement_objects.ply \
+    data/basement_objects.json --lift 2.79
+python3 scripts/fetch_go2.py data/example-robot-data
+cargo run --release --example splat_moved -- data/basement_static.ply \
+    data/basement_objects.ply data/basement_objects.json \
+    data/example-robot-data splat_moved.gif
 ```
 
 ## Use
