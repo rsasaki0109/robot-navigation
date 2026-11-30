@@ -12,7 +12,10 @@ script reads the colour under the splats written by hm3d_to_splats.py
   tables, boxes, ...), which stay where they are put but get moved,
   grouped by object;
 - OBJECTS.json: for each quasi-static object, its id, category,
-  bounding box and the range of its splats in OBJECTS.ply.
+  bounding box and the range of its splats in OBJECTS.ply; and, under
+  "catalog", every annotated object in the box (static ones too) with its
+  id, category, region, permanence and bounding box, for naming rooms and
+  goals.
 
     python3 hm3d_semantics.py data/hm3d/00808-y9hTuugGdiq/y9hTuugGdiq.semantic.glb \\
         data/hm3d/00808-y9hTuugGdiq/y9hTuugGdiq.semantic.txt data/basement.ply \\
@@ -109,13 +112,14 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
-    objects = {}
+    objects, regions = {}, {}
     for line in open(args.semantic_txt).read().splitlines()[1:]:
         parts = line.split(",")
         if len(parts) < 4:
             continue
         oid, colour, name = int(parts[0]), parts[1], ",".join(parts[2:-1]).strip('"')
         objects[int(colour, 16)] = (oid, name)
+        regions[int(colour, 16)] = int(parts[-1])
     palette = np.array(sorted(objects))
     pal_rgb = np.stack([(palette >> 16) & 255, (palette >> 8) & 255, palette & 255], 1)
     pal_tree = cKDTree(pal_rgb)
@@ -149,6 +153,17 @@ def main():
         pts.append(p)
         ids.append(palette[nearest])
     pts, colours = np.concatenate(pts), np.concatenate(ids)
+    lifted = pts + np.array([0.0, 0.0, args.lift])
+    catalog = []
+    for c in np.unique(colours):
+        m = colours == c
+        if m.sum() < 20:
+            continue
+        oid, name = objects[c][:2]
+        p = lifted[m]
+        catalog.append({"id": oid, "category": name, "region": regions[c],
+                        "permanence": "quasi_static" if name in QUASI_STATIC else "static",
+                        "min": p.min(0).round(3).tolist(), "max": p.max(0).round(3).tolist()})
     _, near = cKDTree(pts).query(pos)
     splat_colour = colours[near]
 
@@ -169,7 +184,8 @@ def main():
         out.append({"id": oid, "category": name, "splats": [start, start + n],
                     "min": p.min(0).round(3).tolist(), "max": p.max(0).round(3).tolist()})
         start += n
-    json.dump({"objects": out}, open(args.json_out, "w"), indent=1)
+    json.dump({"objects": out, "catalog": sorted(catalog, key=lambda o: o["id"])},
+              open(args.json_out, "w"), indent=1)
     print(f"{(~quasi).sum()} static splats, {quasi.sum()} in {len(out)} quasi-static objects")
 
 
