@@ -22,6 +22,9 @@ script reads the colour under the splats written by hm3d_to_splats.py
         data/basement_static.ply data/basement_objects.ply data/basement_objects.json \\
         --lift 2.79
 
+--also adds categories to the quasi-static ones, e.g. --also door to cut
+the doors out as objects that can be opened.
+
 Needs numpy, scipy and Pillow.
 """
 
@@ -108,10 +111,13 @@ def main():
     for name in ("semantic_glb", "semantic_txt", "splats", "static_out", "objects_out", "json_out"):
         ap.add_argument(name)
     ap.add_argument("--lift", type=float, default=0.0)
+    ap.add_argument("--also", default="",
+                    help="more quasi-static categories, comma-separated (e.g. door)")
     ap.add_argument("--spacing", type=float, default=0.03)
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
+    quasi_static = QUASI_STATIC | {c.strip() for c in args.also.split(",") if c.strip()}
     objects, regions = {}, {}
     for line in open(args.semantic_txt).read().splitlines()[1:]:
         parts = line.split(",")
@@ -162,13 +168,13 @@ def main():
         oid, name = objects[c][:2]
         p = lifted[m]
         catalog.append({"id": oid, "category": name, "region": regions[c],
-                        "permanence": "quasi_static" if name in QUASI_STATIC else "static",
+                        "permanence": "quasi_static" if name in quasi_static else "static",
                         "min": p.min(0).round(3).tolist(), "max": p.max(0).round(3).tolist()})
     _, near = cKDTree(pts).query(pos)
     splat_colour = colours[near]
 
     names = {c: objects[c] for c in np.unique(splat_colour)}
-    quasi = np.array([names[c][1] in QUASI_STATIC for c in splat_colour])
+    quasi = np.array([names[c][1] in quasi_static for c in splat_colour])
     write_ply(args.static_out, rec[~quasi])
     order = np.argsort(splat_colour[quasi], kind="stable")
     obj_rec = rec[quasi][order]
