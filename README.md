@@ -69,6 +69,14 @@ gone and goes through. A static map (grey) goes round.</td>
 </tr>
 </table>
 
+**Above this crate:** [robot-mission](https://github.com/rsasaki0109/robot-mission)
+turns words into these plans in scanned buildings: "go to the bedroom
+upstairs" finds the floors, rooms and stairs from the scan's semantics,
+waits for people on the stairs, opens a shut door with an arm, and
+coordinates two robots on one staircase.
+
+<p align="center"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-mission/main/docs/media/door_upstairs.gif" width="70%" alt="robot-mission: a Go2 told to go to the bedroom upstairs waits for a person on the stairs and opens a shut door"></p>
+
 A 2D costmap navigator plans on a snapshot: moving obstacles are marked where
 they are now. `robot_navigation` plans in `(x, y, z, t)` instead:
 
