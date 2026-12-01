@@ -148,7 +148,14 @@ struct Node {
     t_s: f64,
     g: f64,
     parent: Option<usize>,
+    /// Predicted risk here, when above the threshold: only while escaping
+    /// from a start that is already at risk; 0 otherwise.
+    risk: f64,
 }
+
+/// How much the predicted risk may grow on one move while escaping from a
+/// start already at risk.
+const ESCAPE_TOLERANCE: f64 = 0.02;
 
 /// Duration (s) and feasibility of the ground move `a -> b` for `v`.
 fn move_time(field: &HeightField, v: &TerrainVehicle, a: DVec2, b: DVec2) -> Option<f64> {
@@ -184,8 +191,10 @@ impl TerrainSpaceTimeAstar {
     /// # Errors
     ///
     /// Returns [`ForesightError::NoSolution`] when the start or goal is off
-    /// the field or at risk, no safe path exists within `max_duration_s`, or
-    /// the budget runs out.
+    /// the field, no safe path exists within `max_duration_s`, or the budget
+    /// runs out. A start already at predicted risk is allowed: the path
+    /// first escapes, its risk never growing, until it is below the
+    /// threshold.
     pub fn plan(&self, p: &TimedTerrainProblem) -> Result<TimedTerrainPath, ForesightError> {
         let field = &p.field;
         let (nx, ny) = field.dims();
@@ -202,9 +211,16 @@ impl TerrainSpaceTimeAstar {
                 .extend(field.node_height(ix, iy))
         };
         let risk = |q: DVec3, t: f64| p.forecast.collision_probability(q, p.robot_radius_m, t);
-        if risk(surface(start.0, start.1), p.start_t_s) > p.risk_threshold {
-            return Err(none("start is at predicted risk"));
-        }
+        // A start already at risk (someone is closing in, or the forecast
+        // changed under the robot) is not a dead end: the robot may move,
+        // or wait, while the risk does not grow, until it is below the
+        // threshold again.
+        let start_risk = risk(surface(start.0, start.1), p.start_t_s);
+        let start_risk = if start_risk > p.risk_threshold {
+            start_risk
+        } else {
+            0.0
+        };
         let speed = p.vehicle.peak_walking_speed_mps();
         let h = |ix: usize, iy: usize| {
             self.heuristic_weight.max(1.0)
@@ -221,6 +237,7 @@ impl TerrainSpaceTimeAstar {
             t_s: p.start_t_s,
             g: 0.0,
             parent: None,
+            risk: start_risk,
         }];
         let mut open = BinaryHeap::new();
         open.push(Reverse((
@@ -235,7 +252,7 @@ impl TerrainSpaceTimeAstar {
             if !closed.insert((n.ix, n.iy, bucket(n.t_s))) {
                 continue;
             }
-            if (n.ix, n.iy) == goal {
+            if (n.ix, n.iy) == goal && n.risk == 0.0 {
                 return Ok(Self::reconstruct(field, &nodes, i));
             }
             expansions += 1;
@@ -265,14 +282,31 @@ impl TerrainSpaceTimeAstar {
                     continue;
                 }
                 let there = surface(cx, cy);
-                // Risk along the move every 0.25 s or less (the certifier's rate).
+                // Risk along the move every 0.25 s or less (the certifier's
+                // rate); while escaping, it may not grow (beyond a 0.02
+                // tolerance: near contact it saturates at 1).
                 let k = (dt / 0.25).ceil().max(1.0) as usize;
+                let allowed = if n.risk > 0.0 {
+                    (n.risk + ESCAPE_TOLERANCE).min(1.0)
+                } else {
+                    p.risk_threshold
+                };
                 if (1..=k).any(|j| {
                     let u = j as f64 / k as f64;
-                    risk(here.lerp(there, u), n.t_s + u * dt) > p.risk_threshold
+                    risk(here.lerp(there, u), n.t_s + u * dt) > allowed
                 }) {
                     continue;
                 }
+                let r_end = if n.risk > 0.0 {
+                    let r = risk(there, t);
+                    if r > p.risk_threshold {
+                        r.min(n.risk)
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                };
                 let g = n.g + dt;
                 nodes.push(Node {
                     ix: cx,
@@ -280,6 +314,7 @@ impl TerrainSpaceTimeAstar {
                     t_s: t,
                     g,
                     parent: Some(i),
+                    risk: r_end,
                 });
                 open.push(Reverse((
                     (g + h(cx, cy)).to_bits(),
@@ -602,6 +637,60 @@ mod tests {
         assert!(path.wait_s() < 1e-9);
         // Flat ground at Tobler's flat speed (1 m/s for the legged preset).
         assert!((path.end_t_s() - 36.0).abs() < 4.0, "{}", path.end_t_s());
+    }
+
+    #[test]
+    fn escapes_from_a_start_already_at_risk() {
+        // Someone 0.4 m ahead, walking straight through the start at 1 m/s.
+        let walker = AgentForecast {
+            agent_id: 1,
+            radius_m: 0.3,
+            half_height_m: 0.0,
+            sigma0_m: 0.05,
+            sigma_growth_mps: 0.0,
+            modes: vec![TrajectoryMode {
+                probability: 1.0,
+                states: (0..=80)
+                    .map(|k| {
+                        let t = 0.25 * f64::from(k);
+                        TimedState {
+                            t_s: t,
+                            position_m: DVec3::new(2.4 - t, 5.0, 0.0),
+                            velocity_mps: DVec3::new(-1.0, 0.0, 0.0),
+                        }
+                    })
+                    .collect(),
+            }],
+        };
+        let p = problem(ForecastSet {
+            created_at_s: 0.0,
+            horizon_s: 20.0,
+            agents: vec![walker],
+        });
+        let start_risk = p
+            .forecast
+            .collision_probability(DVec3::new(2.0, 5.0, 0.0), 0.3, 0.0);
+        assert!(start_risk > p.risk_threshold, "{start_risk}");
+        let path = TerrainSpaceTimeAstar::default().plan(&p).unwrap();
+        // It gets there, its risk never growing (within the tolerance)
+        // until it is clear, and clear from then on.
+        assert!(path.points.last().unwrap().truncate().distance(p.goal_m) < 1.0);
+        let mut worst = start_risk;
+        let mut clear = false;
+        for (q, t) in path.points.iter().zip(&path.times_s) {
+            let r = p.forecast.collision_probability(*q, 0.3, *t);
+            if clear {
+                assert!(r <= p.risk_threshold, "{r} at {t} after clearing");
+            } else {
+                assert!(
+                    r <= (worst + ESCAPE_TOLERANCE).min(1.0) + 1e-9,
+                    "{r} at {t}"
+                );
+                worst = worst.min(r);
+                clear = r <= p.risk_threshold;
+            }
+        }
+        assert!(clear);
     }
 
     #[test]
