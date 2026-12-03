@@ -98,6 +98,7 @@ fn simulate(field: &Arc<HeightField>, robots: &[Robot], coordinated: bool) -> Te
         time_bucket_s: 0.8,
         heuristic_weight: 1.6,
         max_expansions: 400_000,
+        ..TerrainSpaceTimeAstar::default()
     };
     let lift = |p: DVec2| p.extend(ground(field, p));
     let mut dogs: Vec<(DVec3, DVec2)> = robots

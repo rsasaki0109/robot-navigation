@@ -457,6 +457,7 @@ fn run(
         time_bucket_s: 0.4,
         heuristic_weight: 1.3,
         max_expansions: 3_000_000,
+        ..TerrainSpaceTimeAstar::default()
     };
     let mut at = START;
     let mut plan: Option<TimedTerrainPath> = None;

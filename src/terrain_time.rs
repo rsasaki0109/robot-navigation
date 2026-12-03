@@ -109,6 +109,13 @@ pub struct TerrainSpaceTimeAstar {
     pub heuristic_weight: f64,
     /// Expansion budget.
     pub max_expansions: usize,
+    /// When no path keeps the predicted risk below the threshold, plan the
+    /// path that exceeds it least instead of failing: every second spent at
+    /// a collision probability `r` above the threshold costs
+    /// `fallback_risk_weight_s * (r - threshold)` seconds more. 0 (the
+    /// default) fails as before.
+    #[serde(default)]
+    pub fallback_risk_weight_s: f64,
 }
 
 impl Default for TerrainSpaceTimeAstar {
@@ -118,6 +125,7 @@ impl Default for TerrainSpaceTimeAstar {
             time_bucket_s: 1.0,
             heuristic_weight: 1.2,
             max_expansions: 3_000_000,
+            fallback_risk_weight_s: 0.0,
         }
     }
 }
@@ -194,8 +202,41 @@ impl TerrainSpaceTimeAstar {
     /// the field, no safe path exists within `max_duration_s`, or the budget
     /// runs out. A start already at predicted risk is allowed: the path
     /// first escapes, its risk never growing, until it is below the
-    /// threshold.
+    /// threshold. With `fallback_risk_weight_s` above 0, when no safe path
+    /// is found the least risky one is returned (see
+    /// [`Self::plan_least_risk`]).
     pub fn plan(&self, p: &TimedTerrainProblem) -> Result<TimedTerrainPath, ForesightError> {
+        match self.search(p, None) {
+            Err(_) if self.fallback_risk_weight_s > 0.0 => {
+                self.search(p, Some(self.fallback_risk_weight_s))
+            }
+            r => r,
+        }
+    }
+
+    /// The path that least exceeds the risk threshold: no move is ruled
+    /// out by the forecast, but every second at a collision probability `r`
+    /// above the threshold costs `weight_s * (r - threshold)` seconds more.
+    /// Its result need not pass [`TimedTerrainCertifier`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::plan`], but never for risk.
+    pub fn plan_least_risk(
+        &self,
+        p: &TimedTerrainProblem,
+        weight_s: f64,
+    ) -> Result<TimedTerrainPath, ForesightError> {
+        self.search(p, Some(weight_s))
+    }
+
+    /// The search: with `soft`, risk is a cost of that weight, not a limit.
+    #[allow(clippy::too_many_lines)]
+    fn search(
+        &self,
+        p: &TimedTerrainProblem,
+        soft: Option<f64>,
+    ) -> Result<TimedTerrainPath, ForesightError> {
         let field = &p.field;
         let (nx, ny) = field.dims();
         let none = |m: &str| ForesightError::NoSolution(m.into());
@@ -216,7 +257,7 @@ impl TerrainSpaceTimeAstar {
         // or wait, while the risk does not grow, until it is below the
         // threshold again.
         let start_risk = risk(surface(start.0, start.1), p.start_t_s);
-        let start_risk = if start_risk > p.risk_threshold {
+        let start_risk = if soft.is_none() && start_risk > p.risk_threshold {
             start_risk
         } else {
             0.0
@@ -286,16 +327,27 @@ impl TerrainSpaceTimeAstar {
                 // rate); while escaping, it may not grow (beyond a 0.02
                 // tolerance: near contact it saturates at 1).
                 let k = (dt / 0.25).ceil().max(1.0) as usize;
-                let allowed = if n.risk > 0.0 {
-                    (n.risk + ESCAPE_TOLERANCE).min(1.0)
-                } else {
-                    p.risk_threshold
-                };
-                if (1..=k).any(|j| {
+                let along = |j: usize| {
                     let u = j as f64 / k as f64;
-                    risk(here.lerp(there, u), n.t_s + u * dt) > allowed
-                }) {
-                    continue;
+                    risk(here.lerp(there, u), n.t_s + u * dt)
+                };
+                let mut cost = dt;
+                if let Some(w) = soft {
+                    cost += w
+                        * (1..=k)
+                            .map(|j| (along(j) - p.risk_threshold).max(0.0))
+                            .sum::<f64>()
+                        * dt
+                        / k as f64;
+                } else {
+                    let allowed = if n.risk > 0.0 {
+                        (n.risk + ESCAPE_TOLERANCE).min(1.0)
+                    } else {
+                        p.risk_threshold
+                    };
+                    if (1..=k).any(|j| along(j) > allowed) {
+                        continue;
+                    }
                 }
                 let r_end = if n.risk > 0.0 {
                     let r = risk(there, t);
@@ -307,7 +359,7 @@ impl TerrainSpaceTimeAstar {
                 } else {
                     0.0
                 };
-                let g = n.g + dt;
+                let g = n.g + cost;
                 nodes.push(Node {
                     ix: cx,
                     iy: cy,
@@ -769,6 +821,55 @@ mod tests {
                 .distance(DVec3::new(10.0, 10.0, 0.0))
                 < 1e-9
         );
+    }
+
+    #[test]
+    fn least_risk_when_no_safe_path() {
+        // Someone stands across the only way, wider than the field's
+        // detour, for longer than the plan may take: no safe path.
+        let forecast = ForecastSet {
+            created_at_s: 0.0,
+            horizon_s: 1000.0,
+            agents: vec![AgentForecast {
+                agent_id: 1,
+                radius_m: 40.0,
+                half_height_m: 0.0,
+                sigma0_m: 0.0,
+                sigma_growth_mps: 0.0,
+                modes: vec![TrajectoryMode {
+                    probability: 1.0,
+                    states: vec![
+                        TimedState {
+                            t_s: 0.0,
+                            position_m: DVec3::new(20.0, 5.0, 0.0),
+                            velocity_mps: DVec3::ZERO,
+                        },
+                        TimedState {
+                            t_s: 1000.0,
+                            position_m: DVec3::new(20.0, 5.0, 0.0),
+                            velocity_mps: DVec3::ZERO,
+                        },
+                    ],
+                }],
+            }],
+        };
+        let mut p = problem(forecast);
+        p.max_duration_s = 60.0;
+        let strict = TerrainSpaceTimeAstar::default();
+        assert!(strict.plan(&p).is_err());
+        let path = TerrainSpaceTimeAstar {
+            fallback_risk_weight_s: 100.0,
+            ..strict
+        }
+        .plan(&p)
+        .unwrap();
+        // It gets there, and does not dawdle in the risk.
+        let end = *path.points.last().unwrap();
+        assert!(end.truncate().distance(p.goal_m) < 1.0, "{end}");
+        assert!(path.end_t_s() < 60.0);
+        assert!(!TimedTerrainCertifier::default()
+            .certify(&p, &path)
+            .is_certified());
     }
 
     #[test]

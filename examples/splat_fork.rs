@@ -178,6 +178,7 @@ fn simulate(
         time_bucket_s: 0.8,
         heuristic_weight: 1.3,
         max_expansions: 2_000_000,
+        ..TerrainSpaceTimeAstar::default()
     };
     let lift = |p: DVec2| p.extend(ground(field, p));
     let mut dog = lift(start);
