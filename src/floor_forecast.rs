@@ -93,6 +93,43 @@ impl FloorGrid {
         best.map(|b| b.1)
     }
 
+    /// Whether the straight line from `a` to `b` stays on free cells.
+    #[must_use]
+    pub fn sees(&self, a: DVec2, b: DVec2) -> bool {
+        let n = (a.distance(b) / (0.5 * self.cell_m)).ceil().max(1.0) as usize;
+        (0..=n).all(|k| {
+            let q = (a.lerp(b, k as f64 / n as f64) - self.origin_m) / self.cell_m;
+            let (x, y) = (q.x.round(), q.y.round());
+            x >= 0.0
+                && y >= 0.0
+                && (x as usize) < self.nx
+                && (y as usize) < self.ny
+                && self.free[y as usize * self.nx + x as usize]
+        })
+    }
+
+    /// `way` with its corners cut wherever the floor allows: from each
+    /// point, straight on to the farthest point after it in sight. A way
+    /// over open floor becomes a straight line; one round a wall keeps its
+    /// bend.
+    #[must_use]
+    pub fn straighten(&self, way: &[DVec2]) -> Vec<DVec2> {
+        let Some(&first) = way.first() else {
+            return Vec::new();
+        };
+        let mut out = vec![first];
+        let mut i = 0;
+        while i + 1 < way.len() {
+            let j = (i + 2..way.len())
+                .rev()
+                .find(|&j| self.sees(way[i], way[j]))
+                .unwrap_or(i + 1);
+            out.push(way[j]);
+            i = j;
+        }
+        out
+    }
+
     /// Shortest ways over free cells (8-connected) from `a`, out to
     /// `max_m`: each cell's distance (infinite beyond) and the cell before
     /// it (`usize::MAX` where unreached).
@@ -181,9 +218,9 @@ impl FloorPlanForecaster {
             sigma0_m: 0.05,
             sigma_growth_mps: 0.15,
             max_modes: 3,
-            concentration: 4.0,
+            concentration: 8.0,
             min_speed_mps: 0.3,
-            velocity_window_s: 0.8,
+            velocity_window_s: 0.4,
             separation_m: 1.5,
             heading_m: 1.0,
             snap_m: 1.0,
@@ -260,21 +297,23 @@ impl FloorPlanForecaster {
             })
             .collect();
         scored.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let mut picked: Vec<(f64, usize)> = Vec::new();
-        for (c, i) in scored {
-            if picked.len() == self.max_modes {
+        // A few well-separated candidates, then each straightened and
+        // weighted again by where its straightened way heads.
+        let mut candidates: Vec<usize> = Vec::new();
+        for (_, i) in scored {
+            if candidates.len() == 4 * self.max_modes {
                 break;
             }
-            if picked
+            if candidates
                 .iter()
-                .all(|(_, j)| floor.centre(*j).distance(floor.centre(i)) > self.separation_m)
+                .all(|j| floor.centre(*j).distance(floor.centre(i)) > self.separation_m)
             {
-                picked.push((c, i));
+                candidates.push(i);
             }
         }
-        picked
+        let mut ways: Vec<(f64, Vec<DVec2>)> = candidates
             .into_iter()
-            .map(|(c, end)| {
+            .filter_map(|end| {
                 let mut way = vec![floor.centre(end)];
                 let mut i = end;
                 while i != start {
@@ -283,9 +322,21 @@ impl FloorPlanForecaster {
                 }
                 way.push(p);
                 way.reverse();
-                (c, way)
+                let way = floor.straighten(&way);
+                let cos = (along(&way, self.heading_m) - p)
+                    .normalize_or_zero()
+                    .dot(heading);
+                (cos > 0.0).then(|| {
+                    (
+                        (self.concentration * cos).exp() * (dist[end] / reach_m).min(1.0),
+                        way,
+                    )
+                })
             })
-            .collect()
+            .collect();
+        ways.sort_by(|a, b| b.0.total_cmp(&a.0));
+        ways.truncate(self.max_modes);
+        ways
     }
 }
 
@@ -462,6 +513,31 @@ mod tests {
             .unwrap()
             .position_m;
         assert!(cv_end.x > 13.0, "{cv_end}");
+    }
+
+    #[test]
+    fn straight_on_open_floor() {
+        let (nx, ny) = (40, 40);
+        let room = FloorGrid::new(DVec2::ZERO, 0.25, nx, ny, vec![true; nx * ny], 0.0).unwrap();
+        let f = FloorPlanForecaster::new(vec![room]);
+        let set = f
+            .forecast(&[walking(DVec2::new(2.0, 5.1), DVec2::X)], 0.0, 3.0)
+            .unwrap();
+        let best = set.agents[0]
+            .modes
+            .iter()
+            .max_by(|a, b| a.probability.total_cmp(&b.probability))
+            .unwrap();
+        // As constant velocity would have it, within a cell.
+        for s in &best.states {
+            let cv = DVec2::new(2.0 + s.t_s, 5.1);
+            assert!(
+                s.position_m.truncate().distance(cv) < 0.25,
+                "{} at {}",
+                s.position_m,
+                s.t_s
+            );
+        }
     }
 
     #[test]
