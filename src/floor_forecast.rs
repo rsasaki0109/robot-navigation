@@ -9,6 +9,12 @@
 //! out roughly the way they are heading, weighted by how well they do;
 //! someone standing is expected to stay. Off the plan, or with nowhere
 //! ahead to go, it falls back to constant velocity.
+//!
+//! Where the floor is open ahead, walls do not decide the way and people
+//! mostly keep walking straight on. So it also keeps the constant-velocity
+//! way, weighted `straight_weight` times the square of the share of the
+//! lookahead over which that straight line stays on the floor: all of it
+//! on open floor, little of it heading into a wall.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -108,6 +114,28 @@ impl FloorGrid {
         })
     }
 
+    /// How far from `a` the straight line along unit `dir` stays on free
+    /// cells, up to `max_m`.
+    #[must_use]
+    pub fn clear_m(&self, a: DVec2, dir: DVec2, max_m: f64) -> f64 {
+        let step = 0.5 * self.cell_m;
+        let n = (max_m / step).ceil().max(1.0) as usize;
+        for k in 1..=n {
+            let d = (k as f64 * step).min(max_m);
+            let q = (a + dir * d - self.origin_m) / self.cell_m;
+            let (x, y) = (q.x.round(), q.y.round());
+            let free = x >= 0.0
+                && y >= 0.0
+                && (x as usize) < self.nx
+                && (y as usize) < self.ny
+                && self.free[y as usize * self.nx + x as usize];
+            if !free {
+                return (d - step).max(0.0);
+            }
+        }
+        max_m
+    }
+
     /// `way` with its corners cut wherever the floor allows: from each
     /// point, straight on to the farthest point after it in sight. A way
     /// over open floor becomes a straight line; one round a wall keeps its
@@ -205,6 +233,11 @@ pub struct FloorPlanForecaster {
     pub heading_m: f64,
     /// A track farther than this from any free cell is off the plan (m).
     pub snap_m: f64,
+    /// Probability of the straight (constant-velocity) way when it stays on
+    /// the floor over the whole lookahead; scaled by the square of the
+    /// share of the lookahead before it leaves it. 0 forecasts only along the floor plan.
+    #[serde(default)]
+    pub straight_weight: f64,
 }
 
 impl FloorPlanForecaster {
@@ -224,6 +257,7 @@ impl FloorPlanForecaster {
             separation_m: 1.5,
             heading_m: 1.0,
             snap_m: 1.0,
+            straight_weight: 0.5,
         }
     }
 
@@ -421,16 +455,64 @@ impl Forecaster for FloorPlanForecaster {
                         .collect(),
                 }]
             } else {
+                // The straight way, weighted by how far it stays on the
+                // floor; ways that end where it does are folded into it.
+                let reach = speed * (lead + horizon_s);
+                let straight_end = p.truncate() + flat / speed * reach;
+                let w_straight = match floor {
+                    Some(f) if self.straight_weight > 0.0 => {
+                        let share = f.clear_m(p.truncate(), flat / speed, reach) / reach.max(1e-9);
+                        self.straight_weight.min(1.0) * share * share
+                    }
+                    _ => 0.0,
+                };
+                let mut folded = 0.0;
+                let mut kept: Vec<&(f64, Vec<DVec2>)> = Vec::new();
                 let total: f64 = ways.iter().map(|w| w.0).sum();
-                ways.iter()
-                    .map(|(w, way)| TrajectoryMode {
-                        probability: w / total,
+                for w in &ways {
+                    if w_straight > 0.0
+                        && along(&w.1, reach).distance(straight_end) <= self.separation_m
+                    {
+                        folded += w.0 / total;
+                    } else {
+                        kept.push(w);
+                    }
+                }
+                let rest = 1.0 - w_straight;
+                let p_straight = w_straight + rest * folded;
+                let mut modes: Vec<TrajectoryMode> = Vec::new();
+                if p_straight > 0.0 {
+                    modes.push(TrajectoryMode {
+                        probability: p_straight,
                         states: taus
                             .iter()
-                            .map(|&tau| state(tau, along(way, speed * (lead + tau)).extend(p.z)))
+                            .map(|&tau| state(tau, p + v * (lead + tau)))
                             .collect(),
-                    })
-                    .collect()
+                    });
+                }
+                let kept_total: f64 = kept.iter().map(|w| w.0).sum();
+                modes.extend(
+                    kept.iter()
+                        .take(
+                            self.max_modes
+                                .saturating_sub(usize::from(p_straight > 0.0))
+                                .max(1),
+                        )
+                        .map(|(w, way)| TrajectoryMode {
+                            probability: rest * (1.0 - folded) * w / kept_total,
+                            states: taus
+                                .iter()
+                                .map(|&tau| {
+                                    state(tau, along(way, speed * (lead + tau)).extend(p.z))
+                                })
+                                .collect(),
+                        }),
+                );
+                let sum: f64 = modes.iter().map(|m| m.probability).sum();
+                for m in &mut modes {
+                    m.probability /= sum;
+                }
+                modes
             };
             agents.push(AgentForecast {
                 agent_id: track.agent_id,
@@ -513,6 +595,31 @@ mod tests {
             .unwrap()
             .position_m;
         assert!(cv_end.x > 13.0, "{cv_end}");
+    }
+
+    #[test]
+    fn straight_way_weighed_by_open_floor_ahead() {
+        // Open floor: the straight way is the most likely one.
+        let open = FloorGrid::new(DVec2::ZERO, 0.25, 80, 80, vec![true; 6400], 0.0).unwrap();
+        let f = FloorPlanForecaster::new(vec![open]);
+        let set = f
+            .forecast(&[walking(DVec2::new(3.0, 10.0), DVec2::X)], 0.0, 4.0)
+            .unwrap();
+        let best = set.agents[0]
+            .modes
+            .iter()
+            .max_by(|a, b| a.probability.total_cmp(&b.probability))
+            .unwrap();
+        assert!(best.probability >= 0.5, "{}", best.probability);
+        let end = best.states.last().unwrap().position_m;
+        assert!((end.y - 10.0).abs() < 0.3 && end.x > 6.5, "{end}");
+        // Off: only ways along the floor plan.
+        let mut g = f.clone();
+        g.straight_weight = 0.0;
+        let set = g
+            .forecast(&[walking(DVec2::new(8.0, 0.5), DVec2::X)], 0.0, 6.0)
+            .unwrap();
+        assert!(set.agents[0].modes.len() <= g.max_modes);
     }
 
     #[test]
