@@ -23,6 +23,13 @@ use crate::{NavProblem, Trajectory3, Waypoint3};
 /// `risk_weight = 0` the plan is time-optimal on the lattice; larger weights
 /// bound the arrival time by that factor and expand far fewer of the
 /// `(cell, time)` states. Ties go to the deeper state.
+///
+/// With `fallback_risk_weight_s > 0`, when no plan stays under the risk
+/// threshold it returns the least risky one instead of none: the threshold
+/// no longer rejects states, and each second spent at a collision
+/// probability `r` above it costs `fallback_risk_weight_s * (r - threshold)`
+/// seconds more. A robot that finds no safe plan then still moves the least
+/// dangerous way, instead of standing where it is.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SpaceTimeAstar {
     /// Duration (s) of the wait action.
@@ -38,6 +45,11 @@ pub struct SpaceTimeAstar {
     pub heuristic_weight: f64,
     /// Expansion budget.
     pub max_expansions: usize,
+    /// Weight of the risk above the threshold in the least-risk plan tried
+    /// when there is no safe one (s per unit probability per s); 0 turns
+    /// the fallback off.
+    #[serde(default)]
+    pub fallback_risk_weight_s: f64,
 }
 
 impl Default for SpaceTimeAstar {
@@ -49,6 +61,7 @@ impl Default for SpaceTimeAstar {
             risk_weight: 2.0,
             heuristic_weight: 1.5,
             max_expansions: 400_000,
+            fallback_risk_weight_s: 0.0,
         }
     }
 }
@@ -75,6 +88,30 @@ impl SpaceTimeAstar {
     /// Returns [`ForesightError::NoSolution`] when the start or goal is
     /// blocked or the budget runs out.
     pub fn plan(&self, problem: &NavProblem) -> Result<Trajectory3, ForesightError> {
+        match self.search(problem, None) {
+            Err(ForesightError::NoSolution(_)) if self.fallback_risk_weight_s > 0.0 => {
+                self.search(problem, Some(self.fallback_risk_weight_s))
+            }
+            r => r,
+        }
+    }
+
+    /// The least risky plan, ignoring the threshold (see the type docs).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::plan`].
+    pub fn plan_least_risk(&self, problem: &NavProblem) -> Result<Trajectory3, ForesightError> {
+        self.search(problem, Some(self.fallback_risk_weight_s.max(1e-9)))
+    }
+
+    /// The search; `soft` is the weight of risk above the threshold, or
+    /// `None` to reject it.
+    fn search(
+        &self,
+        problem: &NavProblem,
+        soft: Option<f64>,
+    ) -> Result<Trajectory3, ForesightError> {
         problem.validate()?;
         // Inflate by the robot radius plus half a cell diagonal: a free cell
         // centre is then at least the robot radius from every occupied
@@ -134,10 +171,19 @@ impl SpaceTimeAstar {
                 }
                 let mid = risk_at(node.pos.lerp(pos, 0.5), node.t_s + dt * 0.5);
                 let end = risk_at(pos, t);
-                if mid > problem.risk_threshold || end > problem.risk_threshold {
-                    continue;
-                }
-                let g = node.g + dt + self.risk_weight * (mid + end) * 0.5 * dt;
+                let over = match soft {
+                    None if mid > problem.risk_threshold || end > problem.risk_threshold => {
+                        continue;
+                    }
+                    None => 0.0,
+                    Some(w) => {
+                        w * ((mid - problem.risk_threshold).max(0.0)
+                            + (end - problem.risk_threshold).max(0.0))
+                            * 0.5
+                            * dt
+                    }
+                };
+                let g = node.g + dt + self.risk_weight * (mid + end) * 0.5 * dt + over;
                 nodes.push(Node {
                     cell,
                     pos,

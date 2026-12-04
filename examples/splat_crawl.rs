@@ -453,6 +453,7 @@ fn run(map: &Arc<VoxelGrid>, planar: bool) -> Run {
         risk_weight: 4.0,
         heuristic_weight: 1.3,
         max_expansions: 800_000,
+        fallback_risk_weight_s: 0.0,
     };
     let mut at = START.extend(STAND_Z);
     let goal = GOAL.extend(STAND_Z);

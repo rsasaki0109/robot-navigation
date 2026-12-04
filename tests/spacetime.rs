@@ -263,3 +263,38 @@ fn a_small_robot_on_a_coarse_grid_does_not_cut_corners() {
     let check = check_trajectory(&p, &traj, 0.05, 0.0);
     assert!(check.violation.is_none(), "{check:?} {traj:?}");
 }
+
+#[test]
+fn least_risk_plan_when_no_safe_one() {
+    // Someone standing right next to the start: every first move is over
+    // the risk threshold.
+    let standing = ForecastSet {
+        created_at_s: 0.0,
+        horizon_s: 10.0,
+        agents: vec![AgentForecast {
+            agent_id: 1,
+            radius_m: 0.35,
+            half_height_m: 0.0,
+            sigma0_m: 0.1,
+            sigma_growth_mps: 0.05,
+            modes: vec![TrajectoryMode {
+                probability: 1.0,
+                states: vec![TimedState {
+                    t_s: 0.0,
+                    position_m: DVec3::new(1.4, 3.0, 1.0),
+                    velocity_mps: DVec3::ZERO,
+                }],
+            }],
+        }],
+    };
+    let p = problem(room(), standing);
+    let strict = SpaceTimeAstar::default();
+    assert!(strict.plan(&p).is_err());
+    let fallback = SpaceTimeAstar {
+        fallback_risk_weight_s: 20.0,
+        ..SpaceTimeAstar::default()
+    };
+    let traj = fallback.plan(&p).expect("least risky plan");
+    assert!(p.at_goal(traj.end_position_m().unwrap()));
+    assert_eq!(fallback.plan_least_risk(&p).unwrap(), traj);
+}
