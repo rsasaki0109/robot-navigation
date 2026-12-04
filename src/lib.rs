@@ -30,6 +30,7 @@
 
 mod certify;
 mod critics;
+pub mod floor_forecast;
 mod pipeline;
 pub mod planar;
 mod problem;
@@ -48,6 +49,7 @@ pub use critics::{
     trajectory_features, DurationCritic, LearnedCostCritic, PathLengthCritic, RiskCritic,
     TRAJECTORY_FEATURES,
 };
+pub use floor_forecast::{FloorGrid, FloorPlanForecaster};
 pub use pipeline::default_pipeline;
 pub use problem::{KinematicLimits, NavProblem};
 pub use proposers::{
