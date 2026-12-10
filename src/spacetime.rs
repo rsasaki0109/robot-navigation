@@ -30,6 +30,14 @@ use crate::{NavProblem, Trajectory3, Waypoint3};
 /// probability `r` above it costs `fallback_risk_weight_s * (r - threshold)`
 /// seconds more. A robot that finds no safe plan then still moves the least
 /// dangerous way, instead of standing where it is.
+///
+/// With `response_s > 0` the robot's body is not where the plan is: it
+/// reaches each move's velocity with that time constant (a first-order
+/// lag, as a legged or heavy base does), from the velocity it has at the
+/// start ([`Self::plan_from`]). The search carries the body's position and
+/// velocity along each branch, and each state's risk is the larger of the
+/// plan's and the body's. A plan then sets off in time for a body that
+/// takes a moment to get going, stop or turn.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SpaceTimeAstar {
     /// Duration (s) of the wait action.
@@ -50,6 +58,10 @@ pub struct SpaceTimeAstar {
     /// the fallback off.
     #[serde(default)]
     pub fallback_risk_weight_s: f64,
+    /// Time constant (s) of the body's velocity response; 0 takes the plan
+    /// as followed exactly.
+    #[serde(default)]
+    pub response_s: f64,
 }
 
 impl Default for SpaceTimeAstar {
@@ -62,6 +74,7 @@ impl Default for SpaceTimeAstar {
             heuristic_weight: 1.5,
             max_expansions: 400_000,
             fallback_risk_weight_s: 0.0,
+            response_s: 0.0,
         }
     }
 }
@@ -73,6 +86,9 @@ struct Node {
     t_s: f64,
     g: f64,
     parent: Option<usize>,
+    /// The body (see `response_s`): where it is and how fast it goes.
+    body: DVec3,
+    vel: DVec3,
 }
 
 /// Total order on non-negative finite costs.
@@ -88,9 +104,23 @@ impl SpaceTimeAstar {
     /// Returns [`ForesightError::NoSolution`] when the start or goal is
     /// blocked or the budget runs out.
     pub fn plan(&self, problem: &NavProblem) -> Result<Trajectory3, ForesightError> {
-        match self.search(problem, None) {
+        self.plan_from(problem, DVec3::ZERO)
+    }
+
+    /// [`Self::plan`] for a robot whose body moves at `velocity_mps` at the
+    /// start (used with `response_s > 0`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::plan`].
+    pub fn plan_from(
+        &self,
+        problem: &NavProblem,
+        velocity_mps: DVec3,
+    ) -> Result<Trajectory3, ForesightError> {
+        match self.search(problem, None, velocity_mps) {
             Err(ForesightError::NoSolution(_)) if self.fallback_risk_weight_s > 0.0 => {
-                self.search(problem, Some(self.fallback_risk_weight_s))
+                self.search(problem, Some(self.fallback_risk_weight_s), velocity_mps)
             }
             r => r,
         }
@@ -102,7 +132,11 @@ impl SpaceTimeAstar {
     ///
     /// As [`Self::plan`].
     pub fn plan_least_risk(&self, problem: &NavProblem) -> Result<Trajectory3, ForesightError> {
-        self.search(problem, Some(self.fallback_risk_weight_s.max(1e-9)))
+        self.search(
+            problem,
+            Some(self.fallback_risk_weight_s.max(1e-9)),
+            DVec3::ZERO,
+        )
     }
 
     /// The search; `soft` is the weight of risk above the threshold, or
@@ -111,6 +145,7 @@ impl SpaceTimeAstar {
         &self,
         problem: &NavProblem,
         soft: Option<f64>,
+        velocity_mps: DVec3,
     ) -> Result<Trajectory3, ForesightError> {
         problem.validate()?;
         // Inflate by the robot radius plus half a cell diagonal: a free cell
@@ -144,6 +179,12 @@ impl SpaceTimeAstar {
             t_s: problem.start_t_s,
             g: 0.0,
             parent: None,
+            body: problem.start_m,
+            vel: if self.response_s > 0.0 {
+                velocity_mps
+            } else {
+                DVec3::ZERO
+            },
         }];
         let mut open = BinaryHeap::new();
         open.push(Reverse((key(h(problem.start_m)), Reverse(0u64), 0usize)));
@@ -169,8 +210,18 @@ impl SpaceTimeAstar {
                 if t > t_max || closed.contains(&(cell, bucket(t))) {
                     continue;
                 }
-                let mid = risk_at(node.pos.lerp(pos, 0.5), node.t_s + dt * 0.5);
-                let end = risk_at(pos, t);
+                let mut mid = risk_at(node.pos.lerp(pos, 0.5), node.t_s + dt * 0.5);
+                let mut end = risk_at(pos, t);
+                let (body, vel) = if self.response_s > 0.0 {
+                    let u = (pos - node.pos) / dt;
+                    let mid_body = self.body_after(&node, u, dt * 0.5);
+                    let end_body = self.body_after(&node, u, dt);
+                    mid = mid.max(risk_at(mid_body.0, node.t_s + dt * 0.5));
+                    end = end.max(risk_at(end_body.0, t));
+                    end_body
+                } else {
+                    (pos, DVec3::ZERO)
+                };
                 let over = match soft {
                     None if mid > problem.risk_threshold || end > problem.risk_threshold => {
                         continue;
@@ -190,12 +241,23 @@ impl SpaceTimeAstar {
                     t_s: t,
                     g,
                     parent: Some(idx),
+                    body,
+                    vel,
                 });
                 // Ties go to the larger g (deeper), then to insertion order.
                 open.push(Reverse((key(g + h(pos)), Reverse(key(g)), nodes.len() - 1)));
             }
         }
         Err(ForesightError::NoSolution("search space exhausted".into()))
+    }
+
+    /// The body `s` seconds into a move commanded at velocity `u` from
+    /// `node`: a first-order lag with time constant `response_s`.
+    fn body_after(&self, node: &Node, u: DVec3, s: f64) -> (DVec3, DVec3) {
+        let decay = (-s / self.response_s).exp();
+        let vel = u + (node.vel - u) * decay;
+        let body = node.body + u * s + (node.vel - u) * self.response_s * (1.0 - decay);
+        (body, vel)
     }
 
     fn successors(

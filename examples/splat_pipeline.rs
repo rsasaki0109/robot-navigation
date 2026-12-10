@@ -139,6 +139,7 @@ fn planner() -> SpaceTimeAstar {
         heuristic_weight: 1.4,
         max_expansions: 1_500_000,
         fallback_risk_weight_s: 0.0,
+        response_s: 0.0,
     }
 }
 

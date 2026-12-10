@@ -298,3 +298,61 @@ fn least_risk_plan_when_no_safe_one() {
     assert!(p.at_goal(traj.end_position_m().unwrap()));
     assert_eq!(fallback.plan_least_risk(&p).unwrap(), traj);
 }
+
+/// The worst collision probability of a body that follows `traj` with a
+/// first-order lag of `tau` s on its velocity, starting at rest.
+fn lagging_body_risk(p: &NavProblem, traj: &robot_navigation::Trajectory3, tau: f64) -> f64 {
+    let w = &traj.waypoints;
+    let (t0, t1) = (w[0].t_s, w[w.len() - 1].t_s + 2.0);
+    let dt = 0.01;
+    let (mut body, mut vel) = (p.start_m, DVec3::ZERO);
+    let mut worst: f64 = 0.0;
+    let mut t = t0;
+    while t < t1 {
+        let at = |s: f64| traj.position_at(s.min(t1 - 2.0)).unwrap();
+        let u = (at(t + dt) - at(t)) / dt;
+        vel += (u - vel) * (dt / tau);
+        body += vel * dt;
+        t += dt;
+        worst = worst.max(p.forecast.collision_probability(body, p.robot_radius_m, t));
+    }
+    worst
+}
+
+#[test]
+fn a_plan_for_a_body_slow_to_change_speed_keeps_that_body_clear() {
+    // Someone crossing 1.5 m ahead of the start, there in 1.2 s: a robot
+    // that sets off at once just gets ahead; one that takes a moment to
+    // get going does not.
+    let mut ahead = crossing();
+    ahead.agents[0].modes[0].states[0].position_m = DVec3::new(2.5, 3.0 - 2.0 * 1.2, 1.0);
+    let p = problem(room(), ahead);
+    let tau = 0.5;
+    let instant = SpaceTimeAstar::default().plan(&p).unwrap();
+    let aware = SpaceTimeAstar {
+        response_s: tau,
+        ..SpaceTimeAstar::default()
+    }
+    .plan_from(&p, DVec3::ZERO)
+    .unwrap();
+    let (r_instant, r_aware) = (
+        lagging_body_risk(&p, &instant, tau),
+        lagging_body_risk(&p, &aware, tau),
+    );
+    assert!(
+        r_instant > p.risk_threshold,
+        "instant plan, lagging body: {r_instant}"
+    );
+    // Risk is checked at each move's middle and end, so between them it
+    // can be a little above the threshold.
+    assert!(
+        r_aware < 2.0 * p.risk_threshold,
+        "aware plan, lagging body: {r_aware}"
+    );
+    assert!(p.at_goal(aware.end_position_m().unwrap()));
+    // With no lag it is the plain plan.
+    let zero = SpaceTimeAstar::default()
+        .plan_from(&p, DVec3::new(1.0, 0.0, 0.0))
+        .unwrap();
+    assert_eq!(zero, instant);
+}
