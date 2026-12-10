@@ -356,3 +356,84 @@ fn a_plan_for_a_body_slow_to_change_speed_keeps_that_body_clear() {
         .unwrap();
     assert_eq!(zero, instant);
 }
+
+/// [`lagging_body_risk`] for a body that also turns at most `turn` rad/s
+/// toward where it is sent and goes at most `fwd` forward, `side` sideways
+/// and `back` backward, starting at rest facing `heading`.
+fn limited_body_risk(
+    p: &NavProblem,
+    traj: &robot_navigation::Trajectory3,
+    tau: f64,
+    lim: robot_navigation::BodyLimits,
+    mut heading: f64,
+) -> f64 {
+    let w = &traj.waypoints;
+    let (t0, t1) = (w[0].t_s, w[w.len() - 1].t_s + 2.0);
+    let dt = 0.01;
+    let (mut body, mut vel) = (p.start_m, DVec3::ZERO);
+    let mut worst: f64 = 0.0;
+    let mut t = t0;
+    while t < t1 {
+        let at = |s: f64| traj.position_at(s.min(t1 - 2.0)).unwrap();
+        let u = (at(t + dt) - at(t)) / dt;
+        if u.truncate().length() > 1e-6 {
+            let err = (u.y.atan2(u.x) - heading + std::f64::consts::PI)
+                .rem_euclid(std::f64::consts::TAU)
+                - std::f64::consts::PI;
+            heading += err.clamp(-lim.turn_rate_rps * dt, lim.turn_rate_rps * dt);
+        }
+        let (sn, cs) = heading.sin_cos();
+        let f = (cs * u.x + sn * u.y).clamp(-lim.backward_mps, lim.forward_mps);
+        let s = (-sn * u.x + cs * u.y).clamp(-lim.sideways_mps, lim.sideways_mps);
+        let target = DVec3::new(cs * f - sn * s, sn * f + cs * s, u.z);
+        vel += (target - vel) * (dt / tau);
+        body += vel * dt;
+        t += dt;
+        worst = worst.max(p.forecast.collision_probability(body, p.robot_radius_m, t));
+    }
+    worst
+}
+
+#[test]
+fn a_plan_for_a_body_that_must_turn_first_keeps_that_body_clear() {
+    // As above, but the robot starts facing away from the goal, turns at
+    // 1.5 rad/s and backs up at 0.3 m/s: it cannot get ahead of the person.
+    let mut ahead = crossing();
+    ahead.agents[0].modes[0].states[0].position_m = DVec3::new(2.5, 3.0 - 2.0 * 1.2, 1.0);
+    let mut p = problem(room(), ahead);
+    p.limits.max_vertical_speed_mps = 0.0;
+    let tau = 0.3;
+    let lim = robot_navigation::BodyLimits {
+        forward_mps: 2.0,
+        sideways_mps: 0.5,
+        backward_mps: 0.3,
+        turn_rate_rps: 1.5,
+    };
+    let heading = std::f64::consts::PI;
+    let lag_only = SpaceTimeAstar {
+        response_s: tau,
+        ..SpaceTimeAstar::default()
+    }
+    .plan_from_pose(&p, DVec3::ZERO, heading)
+    .unwrap();
+    let aware = SpaceTimeAstar {
+        response_s: tau,
+        body_limits: Some(lim),
+        ..SpaceTimeAstar::default()
+    }
+    .plan_from_pose(&p, DVec3::ZERO, heading)
+    .unwrap();
+    let (r_lag, r_aware) = (
+        limited_body_risk(&p, &lag_only, tau, lim, heading),
+        limited_body_risk(&p, &aware, tau, lim, heading),
+    );
+    assert!(
+        r_lag > p.risk_threshold,
+        "lag-only plan, turning body: {r_lag}"
+    );
+    assert!(
+        r_aware < 2.0 * p.risk_threshold,
+        "aware plan, turning body: {r_aware}"
+    );
+    assert!(p.at_goal(aware.end_position_m().unwrap()));
+}

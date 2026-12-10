@@ -38,6 +38,11 @@ use crate::{NavProblem, Trajectory3, Waypoint3};
 /// velocity along each branch, and each state's risk is the larger of the
 /// plan's and the body's. A plan then sets off in time for a body that
 /// takes a moment to get going, stop or turn.
+///
+/// With `body_limits` as well, the body also has a heading and cannot go
+/// every way equally fast, as a legged robot cannot: it turns toward each
+/// move at a limited rate, and goes forward, sideways and backward each up
+/// to its own speed (see [`BodyLimits`]).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SpaceTimeAstar {
     /// Duration (s) of the wait action.
@@ -62,6 +67,24 @@ pub struct SpaceTimeAstar {
     /// as followed exactly.
     #[serde(default)]
     pub response_s: f64,
+    /// How fast the body goes each way and turns, with `response_s > 0`;
+    /// `None` goes every way alike.
+    #[serde(default)]
+    pub body_limits: Option<BodyLimits>,
+}
+
+/// Speeds a body reaches relative to its heading, and how fast it turns
+/// (see [`SpaceTimeAstar::body_limits`]).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BodyLimits {
+    /// Fastest forward (m/s).
+    pub forward_mps: f64,
+    /// Fastest sideways, either side (m/s).
+    pub sideways_mps: f64,
+    /// Fastest backward (m/s).
+    pub backward_mps: f64,
+    /// Fastest turn (rad/s).
+    pub turn_rate_rps: f64,
 }
 
 impl Default for SpaceTimeAstar {
@@ -75,6 +98,7 @@ impl Default for SpaceTimeAstar {
             max_expansions: 400_000,
             fallback_risk_weight_s: 0.0,
             response_s: 0.0,
+            body_limits: None,
         }
     }
 }
@@ -89,6 +113,8 @@ struct Node {
     /// The body (see `response_s`): where it is and how fast it goes.
     body: DVec3,
     vel: DVec3,
+    /// Its heading (rad), with `body_limits`.
+    heading: f64,
 }
 
 /// Total order on non-negative finite costs.
@@ -118,9 +144,31 @@ impl SpaceTimeAstar {
         problem: &NavProblem,
         velocity_mps: DVec3,
     ) -> Result<Trajectory3, ForesightError> {
-        match self.search(problem, None, velocity_mps) {
+        // Facing the way it goes, or else the goal.
+        let way = if velocity_mps.truncate().length() > 0.05 {
+            velocity_mps
+        } else {
+            problem.goal_m - problem.start_m
+        };
+        self.plan_from_pose(problem, velocity_mps, way.y.atan2(way.x))
+    }
+
+    /// [`Self::plan_from`] for a body facing `heading_rad` (used with
+    /// `body_limits`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::plan`].
+    pub fn plan_from_pose(
+        &self,
+        problem: &NavProblem,
+        velocity_mps: DVec3,
+        heading_rad: f64,
+    ) -> Result<Trajectory3, ForesightError> {
+        let start = (velocity_mps, heading_rad);
+        match self.search(problem, None, start) {
             Err(ForesightError::NoSolution(_)) if self.fallback_risk_weight_s > 0.0 => {
-                self.search(problem, Some(self.fallback_risk_weight_s), velocity_mps)
+                self.search(problem, Some(self.fallback_risk_weight_s), start)
             }
             r => r,
         }
@@ -135,7 +183,7 @@ impl SpaceTimeAstar {
         self.search(
             problem,
             Some(self.fallback_risk_weight_s.max(1e-9)),
-            DVec3::ZERO,
+            (DVec3::ZERO, 0.0),
         )
     }
 
@@ -145,7 +193,7 @@ impl SpaceTimeAstar {
         &self,
         problem: &NavProblem,
         soft: Option<f64>,
-        velocity_mps: DVec3,
+        (velocity_mps, heading_rad): (DVec3, f64),
     ) -> Result<Trajectory3, ForesightError> {
         problem.validate()?;
         // Inflate by the robot radius plus half a cell diagonal: a free cell
@@ -185,6 +233,7 @@ impl SpaceTimeAstar {
             } else {
                 DVec3::ZERO
             },
+            heading: heading_rad,
         }];
         let mut open = BinaryHeap::new();
         open.push(Reverse((key(h(problem.start_m)), Reverse(0u64), 0usize)));
@@ -212,7 +261,7 @@ impl SpaceTimeAstar {
                 }
                 let mut mid = risk_at(node.pos.lerp(pos, 0.5), node.t_s + dt * 0.5);
                 let mut end = risk_at(pos, t);
-                let (body, vel) = if self.response_s > 0.0 {
+                let (body, vel, heading) = if self.response_s > 0.0 {
                     let u = (pos - node.pos) / dt;
                     let mid_body = self.body_after(&node, u, dt * 0.5);
                     let end_body = self.body_after(&node, u, dt);
@@ -220,7 +269,7 @@ impl SpaceTimeAstar {
                     end = end.max(risk_at(end_body.0, t));
                     end_body
                 } else {
-                    (pos, DVec3::ZERO)
+                    (pos, DVec3::ZERO, node.heading)
                 };
                 let over = match soft {
                     None if mid > problem.risk_threshold || end > problem.risk_threshold => {
@@ -243,6 +292,7 @@ impl SpaceTimeAstar {
                     parent: Some(idx),
                     body,
                     vel,
+                    heading,
                 });
                 // Ties go to the larger g (deeper), then to insertion order.
                 open.push(Reverse((key(g + h(pos)), Reverse(key(g)), nodes.len() - 1)));
@@ -252,12 +302,36 @@ impl SpaceTimeAstar {
     }
 
     /// The body `s` seconds into a move commanded at velocity `u` from
-    /// `node`: a first-order lag with time constant `response_s`.
-    fn body_after(&self, node: &Node, u: DVec3, s: f64) -> (DVec3, DVec3) {
-        let decay = (-s / self.response_s).exp();
-        let vel = u + (node.vel - u) * decay;
-        let body = node.body + u * s + (node.vel - u) * self.response_s * (1.0 - decay);
-        (body, vel)
+    /// `node`: (position, velocity, heading). It reaches the velocity it
+    /// can with time constant `response_s`; with `body_limits`, that is
+    /// `u` clamped to the limits around a heading that turns toward `u`.
+    fn body_after(&self, node: &Node, u: DVec3, s: f64) -> (DVec3, DVec3, f64) {
+        let tau = self.response_s;
+        let Some(lim) = self.body_limits else {
+            let decay = (-s / tau).exp();
+            let vel = u + (node.vel - u) * decay;
+            let body = node.body + u * s + (node.vel - u) * tau * (1.0 - decay);
+            return (body, vel, node.heading);
+        };
+        let steps = ((s / 0.05).ceil() as usize).max(1);
+        let h = s / steps as f64;
+        let follow = 1.0 - (-h / tau).exp();
+        let (mut body, mut vel, mut heading) = (node.body, node.vel, node.heading);
+        for _ in 0..steps {
+            if u.truncate().length() > 1e-6 {
+                let want = u.y.atan2(u.x);
+                let err = (want - heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+                    - std::f64::consts::PI;
+                heading += err.clamp(-lim.turn_rate_rps * h, lim.turn_rate_rps * h);
+            }
+            let (sn, cs) = heading.sin_cos();
+            let fwd = (cs * u.x + sn * u.y).clamp(-lim.backward_mps, lim.forward_mps);
+            let side = (-sn * u.x + cs * u.y).clamp(-lim.sideways_mps, lim.sideways_mps);
+            let target = DVec3::new(cs * fwd - sn * side, sn * fwd + cs * side, u.z);
+            vel += (target - vel) * follow;
+            body += vel * h;
+        }
+        (body, vel, heading)
     }
 
     fn successors(
