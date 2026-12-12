@@ -491,3 +491,54 @@ fn a_time_budget_stops_the_search() {
         SpaceTimeAstar::default().plan(&p).unwrap()
     );
 }
+
+#[test]
+fn clearance_keeps_room_from_a_pillar_where_there_is_room() {
+    let mut map = room();
+    // A pillar 0.3 m to the side of the straight line, floor to ceiling.
+    map.fill_box(DVec3::new(5.75, 3.25, 0.0), DVec3::new(6.25, 3.75, 4.0));
+    let p = problem(map, ForecastSet::empty(0.0));
+    let to_pillar = |q: DVec3| {
+        let d = DVec3::new(
+            (5.75 - q.x).max(q.x - 6.25).max(0.0),
+            (3.25 - q.y).max(q.y - 3.75).max(0.0),
+            0.0,
+        );
+        d.length()
+    };
+    let nearest = |planner: SpaceTimeAstar| {
+        let traj = planner.plan(&p).unwrap();
+        let w = &traj.waypoints;
+        // Along each leg, not only at the waypoints.
+        let mut near = f64::INFINITY;
+        for pair in w.windows(2) {
+            for k in 0..=10 {
+                let q = pair[0]
+                    .position_m
+                    .lerp(pair[1].position_m, f64::from(k) / 10.0);
+                near = near.min(to_pillar(q));
+            }
+        }
+        (near, traj.duration_s())
+    };
+    let (tight, fast) = nearest(SpaceTimeAstar::default());
+    let roomy = SpaceTimeAstar {
+        clearance_m: 0.5,
+        ..SpaceTimeAstar::default()
+    };
+    let (wide, slow) = nearest(roomy);
+    assert!(tight < 0.45, "without clearance it passes close: {tight}");
+    assert!(wide >= 0.2 + 0.5 - 0.1, "with it, it keeps room: {wide}");
+    // A small detour, not a long one.
+    assert!(slow <= fast + 1.0, "{fast} s against {slow} s");
+    // Off by default: the same plan as before.
+    let off = SpaceTimeAstar {
+        clearance_m: 0.0,
+        clearance_weight: 5.0,
+        ..SpaceTimeAstar::default()
+    };
+    assert_eq!(
+        off.plan(&p).unwrap(),
+        SpaceTimeAstar::default().plan(&p).unwrap()
+    );
+}

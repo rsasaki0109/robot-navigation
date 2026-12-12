@@ -427,6 +427,8 @@ fn plan_on(map: VoxelGrid, from: DVec2, t: f64, now: f64) -> Option<Trajectory3>
         body_limits: None,
         max_search_s: 0.0,
         partial_on_budget: false,
+        clearance_m: 0.0,
+        clearance_weight: 1.0,
     };
     planner
         .plan(&NavProblem {

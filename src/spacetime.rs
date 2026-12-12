@@ -1,7 +1,7 @@
 //! Space-time A*: search over `(voxel, time)` against the forecast.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashSet};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 
 use glam::DVec3;
@@ -86,6 +86,17 @@ pub struct SpaceTimeAstar {
     /// found, not none).
     #[serde(default)]
     pub partial_on_budget: bool,
+    /// Room (m) the plan keeps from the map's obstacles beyond the robot's
+    /// radius, where it can, as Nav2's inflation layer does: a move ending
+    /// nearer costs `clearance_weight` times its duration, scaled by how
+    /// much of this room is missing (all of it at the radius). 0 turns it
+    /// off. The radius itself stays a hard limit.
+    #[serde(default)]
+    pub clearance_m: f64,
+    /// Weight of [`clearance_m`](Self::clearance_m): with 1, a move right
+    /// at the radius costs twice its time.
+    #[serde(default)]
+    pub clearance_weight: f64,
 }
 
 /// Speeds a body reaches relative to its heading, and how fast it turns
@@ -116,6 +127,8 @@ impl Default for SpaceTimeAstar {
             body_limits: None,
             max_search_s: 0.0,
             partial_on_budget: false,
+            clearance_m: 0.0,
+            clearance_weight: 1.0,
         }
     }
 }
@@ -291,6 +304,7 @@ impl SpaceTimeAstar {
             HashSet::default();
         let mut expansions = 0usize;
         let started = std::time::Instant::now();
+        let mut room: HashMap<[usize; 3], f64, BuildHasherDefault<CellHasher>> = HashMap::default();
         // The explored state nearest the goal: (heuristic, -g, index).
         let mut nearest: Option<(f64, f64, usize)> = None;
 
@@ -354,7 +368,15 @@ impl SpaceTimeAstar {
                             * dt
                     }
                 };
-                let g = node.g + dt + self.risk_weight * (mid + end) * 0.5 * dt + over;
+                let near = if self.clearance_m > 0.0 && self.clearance_weight > 0.0 {
+                    let missing = *room
+                        .entry(cell)
+                        .or_insert_with(|| self.missing_room(problem, cell));
+                    self.clearance_weight * missing * dt
+                } else {
+                    0.0
+                };
+                let g = node.g + dt + self.risk_weight * (mid + end) * 0.5 * dt + over + near;
                 nodes.push(Node {
                     cell,
                     pos,
@@ -370,6 +392,43 @@ impl SpaceTimeAstar {
             }
         }
         Err(ForesightError::NoSolution("search space exhausted".into()))
+    }
+
+    /// How much of [`clearance_m`](Self::clearance_m) a robot centred in
+    /// `cell` lacks (0..=1): 1 at the robot's radius from an obstacle's
+    /// cell (its box), 0 at the radius plus the clearance or further.
+    fn missing_room(&self, problem: &NavProblem, cell: [usize; 3]) -> f64 {
+        let map = &problem.map;
+        let res = map.resolution_m();
+        let reach = problem.robot_radius_m + self.clearance_m;
+        let n = (reach / res).ceil() as i64 + 1;
+        let dims = map.dims();
+        let here = map.cell_center(cell);
+        let mut nearest = f64::INFINITY;
+        // Only the layers there are (one, for a floor plan).
+        let span = |c: usize, d: usize| -(n.min(c as i64))..=n.min((d - 1 - c) as i64);
+        for dz in span(cell[2], dims[2]) {
+            for dy in span(cell[1], dims[1]) {
+                for dx in span(cell[0], dims[0]) {
+                    let c = [
+                        cell[0] as i64 + dx,
+                        cell[1] as i64 + dy,
+                        cell[2] as i64 + dz,
+                    ];
+                    if c.iter().zip(dims).any(|(&v, d)| v < 0 || v >= d as i64) {
+                        continue;
+                    }
+                    let c = [c[0] as usize, c[1] as usize, c[2] as usize];
+                    if map.is_occupied_cell(c) {
+                        // To the cell's box: per axis, past its half-width.
+                        let d = (map.cell_center(c) - here).abs() - DVec3::splat(res * 0.5);
+                        nearest = nearest.min(d.max(DVec3::ZERO).length());
+                    }
+                }
+            }
+        }
+        let extra = nearest - problem.robot_radius_m;
+        (1.0 - extra / self.clearance_m).clamp(0.0, 1.0)
     }
 
     /// The body `s` seconds into a move commanded at velocity `u` from

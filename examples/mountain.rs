@@ -184,6 +184,8 @@ fn drone_run(field: &HeightField, start: DVec2, goal: DVec2) -> Option<Run> {
         body_limits: None,
         max_search_s: 0.0,
         partial_on_budget: false,
+        clearance_m: 0.0,
+        clearance_weight: 1.0,
     };
     match planner.plan(&problem) {
         Ok(traj) => {
