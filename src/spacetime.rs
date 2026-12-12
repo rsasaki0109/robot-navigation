@@ -2,6 +2,7 @@
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 
 use glam::DVec3;
 use robot_foresight::{ForesightError, ProposalContext, Proposer, Provenance, WorldForecast};
@@ -237,7 +238,8 @@ impl SpaceTimeAstar {
         }];
         let mut open = BinaryHeap::new();
         open.push(Reverse((key(h(problem.start_m)), Reverse(0u64), 0usize)));
-        let mut closed: HashSet<([usize; 3], i64)> = HashSet::new();
+        let mut closed: HashSet<([usize; 3], i64), BuildHasherDefault<CellHasher>> =
+            HashSet::default();
         let mut expansions = 0usize;
 
         while let Some(Reverse((_, _, idx))) = open.pop() {
@@ -400,6 +402,32 @@ impl SpaceTimeAstar {
             });
         }
         Trajectory3::new(rev)
+    }
+}
+
+/// A multiply-rotate hash for the closed set's small integer keys, much
+/// cheaper than the default `SipHash` (which guards against inputs chosen
+/// to collide; cell indices are not).
+#[derive(Default)]
+struct CellHasher(u64);
+
+impl Hasher for CellHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(u64::from(b));
+        }
+    }
+    fn write_u64(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_usize(&mut self, v: usize) {
+        self.write_u64(v as u64);
+    }
+    fn write_i64(&mut self, v: i64) {
+        self.write_u64(v as u64);
     }
 }
 
