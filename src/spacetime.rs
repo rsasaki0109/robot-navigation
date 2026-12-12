@@ -416,7 +416,13 @@ impl Hasher for CellHasher {
         self.0
     }
     fn write(&mut self, bytes: &[u8]) {
-        for &b in bytes {
+        // Arrays of integers arrive here as one run of bytes: take them
+        // eight at a time.
+        let (words, rest) = bytes.as_chunks::<8>();
+        for w in words {
+            self.write_u64(u64::from_le_bytes(*w));
+        }
+        for &b in rest {
             self.write_u64(u64::from(b));
         }
     }
