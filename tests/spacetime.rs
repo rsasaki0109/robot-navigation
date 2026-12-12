@@ -437,3 +437,57 @@ fn a_plan_for_a_body_that_must_turn_first_keeps_that_body_clear() {
     );
     assert!(p.at_goal(aware.end_position_m().unwrap()));
 }
+
+#[test]
+fn out_of_budget_a_partial_plan_heads_for_the_goal() {
+    let p = problem(room(), crossing());
+    let tight = SpaceTimeAstar {
+        max_expansions: 80,
+        ..SpaceTimeAstar::default()
+    };
+    assert!(tight.plan(&p).is_err());
+    let partial = SpaceTimeAstar {
+        partial_on_budget: true,
+        ..tight
+    };
+    let traj = partial.plan(&p).expect("a partial plan");
+    let w = &traj.waypoints;
+    assert!(w.len() >= 2);
+    assert_eq!(w[0].position_m, p.start_m);
+    let end = w[w.len() - 1].position_m;
+    assert!(!p.at_goal(end));
+    assert!(end.distance(p.goal_m) < p.start_m.distance(p.goal_m) - 0.5);
+    // It is safe as far as it goes: the strict search never takes a risky step.
+    assert!(w.iter().all(|s| p.forecast.collision_probability(
+        s.position_m,
+        p.robot_radius_m,
+        s.t_s
+    ) <= p.risk_threshold));
+}
+
+#[test]
+fn a_time_budget_stops_the_search() {
+    let p = problem(room(), crossing());
+    let hurried = SpaceTimeAstar {
+        max_search_s: 1e-9,
+        ..SpaceTimeAstar::default()
+    };
+    let err = hurried.plan(&p).expect_err("no time to finish");
+    assert!(err.to_string().contains("time budget"), "{err}");
+    let partial = SpaceTimeAstar {
+        partial_on_budget: true,
+        ..hurried
+    };
+    let traj = partial.plan(&p).expect("a partial plan");
+    assert_eq!(traj.waypoints[0].position_m, p.start_m);
+    // Within budget the plan is the same as without one.
+    let roomy = SpaceTimeAstar {
+        max_search_s: 60.0,
+        partial_on_budget: true,
+        ..SpaceTimeAstar::default()
+    };
+    assert_eq!(
+        roomy.plan(&p).unwrap(),
+        SpaceTimeAstar::default().plan(&p).unwrap()
+    );
+}

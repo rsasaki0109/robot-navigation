@@ -72,6 +72,20 @@ pub struct SpaceTimeAstar {
     /// `None` goes every way alike.
     #[serde(default)]
     pub body_limits: Option<BodyLimits>,
+    /// Wall-clock time (s) a plan may take before its search stops as if
+    /// out of expansions; 0 for no limit. With the fallback, the search
+    /// that rejects risk gets half of it and the least-risk one the rest.
+    /// With a limit the result depends on how fast the machine is.
+    #[serde(default)]
+    pub max_search_s: f64,
+    /// When the budget (expansions or `max_search_s`) runs out, return the
+    /// plan to the explored state nearest the goal (by the heuristic)
+    /// instead of failing: a start toward the goal, to be replanned from.
+    /// Its last state need not be the goal. With the fallback, only the
+    /// least-risk search does this (its plan keeps the least risk it
+    /// found, not none).
+    #[serde(default)]
+    pub partial_on_budget: bool,
 }
 
 /// Speeds a body reaches relative to its heading, and how fast it turns
@@ -100,6 +114,8 @@ impl Default for SpaceTimeAstar {
             fallback_risk_weight_s: 0.0,
             response_s: 0.0,
             body_limits: None,
+            max_search_s: 0.0,
+            partial_on_budget: false,
         }
     }
 }
@@ -116,6 +132,14 @@ struct Node {
     vel: DVec3,
     /// Its heading (rad), with `body_limits`.
     heading: f64,
+}
+
+/// What one search may spend: seconds (0: no limit), and whether running
+/// out gives a partial plan.
+#[derive(Clone, Copy)]
+struct Budget {
+    search_s: f64,
+    partial: bool,
 }
 
 /// Total order on non-negative finite costs.
@@ -167,9 +191,29 @@ impl SpaceTimeAstar {
         heading_rad: f64,
     ) -> Result<Trajectory3, ForesightError> {
         let start = (velocity_mps, heading_rad);
-        match self.search(problem, None, start) {
-            Err(ForesightError::NoSolution(_)) if self.fallback_risk_weight_s > 0.0 => {
-                self.search(problem, Some(self.fallback_risk_weight_s), start)
+        let fallback = self.fallback_risk_weight_s > 0.0;
+        let started = std::time::Instant::now();
+        // With the fallback, the search that rejects risk gets half the
+        // time and gives no partial plan: the least-risk one gets the rest.
+        let first = Budget {
+            search_s: if fallback {
+                self.max_search_s * 0.5
+            } else {
+                self.max_search_s
+            },
+            partial: self.partial_on_budget && !fallback,
+        };
+        match self.search(problem, None, start, first) {
+            Err(ForesightError::NoSolution(_)) if fallback => {
+                let rest = Budget {
+                    search_s: if self.max_search_s > 0.0 {
+                        (self.max_search_s - started.elapsed().as_secs_f64()).max(1e-6)
+                    } else {
+                        0.0
+                    },
+                    partial: self.partial_on_budget,
+                };
+                self.search(problem, Some(self.fallback_risk_weight_s), start, rest)
             }
             r => r,
         }
@@ -185,6 +229,10 @@ impl SpaceTimeAstar {
             problem,
             Some(self.fallback_risk_weight_s.max(1e-9)),
             (DVec3::ZERO, 0.0),
+            Budget {
+                search_s: self.max_search_s,
+                partial: self.partial_on_budget,
+            },
         )
     }
 
@@ -195,6 +243,7 @@ impl SpaceTimeAstar {
         problem: &NavProblem,
         soft: Option<f64>,
         (velocity_mps, heading_rad): (DVec3, f64),
+        budget: Budget,
     ) -> Result<Trajectory3, ForesightError> {
         problem.validate()?;
         // Inflate by the robot radius plus half a cell diagonal: a free cell
@@ -241,6 +290,9 @@ impl SpaceTimeAstar {
         let mut closed: HashSet<([usize; 3], i64), BuildHasherDefault<CellHasher>> =
             HashSet::default();
         let mut expansions = 0usize;
+        let started = std::time::Instant::now();
+        // The explored state nearest the goal: (heuristic, -g, index).
+        let mut nearest: Option<(f64, f64, usize)> = None;
 
         while let Some(Reverse((_, _, idx))) = open.pop() {
             let node = nodes[idx];
@@ -251,10 +303,27 @@ impl SpaceTimeAstar {
                 return Ok(self.finish(problem, &nodes, idx));
             }
             expansions += 1;
-            if expansions > self.max_expansions {
+            let out_of_time = budget.search_s > 0.0
+                && expansions.is_multiple_of(64)
+                && started.elapsed().as_secs_f64() > budget.search_s;
+            if expansions > self.max_expansions || out_of_time {
+                if let (true, Some((_, _, best))) = (budget.partial, nearest) {
+                    if best != 0 {
+                        return Ok(self.finish_partial(&nodes, best));
+                    }
+                }
                 return Err(ForesightError::NoSolution(
-                    "expansion budget exhausted".into(),
+                    if out_of_time {
+                        "search time budget exhausted"
+                    } else {
+                        "expansion budget exhausted"
+                    }
+                    .into(),
                 ));
+            }
+            let here = (h(node.pos), -node.g, idx);
+            if nearest.is_none_or(|n| (here.0, here.1) < (n.0, n.1)) {
+                nearest = Some(here);
             }
             for (cell, pos, dt) in self.successors(problem, &map, &node) {
                 let t = node.t_s + dt;
@@ -380,6 +449,21 @@ impl SpaceTimeAstar {
             }
         }
         out
+    }
+
+    /// The plan to `idx`, without the last leg to the goal.
+    fn finish_partial(&self, nodes: &[Node], idx: usize) -> Trajectory3 {
+        let mut rev = Vec::new();
+        let mut cur = Some(idx);
+        while let Some(i) = cur {
+            rev.push(Waypoint3 {
+                t_s: nodes[i].t_s,
+                position_m: nodes[i].pos,
+            });
+            cur = nodes[i].parent;
+        }
+        rev.reverse();
+        Trajectory3::new(rev)
     }
 
     fn finish(&self, problem: &NavProblem, nodes: &[Node], goal_idx: usize) -> Trajectory3 {

@@ -141,6 +141,8 @@ fn planner() -> SpaceTimeAstar {
         fallback_risk_weight_s: 0.0,
         response_s: 0.0,
         body_limits: None,
+        max_search_s: 0.0,
+        partial_on_budget: false,
     }
 }
 
