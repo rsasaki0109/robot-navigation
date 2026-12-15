@@ -11,7 +11,7 @@ use robot_foresight::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{NavProblem, Trajectory3, Waypoint3};
+use crate::{Footprint, NavProblem, Trajectory3, VoxelGrid, Waypoint3};
 
 /// Classical proposer: A* over 26-connected voxels plus a wait action, in
 /// continuous time.
@@ -395,7 +395,28 @@ impl SpaceTimeAstar {
         heading_rad: f64,
         field: Option<&CostField>,
     ) -> Result<Trajectory3, ForesightError> {
-        let start = (velocity_mps, heading_rad);
+        self.plan_with_footprint(problem, (velocity_mps, heading_rad), field, None)
+    }
+
+    /// [`Self::plan_from_pose_with`] (`start`: the body's velocity and
+    /// heading) for a robot of outline `footprint` against the map, where
+    /// it is not round: each state is checked with the outline at its
+    /// heading (the body's with `body_limits`, else the way it moved)
+    /// where the map inflated by the outline's inscribed radius leaves it
+    /// free and by its circumscribed one does not. The problem's
+    /// `robot_radius_m` stays the robot's radius for the people. `None`
+    /// takes the robot as round, of `robot_radius_m`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::plan`].
+    pub fn plan_with_footprint(
+        &self,
+        problem: &NavProblem,
+        start: (DVec3, f64),
+        field: Option<&CostField>,
+        footprint: Option<&Footprint>,
+    ) -> Result<Trajectory3, ForesightError> {
         let fallback = self.fallback_risk_weight_s > 0.0;
         let started = std::time::Instant::now();
         // With the fallback, the search that rejects risk gets half the
@@ -408,7 +429,7 @@ impl SpaceTimeAstar {
             },
             partial: self.partial_on_budget && !fallback,
         };
-        match self.search(problem, None, start, first, field) {
+        match self.search(problem, None, start, first, (field, footprint)) {
             Err(ForesightError::NoSolution(_)) if fallback => {
                 let rest = Budget {
                     search_s: if self.max_search_s > 0.0 {
@@ -423,7 +444,7 @@ impl SpaceTimeAstar {
                     Some(self.fallback_risk_weight_s),
                     start,
                     rest,
-                    field,
+                    (field, footprint),
                 )
             }
             r => r,
@@ -444,7 +465,7 @@ impl SpaceTimeAstar {
                 search_s: self.max_search_s,
                 partial: self.partial_on_budget,
             },
-            None,
+            (None, None),
         )
     }
 
@@ -456,24 +477,23 @@ impl SpaceTimeAstar {
         soft: Option<f64>,
         (velocity_mps, heading_rad): (DVec3, f64),
         budget: Budget,
-        field: Option<&CostField>,
+        (field, footprint): (Option<&CostField>, Option<&Footprint>),
     ) -> Result<Trajectory3, ForesightError> {
         problem.validate()?;
         // Inflate by the robot radius plus half a cell diagonal: a free cell
         // centre is then at least the robot radius from every occupied
         // cell's box, not only from its centre.
         let res = problem.map.resolution_m();
+        let pad = res * 3f64.sqrt() * 0.5;
+        // Round: the radius decides. An outline: nearer than its inscribed
+        // radius every heading hits, beyond its circumscribed one none does
+        // (`clear`), and in between it is checked at the state's heading.
         let map = problem
             .map
-            .inflated(problem.robot_radius_m + res * 3f64.sqrt() * 0.5);
-        let start_cell = map
-            .cell_of(problem.start_m)
-            .filter(|c| !map.is_occupied_cell(*c))
-            .ok_or_else(|| ForesightError::NoSolution("start is blocked or off the map".into()))?;
-        let goal_cell = map
-            .cell_of(problem.goal_m)
-            .filter(|c| !map.is_occupied_cell(*c))
-            .ok_or_else(|| ForesightError::NoSolution("goal is blocked or off the map".into()))?;
+            .inflated(footprint.map_or(problem.robot_radius_m, Footprint::inscribed_m) + pad);
+        let mut outline = footprint.map(|f| Outline::new(f, &problem.map, pad));
+        let start_cell = free_cell(&map, problem.start_m, "start")?;
+        let goal_cell = free_cell(&map, problem.goal_m, "goal")?;
         let yielders = Yielders::new(problem, self.give_way_m);
         let reacting = yielders.slot.iter().any(Option::is_some);
         let risk_at = |p: DVec3, t: f64, held: &Held| {
@@ -540,14 +560,14 @@ impl SpaceTimeAstar {
                         return Ok(self.finish_partial(&nodes, best));
                     }
                 }
-                return Err(ForesightError::NoSolution(
-                    if out_of_time {
-                        "search time budget exhausted"
-                    } else {
-                        "expansion budget exhausted"
-                    }
-                    .into(),
-                ));
+                let spent = if out_of_time {
+                    "search time"
+                } else {
+                    "expansion"
+                };
+                return Err(ForesightError::NoSolution(format!(
+                    "{spent} budget exhausted"
+                )));
             }
             let here = (h(node.pos), -node.g, idx);
             if nearest.is_none_or(|n| (here.0, here.1) < (n.0, n.1)) {
@@ -576,9 +596,18 @@ impl SpaceTimeAstar {
                     mid = mid.max(risk_at(mid_body.0, node.t_s + dt * 0.5, &half));
                     end = end.max(risk_at(end_body.0, t, &held));
                     end_body
+                } else if pos != node.pos {
+                    let d = pos - node.pos;
+                    (pos, DVec3::ZERO, d.y.atan2(d.x))
                 } else {
                     (pos, DVec3::ZERO, node.heading)
                 };
+                if outline
+                    .as_mut()
+                    .is_some_and(|o| o.hits(&problem.map, cell, pos, heading))
+                {
+                    continue;
+                }
                 let over = match soft {
                     None if mid > problem.risk_threshold || end > problem.risk_threshold => {
                         continue;
@@ -591,14 +620,7 @@ impl SpaceTimeAstar {
                             * dt
                     }
                 };
-                let near = if self.clearance_m > 0.0 && self.clearance_weight > 0.0 {
-                    let missing = *room
-                        .entry(cell)
-                        .or_insert_with(|| self.missing_room(problem, cell));
-                    self.clearance_weight * missing * dt
-                } else {
-                    0.0
-                };
+                let near = self.room_cost(problem, &mut room, cell) * dt;
                 let extra = field.map_or(0.0, |f| f.at(pos) * dt);
                 let g =
                     node.g + dt + self.risk_weight * (mid + end) * 0.5 * dt + over + near + extra;
@@ -618,6 +640,22 @@ impl SpaceTimeAstar {
             }
         }
         Err(ForesightError::NoSolution("search space exhausted".into()))
+    }
+
+    /// The clearance cost per second in `cell`, remembered in `room`.
+    fn room_cost(
+        &self,
+        problem: &NavProblem,
+        room: &mut HashMap<[usize; 3], f64, BuildHasherDefault<CellHasher>>,
+        cell: [usize; 3],
+    ) -> f64 {
+        if self.clearance_m <= 0.0 || self.clearance_weight <= 0.0 {
+            return 0.0;
+        }
+        self.clearance_weight
+            * *room
+                .entry(cell)
+                .or_insert_with(|| self.missing_room(problem, cell))
     }
 
     /// How much of [`clearance_m`](Self::clearance_m) a robot centred in
@@ -697,7 +735,7 @@ impl SpaceTimeAstar {
     fn successors(
         &self,
         problem: &NavProblem,
-        map: &crate::VoxelGrid,
+        map: &VoxelGrid,
         node: &Node,
     ) -> Vec<([usize; 3], DVec3, f64)> {
         let mut out = Vec::with_capacity(27);
@@ -814,7 +852,7 @@ impl Hasher for CellHasher {
 /// every cell reached by a non-empty proper subset of the move's components
 /// must be free. Inflation alone does not prevent this when the robot is
 /// much smaller than a voxel.
-fn cuts_corner(map: &crate::VoxelGrid, cell: [usize; 3], delta: [i64; 3]) -> bool {
+fn cuts_corner(map: &VoxelGrid, cell: [usize; 3], delta: [i64; 3]) -> bool {
     let axes: Vec<usize> = (0..3).filter(|&a| delta[a] != 0).collect();
     if axes.len() < 2 {
         return false;
@@ -847,6 +885,47 @@ impl Proposer<NavProblem, Trajectory3> for SpaceTimeAstar {
         _ctx: &mut ProposalContext,
     ) -> Result<Vec<Trajectory3>, ForesightError> {
         Ok(vec![self.plan(problem)?])
+    }
+}
+
+/// The free cell of `map` at `p`, or why there is none.
+fn free_cell(map: &VoxelGrid, p: DVec3, what: &str) -> Result<[usize; 3], ForesightError> {
+    map.cell_of(p)
+        .filter(|c| !map.is_occupied_cell(*c))
+        .ok_or_else(|| ForesightError::NoSolution(format!("{what} is blocked or off the map")))
+}
+
+/// A footprint's checks in one search: cells beyond its circumscribed radius
+/// from every wall (`clear`) need none, the rest are checked at headings 5
+/// degrees apart and remembered.
+struct Outline<'a> {
+    footprint: &'a Footprint,
+    clear: VoxelGrid,
+    pad: f64,
+    hits: HashMap<([usize; 3], i64), bool, BuildHasherDefault<CellHasher>>,
+}
+
+impl<'a> Outline<'a> {
+    fn new(footprint: &'a Footprint, map: &VoxelGrid, pad: f64) -> Self {
+        Self {
+            footprint,
+            clear: map.inflated(footprint.circumscribed_m() + pad),
+            pad,
+            hits: HashMap::default(),
+        }
+    }
+
+    fn hits(&mut self, map: &VoxelGrid, cell: [usize; 3], at: DVec3, heading: f64) -> bool {
+        if !self.clear.is_occupied_cell(cell) {
+            return false;
+        }
+        let step = std::f64::consts::TAU / 72.0;
+        let facing = (heading / step).round() as i64;
+        let (footprint, pad) = (self.footprint, self.pad);
+        *self
+            .hits
+            .entry((cell, facing.rem_euclid(72)))
+            .or_insert_with(|| footprint.hits(map, at, facing as f64 * step, pad))
     }
 }
 

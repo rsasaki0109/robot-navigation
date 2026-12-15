@@ -90,6 +90,11 @@ they are now. `robot_navigation` plans in `(x, y, z, t)` instead:
   quasi-static objects (furniture: where they were last seen, believed less
   as that ages) and dynamic agents (forecast) apart, and `look_or_detour`
   decides when a doubtful object is worth going to look at.
+- **Robots that are not round:** `Footprint` is a Nav2-style polygon
+  (`[[x, y], ...]`, `Footprint::parse`). `SpaceTimeAstar::plan_with_footprint`
+  checks it against the map at each move's heading, like Smac's SE2 checks,
+  and can be given a new outline on any call. In a test, a 0.8 m x 0.3 m robot
+  drives through a 0.7 m door, which a round robot of the same reach cannot fit.
 - **Learned and classical as peers:** `SpaceTimeAstar`, `StraightLineProposer`
   and `LearnedVelocityProposer` are proposers in one
   `robot_foresight::HybridPipeline`; `ShortcutRefiner` refines;

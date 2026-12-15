@@ -8,7 +8,7 @@ use robot_foresight::{
     TrajectoryMode, WorldForecast,
 };
 use robot_navigation::{
-    check_trajectory, default_pipeline, CostField, ForecastCertifier, KinematicLimits,
+    check_trajectory, default_pipeline, CostField, Footprint, ForecastCertifier, KinematicLimits,
     LearnedVelocityProposer, NavProblem, SpaceTimeAstar, VoxelGrid,
 };
 
@@ -671,4 +671,54 @@ fn a_robot_that_knows_people_give_way_crosses_in_front_of_one() {
         aware.end_t_s(),
         plain.end_t_s()
     );
+}
+
+#[test]
+fn a_long_robot_turns_to_go_through_a_door_a_round_one_as_long_cannot() {
+    // 6 m x 4 m at 0.1 m, a wall across at x = 3.0-3.2 m with a 0.7 m door.
+    let mut map = VoxelGrid::new(DVec3::ZERO, 0.1, [60, 40, 1]).unwrap();
+    map.fill_box(DVec3::new(3.0, 0.0, 0.0), DVec3::new(3.2, 1.65, 0.1));
+    map.fill_box(DVec3::new(3.0, 2.35, 0.0), DVec3::new(3.2, 4.0, 0.1));
+    let p = NavProblem {
+        map: Arc::new(map),
+        forecast: Arc::new(ForecastSet::empty(0.0)),
+        start_m: DVec3::new(1.0, 1.0, 0.05),
+        start_t_s: 0.0,
+        goal_m: DVec3::new(5.0, 3.0, 0.05),
+        goal_tolerance_m: 0.2,
+        robot_radius_m: 0.2,
+        limits: KinematicLimits {
+            max_speed_mps: 1.0,
+            max_vertical_speed_mps: 0.0,
+        },
+        risk_threshold: 0.05,
+    };
+    // 0.8 m x 0.3 m, its origin in the middle: 0.15 m to its sides, 0.43 m
+    // to its corners.
+    let long = Footprint::rectangle(0.8, 0.3, 0.4);
+    let planner = SpaceTimeAstar::default();
+    let plan = planner
+        .plan_with_footprint(&p, (DVec3::ZERO, 0.0), None, Some(&long))
+        .expect("through the door");
+    // Every move, the outline facing the way it goes, is clear of the wall.
+    for w in plan.waypoints.windows(2) {
+        let d = w[1].position_m - w[0].position_m;
+        if d.truncate().length() < 1e-9 {
+            continue;
+        }
+        let heading = d.y.atan2(d.x);
+        for f in [0.0, 0.5, 1.0] {
+            let at = w[0].position_m.lerp(w[1].position_m, f);
+            assert!(
+                !long.hits(&p.map, at, heading, 0.0),
+                "hits at {at} facing {heading}"
+            );
+        }
+    }
+    // A round robot reaching as far finds no way through.
+    let round = NavProblem {
+        robot_radius_m: long.circumscribed_m(),
+        ..p.clone()
+    };
+    assert!(planner.plan(&round).is_err());
 }

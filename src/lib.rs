@@ -31,6 +31,7 @@
 mod certify;
 mod critics;
 pub mod floor_forecast;
+mod footprint;
 mod pipeline;
 pub mod planar;
 mod problem;
@@ -50,6 +51,7 @@ pub use critics::{
     TRAJECTORY_FEATURES,
 };
 pub use floor_forecast::{FloorGrid, FloorPlanForecaster};
+pub use footprint::Footprint;
 pub use pipeline::default_pipeline;
 pub use problem::{KinematicLimits, NavProblem};
 pub use proposers::{
