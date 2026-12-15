@@ -8,7 +8,7 @@ use robot_foresight::{
     TrajectoryMode, WorldForecast,
 };
 use robot_navigation::{
-    check_trajectory, default_pipeline, ForecastCertifier, KinematicLimits,
+    check_trajectory, default_pipeline, CostField, ForecastCertifier, KinematicLimits,
     LearnedVelocityProposer, NavProblem, SpaceTimeAstar, VoxelGrid,
 };
 
@@ -541,4 +541,40 @@ fn clearance_keeps_room_from_a_pillar_where_there_is_room() {
         off.plan(&p).unwrap(),
         SpaceTimeAstar::default().plan(&p).unwrap()
     );
+}
+
+#[test]
+fn a_cost_field_keeps_the_plan_out_of_where_people_walk() {
+    let mut p = problem(room(), ForecastSet::empty(0.0));
+    p.limits.max_vertical_speed_mps = 0.0;
+    // Where people walk: across the middle of the room, 4 m long, 2 m wide,
+    // on the straight line from the start to the goal.
+    let mut field = CostField::zeros([0.0, 0.0], 0.25, 48, 24);
+    for v in 8..16 {
+        for u in 16..32 {
+            field.cost_per_s[v * 48 + u] = 5.0;
+        }
+    }
+    let planner = SpaceTimeAstar::default();
+    let off = |t: &robot_navigation::Trajectory3| {
+        t.waypoints
+            .iter()
+            .filter(|w| (5.0..7.0).contains(&w.position_m.x))
+            .map(|w| (w.position_m.y - 3.0).abs())
+            .fold(f64::INFINITY, f64::min)
+    };
+    let straight = planner
+        .plan_from_pose_with(&p, DVec3::ZERO, 0.0, None)
+        .unwrap();
+    let round = planner
+        .plan_from_pose_with(&p, DVec3::ZERO, 0.0, Some(&field))
+        .unwrap();
+    assert!(
+        off(&straight) < 0.3,
+        "without the field: {}",
+        off(&straight)
+    );
+    assert!(off(&round) >= 1.0, "with it: {}", off(&round));
+    assert!(field.at(DVec3::new(6.0, 3.0, 1.0)) > 4.0);
+    assert!(field.at(DVec3::new(-1.0, 3.0, 1.0)).abs() < 1e-12);
 }

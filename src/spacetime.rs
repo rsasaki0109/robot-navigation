@@ -113,6 +113,56 @@ pub struct BodyLimits {
     pub turn_rate_rps: f64,
 }
 
+/// An extra cost per second (s/s) for being in each cell of a horizontal
+/// grid, whatever the height: as for where people usually walk, so that a
+/// plan neither waits nor goes along there when it can help it (see
+/// [`SpaceTimeAstar::plan_from_pose_with`]). Off the grid it is 0.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CostField {
+    /// The grid's corner (m): the low x and y of its first cell.
+    pub origin_m: [f64; 2],
+    /// Cell size (m).
+    pub cell_m: f64,
+    /// Cells along x and y.
+    pub width: usize,
+    /// Cells along y.
+    pub height: usize,
+    /// Cost per second of each cell, row by row (y), `width * height`.
+    pub cost_per_s: Vec<f32>,
+}
+
+impl CostField {
+    /// A field of zeros.
+    #[must_use]
+    pub fn zeros(origin_m: [f64; 2], cell_m: f64, width: usize, height: usize) -> Self {
+        Self {
+            origin_m,
+            cell_m,
+            width,
+            height,
+            cost_per_s: vec![0.0; width * height],
+        }
+    }
+
+    /// The cell holding `p`, if on the grid.
+    #[must_use]
+    pub fn cell_of(&self, p: DVec3) -> Option<usize> {
+        let u = ((p.x - self.origin_m[0]) / self.cell_m).floor();
+        let v = ((p.y - self.origin_m[1]) / self.cell_m).floor();
+        if u < 0.0 || v < 0.0 || u >= self.width as f64 || v >= self.height as f64 {
+            return None;
+        }
+        Some(v as usize * self.width + u as usize)
+    }
+
+    /// The cost per second at `p` (0 off the grid or for a negative cost).
+    #[must_use]
+    pub fn at(&self, p: DVec3) -> f64 {
+        self.cell_of(p)
+            .map_or(0.0, |k| f64::from(self.cost_per_s[k]).max(0.0))
+    }
+}
+
 impl Default for SpaceTimeAstar {
     fn default() -> Self {
         Self {
@@ -203,6 +253,23 @@ impl SpaceTimeAstar {
         velocity_mps: DVec3,
         heading_rad: f64,
     ) -> Result<Trajectory3, ForesightError> {
+        self.plan_from_pose_with(problem, velocity_mps, heading_rad, None)
+    }
+
+    /// [`Self::plan_from_pose`] with an extra cost per second where the
+    /// plan is (`field`, at the end of each move): a move of `dt` seconds
+    /// ending in a cell of cost `c` costs `(1 + c) * dt` instead of `dt`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::plan`].
+    pub fn plan_from_pose_with(
+        &self,
+        problem: &NavProblem,
+        velocity_mps: DVec3,
+        heading_rad: f64,
+        field: Option<&CostField>,
+    ) -> Result<Trajectory3, ForesightError> {
         let start = (velocity_mps, heading_rad);
         let fallback = self.fallback_risk_weight_s > 0.0;
         let started = std::time::Instant::now();
@@ -216,7 +283,7 @@ impl SpaceTimeAstar {
             },
             partial: self.partial_on_budget && !fallback,
         };
-        match self.search(problem, None, start, first) {
+        match self.search(problem, None, start, first, field) {
             Err(ForesightError::NoSolution(_)) if fallback => {
                 let rest = Budget {
                     search_s: if self.max_search_s > 0.0 {
@@ -226,7 +293,13 @@ impl SpaceTimeAstar {
                     },
                     partial: self.partial_on_budget,
                 };
-                self.search(problem, Some(self.fallback_risk_weight_s), start, rest)
+                self.search(
+                    problem,
+                    Some(self.fallback_risk_weight_s),
+                    start,
+                    rest,
+                    field,
+                )
             }
             r => r,
         }
@@ -246,6 +319,7 @@ impl SpaceTimeAstar {
                 search_s: self.max_search_s,
                 partial: self.partial_on_budget,
             },
+            None,
         )
     }
 
@@ -257,6 +331,7 @@ impl SpaceTimeAstar {
         soft: Option<f64>,
         (velocity_mps, heading_rad): (DVec3, f64),
         budget: Budget,
+        field: Option<&CostField>,
     ) -> Result<Trajectory3, ForesightError> {
         problem.validate()?;
         // Inflate by the robot radius plus half a cell diagonal: a free cell
@@ -376,7 +451,9 @@ impl SpaceTimeAstar {
                 } else {
                     0.0
                 };
-                let g = node.g + dt + self.risk_weight * (mid + end) * 0.5 * dt + over + near;
+                let extra = field.map_or(0.0, |f| f.at(pos) * dt);
+                let g =
+                    node.g + dt + self.risk_weight * (mid + end) * 0.5 * dt + over + near + extra;
                 nodes.push(Node {
                     cell,
                     pos,
