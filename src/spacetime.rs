@@ -107,7 +107,9 @@ pub struct BodyLimits {
     pub forward_mps: f64,
     /// Fastest sideways, either side (m/s).
     pub sideways_mps: f64,
-    /// Fastest backward (m/s).
+    /// Fastest backward (m/s). A body as fast backward as forward (a
+    /// differential drive that reverses) turns toward whichever of its ends
+    /// is nearer the way it goes, instead of always its front.
     pub backward_mps: f64,
     /// Fastest turn (rad/s).
     pub turn_rate_rps: f64,
@@ -527,8 +529,12 @@ impl SpaceTimeAstar {
         for _ in 0..steps {
             if u.truncate().length() > 1e-6 {
                 let want = u.y.atan2(u.x);
-                let err = (want - heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+                let mut err = (want - heading + std::f64::consts::PI)
+                    .rem_euclid(std::f64::consts::TAU)
                     - std::f64::consts::PI;
+                if lim.backward_mps >= lim.forward_mps && err.abs() > std::f64::consts::FRAC_PI_2 {
+                    err -= std::f64::consts::PI.copysign(err);
+                }
                 heading += err.clamp(-lim.turn_rate_rps * h, lim.turn_rate_rps * h);
             }
             let (sn, cs) = heading.sin_cos();
@@ -694,5 +700,49 @@ impl Proposer<NavProblem, Trajectory3> for SpaceTimeAstar {
         _ctx: &mut ProposalContext,
     ) -> Result<Vec<Trajectory3>, ForesightError> {
         Ok(vec![self.plan(problem)?])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(heading: f64) -> Node {
+        Node {
+            cell: [0; 3],
+            pos: DVec3::ZERO,
+            t_s: 0.0,
+            g: 0.0,
+            parent: None,
+            body: DVec3::ZERO,
+            vel: DVec3::ZERO,
+            heading,
+        }
+    }
+
+    #[test]
+    fn a_body_that_reverses_backs_up_instead_of_turning_round() {
+        let limits = |backward_mps| SpaceTimeAstar {
+            response_s: 0.2,
+            body_limits: Some(BodyLimits {
+                forward_mps: 0.5,
+                sideways_mps: 0.0,
+                backward_mps,
+                turn_rate_rps: 1.0,
+            }),
+            ..SpaceTimeAstar::default()
+        };
+        // Facing -x (slightly off), told to go +x for 1 s.
+        let u = DVec3::new(0.5, 0.0, 0.0);
+        let start = node(std::f64::consts::PI - 0.2);
+        let (body, _, heading) = limits(0.5).body_after(&start, u, 1.0);
+        assert!(body.x > 0.35, "reversing body: {body}");
+        assert!(
+            heading.cos() < -0.99,
+            "it keeps its back to the way: {heading}"
+        );
+        let (body, _, heading) = limits(0.3).body_after(&start, u, 1.0);
+        assert!(body.x < 0.3, "slower backward, it turns round: {body}");
+        assert!(heading.cos() > -0.8, "{heading}");
     }
 }
