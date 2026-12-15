@@ -578,3 +578,97 @@ fn a_cost_field_keeps_the_plan_out_of_where_people_walk() {
     assert!(field.at(DVec3::new(6.0, 3.0, 1.0)) > 4.0);
     assert!(field.at(DVec3::new(-1.0, 3.0, 1.0)).abs() < 1e-12);
 }
+
+/// A person walking +y along x = 6 m at `speed`, from y = `y0`.
+fn walker(y0: f64, speed: f64) -> ForecastSet {
+    ForecastSet {
+        created_at_s: 0.0,
+        horizon_s: 20.0,
+        agents: vec![AgentForecast {
+            agent_id: 3,
+            radius_m: 0.2,
+            half_height_m: 0.0,
+            sigma0_m: 0.05,
+            sigma_growth_mps: 0.01,
+            modes: vec![TrajectoryMode {
+                probability: 1.0,
+                states: vec![TimedState {
+                    t_s: 0.0,
+                    position_m: DVec3::new(6.0, y0, 1.0),
+                    velocity_mps: DVec3::new(0.0, speed, 0.0),
+                }],
+            }],
+        }],
+    }
+}
+
+/// Where a person who gives way (stands while the robot on `traj` is
+/// within `reach` and 70 degrees of the way they walk) is, every 0.05 s
+/// to the plan's end: (time, robot, person).
+fn yielding_walk(
+    p: &NavProblem,
+    traj: &robot_navigation::Trajectory3,
+    reach: f64,
+) -> Vec<(f64, DVec3, DVec3)> {
+    let mode = &p.forecast.agents[0].modes[0];
+    let cos = 70f64.to_radians().cos();
+    let (mut t, mut along) = (0.0, 0.0);
+    let mut out = Vec::new();
+    while t <= traj.end_t_s() {
+        let robot = traj.position_at(t).unwrap();
+        let at = mode.position_at(along).unwrap();
+        let walking = (mode.position_at(along + 0.1).unwrap() - at).truncate();
+        let to_robot = (robot - at).truncate();
+        let d = to_robot.length();
+        out.push((t, robot, at));
+        let stands = d < reach && walking.normalize().dot(to_robot) > d * cos;
+        t += 0.05;
+        if !stands {
+            along += 0.05;
+        }
+    }
+    out
+}
+
+#[test]
+fn a_robot_that_knows_people_give_way_crosses_in_front_of_one() {
+    // A corridor (y 2.5..3.5 m) with a crossing at x = 6 m, where the
+    // person reaches the robot's line when the robot gets there, and walks
+    // on: the robot cannot go round them.
+    let mut map = room();
+    for (x0, x1) in [(0.0, 5.5), (6.5, 12.0)] {
+        map.fill_box(DVec3::new(x0, 0.0, 0.0), DVec3::new(x1, 2.5, 4.0));
+        map.fill_box(DVec3::new(x0, 3.5, 0.0), DVec3::new(x1, 6.0, 4.0));
+    }
+    let mut p = problem(map, walker(-0.5, 0.6));
+    p.limits.max_speed_mps = 1.0;
+    p.limits.max_vertical_speed_mps = 0.0;
+    let plain = SpaceTimeAstar::default().plan(&p).unwrap();
+    let aware = SpaceTimeAstar {
+        give_way_m: 0.8,
+        ..SpaceTimeAstar::default()
+    }
+    .plan(&p)
+    .unwrap();
+    let walk = yielding_walk(&p, &aware, 0.8);
+    // Among people who do give way, it never comes nearer than the two
+    // radii, and goes past in front of the person, who stands for it.
+    let nearest = walk
+        .iter()
+        .map(|(_, r, a)| r.truncate().distance(a.truncate()))
+        .fold(f64::INFINITY, f64::min);
+    assert!(nearest > 0.4, "nearest {nearest}");
+    let crossed = walk.iter().find(|(_, r, _)| r.x > 6.0).unwrap();
+    assert!(
+        crossed.2.y < crossed.1.y - 0.5,
+        "they were at {}",
+        crossed.2
+    );
+    // The plan that takes the person to walk on waits for them instead.
+    assert!(
+        aware.end_t_s() < plain.end_t_s() - 1.0,
+        "{} vs {}",
+        aware.end_t_s(),
+        plain.end_t_s()
+    );
+}

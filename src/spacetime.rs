@@ -5,7 +5,10 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 
 use glam::DVec3;
-use robot_foresight::{ForesightError, ProposalContext, Proposer, Provenance, WorldForecast};
+use robot_foresight::{
+    AgentForecast, ForecastSet, ForesightError, ProposalContext, Proposer, Provenance,
+    WorldForecast,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{NavProblem, Trajectory3, Waypoint3};
@@ -44,6 +47,16 @@ use crate::{NavProblem, Trajectory3, Waypoint3};
 /// every way equally fast, as a legged robot cannot: it turns toward each
 /// move at a limited rate, and goes forward, sideways and backward each up
 /// to its own speed (see [`BodyLimits`]).
+///
+/// With `give_way_m > 0` the people in the forecast give way by waiting,
+/// and the search knows it: a person stands while the robot is within
+/// `give_way_m` of them and within 70 degrees of the way they walk, and
+/// walks on along their forecast once it is not. Each branch carries how
+/// long each of the nearest people (up to four) has stood for it so far,
+/// and is checked against them where that leaves them. A plan can then
+/// make a person wait and cross in front of them, or step out of their
+/// way to let them pass, instead of waiting in front of a person who
+/// waits for it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SpaceTimeAstar {
     /// Duration (s) of the wait action.
@@ -97,6 +110,10 @@ pub struct SpaceTimeAstar {
     /// at the radius costs twice its time.
     #[serde(default)]
     pub clearance_weight: f64,
+    /// How near (m) in front of a person the robot makes them stand (see
+    /// the type docs); 0 takes the forecast as it is.
+    #[serde(default)]
+    pub give_way_m: f64,
 }
 
 /// Speeds a body reaches relative to its heading, and how fast it turns
@@ -181,6 +198,7 @@ impl Default for SpaceTimeAstar {
             partial_on_budget: false,
             clearance_m: 0.0,
             clearance_weight: 1.0,
+            give_way_m: 0.0,
         }
     }
 }
@@ -197,6 +215,111 @@ struct Node {
     vel: DVec3,
     /// Its heading (rad), with `body_limits`.
     heading: f64,
+    /// How long (s) each person followed as giving way has stood for the
+    /// robot (see `give_way_m`).
+    held: Held,
+}
+
+/// Most people a search follows as giving way.
+const YIELDERS: usize = 4;
+/// How far either side of the way a person walks they still see the robot
+/// as in their way.
+const CONE_DEG: f64 = 70.0;
+
+type Held = [f32; YIELDERS];
+
+/// The people a search follows as giving way: each stands while the robot
+/// is near in front of them, so is where its forecast put it `held`
+/// seconds earlier.
+struct Yielders<'a> {
+    forecast: &'a ForecastSet,
+    /// Each agent's slot in `Held`, for the nearest ones.
+    slot: Vec<Option<usize>>,
+    reach_m: f64,
+    cos_cone: f64,
+}
+
+impl<'a> Yielders<'a> {
+    fn new(problem: &'a NavProblem, reach_m: f64) -> Self {
+        let forecast: &ForecastSet = &problem.forecast;
+        let mut slot = vec![None; forecast.agents.len()];
+        if reach_m > 0.0 {
+            let mut near: Vec<(f64, usize)> = forecast
+                .agents
+                .iter()
+                .enumerate()
+                .filter_map(|(i, a)| {
+                    let at = likeliest(a)?.position_at(problem.start_t_s)?;
+                    Some((at.distance(problem.start_m), i))
+                })
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (k, (_, i)) in near.into_iter().take(YIELDERS).enumerate() {
+                slot[i] = Some(k);
+            }
+        }
+        Self {
+            forecast,
+            slot,
+            reach_m,
+            cos_cone: CONE_DEG.to_radians().cos(),
+        }
+    }
+
+    /// Collision probability at `t_s` with each person `held` behind
+    /// their forecast.
+    fn risk(&self, center_m: DVec3, radius_m: f64, t_s: f64, held: &Held) -> f64 {
+        let free: f64 = self
+            .forecast
+            .agents
+            .iter()
+            .zip(&self.slot)
+            .map(|(a, s)| {
+                let t = s.map_or(t_s, |k| t_s - f64::from(held[k]));
+                1.0 - a.collision_probability(self.forecast.created_at_s, center_m, radius_m, t)
+            })
+            .product();
+        (1.0 - free).clamp(0.0, 1.0)
+    }
+
+    /// Which people stand for a robot at `robot_m` at `t_s`.
+    fn standing(&self, robot_m: DVec3, t_s: f64, held: &Held) -> [bool; YIELDERS] {
+        let mut out = [false; YIELDERS];
+        for (a, s) in self.forecast.agents.iter().zip(&self.slot) {
+            let (Some(k), Some(mode)) = (*s, likeliest(a)) else {
+                continue;
+            };
+            let t = t_s - f64::from(held[k]);
+            let (Some(at), Some(ahead)) = (mode.position_at(t), mode.position_at(t + 0.1)) else {
+                continue;
+            };
+            let walking = (ahead - at).truncate();
+            let to_robot = (robot_m - at).truncate();
+            let d = to_robot.length();
+            out[k] = walking.length() > 1e-6
+                && d < self.reach_m
+                && walking.normalize().dot(to_robot) > d * self.cos_cone;
+        }
+        out
+    }
+}
+
+/// An agent's most probable mode.
+fn likeliest(a: &AgentForecast) -> Option<&robot_foresight::TrajectoryMode> {
+    a.modes
+        .iter()
+        .max_by(|x, y| x.probability.total_cmp(&y.probability))
+}
+
+/// `held` after `dt` seconds of the people in `standing` standing.
+fn held_after(held: &Held, standing: &[bool; YIELDERS], dt: f64) -> Held {
+    let mut out = *held;
+    for (h, s) in out.iter_mut().zip(standing) {
+        if *s {
+            *h += dt as f32;
+        }
+    }
+    out
 }
 
 /// What one search may spend: seconds (0: no limit), and whether running
@@ -351,10 +474,23 @@ impl SpaceTimeAstar {
             .cell_of(problem.goal_m)
             .filter(|c| !map.is_occupied_cell(*c))
             .ok_or_else(|| ForesightError::NoSolution("goal is blocked or off the map".into()))?;
-        let risk_at = |p: DVec3, t: f64| {
-            problem
-                .forecast
-                .collision_probability(p, problem.robot_radius_m, t)
+        let yielders = Yielders::new(problem, self.give_way_m);
+        let reacting = yielders.slot.iter().any(Option::is_some);
+        let risk_at = |p: DVec3, t: f64, held: &Held| {
+            if reacting {
+                yielders.risk(p, problem.robot_radius_m, t, held)
+            } else {
+                problem
+                    .forecast
+                    .collision_probability(p, problem.robot_radius_m, t)
+            }
+        };
+        // How long each person has stood, in time buckets, for the closed
+        // set: a branch that made someone wait is not one that did not.
+        let held_key = |held: &Held| {
+            held.iter().fold(0u64, |k, h| {
+                (k << 16) | ((f64::from(*h) / self.time_bucket_s).round() as u64).min(0xffff)
+            })
         };
         let w = self.heuristic_weight.max(1.0);
         let h = |p: DVec3| w * problem.min_travel_time_s(problem.goal_m - p);
@@ -374,10 +510,11 @@ impl SpaceTimeAstar {
                 DVec3::ZERO
             },
             heading: heading_rad,
+            held: [0.0; YIELDERS],
         }];
         let mut open = BinaryHeap::new();
         open.push(Reverse((key(h(problem.start_m)), Reverse(0u64), 0usize)));
-        let mut closed: HashSet<([usize; 3], i64), BuildHasherDefault<CellHasher>> =
+        let mut closed: HashSet<([usize; 3], i64, u64), BuildHasherDefault<CellHasher>> =
             HashSet::default();
         let mut expansions = 0usize;
         let started = std::time::Instant::now();
@@ -387,7 +524,7 @@ impl SpaceTimeAstar {
 
         while let Some(Reverse((_, _, idx))) = open.pop() {
             let node = nodes[idx];
-            if !closed.insert((node.cell, bucket(node.t_s))) {
+            if !closed.insert((node.cell, bucket(node.t_s), held_key(&node.held))) {
                 continue;
             }
             if node.cell == goal_cell || problem.at_goal(node.pos) {
@@ -416,19 +553,28 @@ impl SpaceTimeAstar {
             if nearest.is_none_or(|n| (here.0, here.1) < (n.0, n.1)) {
                 nearest = Some(here);
             }
+            // Who stands for the robot where this state has it, through
+            // each move from it.
+            let standing = if reacting {
+                yielders.standing(node.body, node.t_s, &node.held)
+            } else {
+                [false; YIELDERS]
+            };
             for (cell, pos, dt) in self.successors(problem, &map, &node) {
                 let t = node.t_s + dt;
-                if t > t_max || closed.contains(&(cell, bucket(t))) {
+                let held = held_after(&node.held, &standing, dt);
+                if t > t_max || closed.contains(&(cell, bucket(t), held_key(&held))) {
                     continue;
                 }
-                let mut mid = risk_at(node.pos.lerp(pos, 0.5), node.t_s + dt * 0.5);
-                let mut end = risk_at(pos, t);
+                let half = held_after(&node.held, &standing, dt * 0.5);
+                let mut mid = risk_at(node.pos.lerp(pos, 0.5), node.t_s + dt * 0.5, &half);
+                let mut end = risk_at(pos, t, &held);
                 let (body, vel, heading) = if self.response_s > 0.0 {
                     let u = (pos - node.pos) / dt;
                     let mid_body = self.body_after(&node, u, dt * 0.5);
                     let end_body = self.body_after(&node, u, dt);
-                    mid = mid.max(risk_at(mid_body.0, node.t_s + dt * 0.5));
-                    end = end.max(risk_at(end_body.0, t));
+                    mid = mid.max(risk_at(mid_body.0, node.t_s + dt * 0.5, &half));
+                    end = end.max(risk_at(end_body.0, t, &held));
                     end_body
                 } else {
                     (pos, DVec3::ZERO, node.heading)
@@ -465,6 +611,7 @@ impl SpaceTimeAstar {
                     body,
                     vel,
                     heading,
+                    held,
                 });
                 // Ties go to the larger g (deeper), then to insertion order.
                 open.push(Reverse((key(g + h(pos)), Reverse(key(g)), nodes.len() - 1)));
@@ -717,6 +864,7 @@ mod tests {
             body: DVec3::ZERO,
             vel: DVec3::ZERO,
             heading,
+            held: [0.0; YIELDERS],
         }
     }
 

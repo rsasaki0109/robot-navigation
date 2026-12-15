@@ -148,6 +148,7 @@ fn simulate(map: &Arc<VoxelGrid>, field: &HeightField, params: [f64; 4], snapsho
         partial_on_budget: false,
         clearance_m: 0.0,
         clearance_weight: 1.0,
+        give_way_m: 0.0,
     };
     let lift = |p: DVec2| p.extend(ground(field, p) + CRUISE_AGL_M);
     let goal = lift(GOAL);

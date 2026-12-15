@@ -145,6 +145,7 @@ fn planner() -> SpaceTimeAstar {
         partial_on_budget: false,
         clearance_m: 0.0,
         clearance_weight: 1.0,
+        give_way_m: 0.0,
     }
 }
 
