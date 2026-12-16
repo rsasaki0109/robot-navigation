@@ -70,6 +70,22 @@ const SCENES = {
       return { shape: "drone", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null] };
     },
   },
+  passage: {
+    label: "Crowd in a passage (drone)",
+    build() {
+      border();
+      // One way through, 1.8 m wide and 4 m long; people stand talking
+      // across it, so the way on is over their heads (a drone at 2.0 m
+      // and over clears a 1.75 m person; the ceiling is 2.6 m).
+      box(5, 0.1, 9, 3.1); box(5, 4.9, 9, H - 0.1);
+      people = [
+        person(6.6, 3.6, 6.6, 3.6, 0), person(6.6, 4.4, 6.6, 4.4, 0), person(7.1, 4.0, 7.1, 4.0, 0),
+        person(8.7, 3.45, 5.3, 3.45, 0.7, 0.0), person(5.3, 4.55, 8.7, 4.55, 0.7, 0.5),
+        person(2.5, 1.0, 2.5, 7.0, 0.9, 0.3), person(11.5, 7.0, 11.5, 1.0, 1.0, 0.6),
+      ];
+      return { shape: "drone", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null] };
+    },
+  },
   crossing: {
     label: "Corridor with side doors",
     build() {
