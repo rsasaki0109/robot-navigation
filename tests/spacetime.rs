@@ -822,3 +822,43 @@ fn a_long_robot_keeps_its_outline_off_a_wall_where_it_can() {
     });
     assert!(kept > plain + 0.05, "kept {kept:.3} vs plain {plain:.3}");
 }
+
+#[test]
+fn a_long_robot_with_its_nose_in_a_wall_backs_off_it() {
+    // A wall from x = 3.0 m; the robot at x = 2.75 facing it, its 0.4 m
+    // nose 0.15 m into it (as a localisation error can put it). It still
+    // gets a plan away, clear of the wall once out of its own reach.
+    let mut map = VoxelGrid::new(DVec3::ZERO, 0.1, [40, 40, 1]).unwrap();
+    map.fill_box(DVec3::new(3.0, 0.0, 0.0), DVec3::new(4.0, 4.0, 0.1));
+    let p = NavProblem {
+        map: Arc::new(map),
+        forecast: Arc::new(ForecastSet::empty(0.0)),
+        start_m: DVec3::new(2.75, 2.05, 0.05),
+        start_t_s: 0.0,
+        goal_m: DVec3::new(0.55, 2.05, 0.05),
+        goal_tolerance_m: 0.05,
+        robot_radius_m: 0.2,
+        limits: KinematicLimits {
+            max_speed_mps: 1.0,
+            max_vertical_speed_mps: 0.0,
+        },
+        risk_threshold: 0.05,
+    };
+    let long = Footprint::rectangle(0.8, 0.3, 0.4);
+    assert!(long.hits(&p.map, p.start_m, 0.0, 0.0), "starts in the wall");
+    let plan = SpaceTimeAstar::default()
+        .plan_with_footprint(&p, (DVec3::ZERO, 0.0), None, Some(&long))
+        .expect("a way off the wall");
+    for w in plan.waypoints.windows(2) {
+        let d = w[1].position_m - w[0].position_m;
+        let far = w[1].position_m.distance(p.start_m) > long.circumscribed_m() + 0.1;
+        if far && d.truncate().length() > 1e-9 {
+            let heading = d.y.atan2(d.x);
+            assert!(
+                !long.hits(&p.map, w[1].position_m, heading, 0.0),
+                "hits at {} facing {heading}",
+                w[1].position_m
+            );
+        }
+    }
+}

@@ -93,6 +93,19 @@ impl Footprint {
         self.gap_m(map, at, heading, pad_m + map.resolution_m()) <= pad_m
     }
 
+    /// Whether the outline, grown by `pad_m`, at `at` facing `heading`
+    /// covers the point `p` (in the plane: heights are ignored).
+    #[must_use]
+    pub fn covers(&self, at: DVec3, heading: f64, p: DVec3, pad_m: f64) -> bool {
+        let (s, c) = heading.sin_cos();
+        let d = (p - at).truncate();
+        let q = DVec2::new(c * d.x + s * d.y, -s * d.x + c * d.y);
+        self.contains(q)
+            || self
+                .edges()
+                .any(|(a, b)| segment_distance(q, a, b) <= pad_m)
+    }
+
     /// How far (m) the outline at `at` facing `heading` is from the nearest
     /// occupied cell's centre of `map` in the layer of `at`: 0 with one
     /// inside it (or `at` off the map), at most `max_m` (none nearer).
@@ -183,5 +196,8 @@ mod tests {
         assert!((gap - 0.35).abs() < 1e-9, "{gap}");
         assert!(f.gap_m(&map, at, std::f64::consts::FRAC_PI_2, 0.2) == 0.2);
         assert!(f.gap_m(&map, at, 0.0, 1.0) == 0.0);
+        assert!(f.covers(at, 0.0, DVec3::new(1.0, 1.1, 0.0), 0.0));
+        assert!(!f.covers(at, 0.0, DVec3::new(1.1, 1.1, 0.0), 0.0));
+        assert!(f.covers(at, 0.0, DVec3::new(1.1, 1.1, 0.0), 0.06));
     }
 }

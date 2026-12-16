@@ -498,7 +498,8 @@ impl SpaceTimeAstar {
         let map = problem
             .map
             .inflated(footprint.map_or(problem.robot_radius_m, Footprint::inscribed_m) + pad);
-        let mut outline = footprint.map(|f| Outline::new(f, &problem.map, pad));
+        let start = (problem.start_m, heading_rad);
+        let mut outline = footprint.map(|f| Outline::new(f, &problem.map, pad, start));
         let start_cell = free_cell(&map, problem.start_m, "start")?;
         let goal_cell = free_cell(&map, problem.goal_m, "goal")?;
         let yielders = Yielders::new(problem, self.give_way_m);
@@ -961,17 +962,51 @@ struct Outline<'a> {
     pad: f64,
     hits: HashMap<([usize; 3], i64), bool, BuildHasherDefault<CellHasher>>,
     room: HashMap<([usize; 3], i64), f64, BuildHasherDefault<CellHasher>>,
+    /// See [`Outline::escape`]: the map less those cells, the start, and
+    /// how near it (m) a state is checked against that map.
+    escape: Option<(VoxelGrid, DVec3, f64)>,
 }
 
 impl<'a> Outline<'a> {
-    fn new(footprint: &'a Footprint, map: &VoxelGrid, pad: f64) -> Self {
+    fn new(footprint: &'a Footprint, map: &VoxelGrid, pad: f64, start: (DVec3, f64)) -> Self {
         Self {
             footprint,
             clear: map.inflated(footprint.circumscribed_m() + pad),
             pad,
             hits: HashMap::default(),
             room: HashMap::default(),
+            escape: Self::escape(footprint, map, pad, start),
         }
+    }
+
+    /// A robot whose outline already covers occupied cells at the start
+    /// (against a wall, or put there by its localisation) could not take a
+    /// step. Within the outline's reach of the start, those cells are left
+    /// out, so it can turn and back off them; further away they count again.
+    fn escape(
+        footprint: &Footprint,
+        map: &VoxelGrid,
+        pad: f64,
+        (start, heading): (DVec3, f64),
+    ) -> Option<(VoxelGrid, DVec3, f64)> {
+        let reach = footprint.circumscribed_m() + pad;
+        let n = (reach / map.resolution_m()).ceil() as i64 + 1;
+        let at = map.cell_of(start)?;
+        let dims = map.dims();
+        let mut freed = map.clone();
+        let mut any = false;
+        for i in (at[0] as i64 - n).max(0)..=(at[0] as i64 + n).min(dims[0] as i64 - 1) {
+            for j in (at[1] as i64 - n).max(0)..=(at[1] as i64 + n).min(dims[1] as i64 - 1) {
+                let c = [i as usize, j as usize, at[2]];
+                if map.is_occupied_cell(c)
+                    && footprint.covers(start, heading, map.cell_center(c), pad)
+                {
+                    freed.set_occupied_cell(c, false);
+                    any = true;
+                }
+            }
+        }
+        any.then_some((freed, start, reach))
     }
 
     /// Whether the outline hits turning on the spot at `from` (not at the
@@ -1031,6 +1066,12 @@ impl<'a> Outline<'a> {
         let step = std::f64::consts::TAU / 72.0;
         let facing = (heading / step).round() as i64;
         let (footprint, pad) = (self.footprint, self.pad);
+        let map = match &self.escape {
+            Some((freed, start, near)) if at.truncate().distance(start.truncate()) <= *near => {
+                freed
+            }
+            _ => map,
+        };
         *self
             .hits
             .entry((cell, facing.rem_euclid(72)))

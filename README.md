@@ -97,7 +97,10 @@ they are now. `robot_navigation` plans in `(x, y, z, t)` instead:
   sideways is checked facing the way it moves, through each turn on the
   spot, and on the last leg into the goal. `clearance_m` keeps the outline,
   not just a circle, off walls where there is room, as Nav2's inflation
-  cost does for its footprint. In a test, a 0.8 m x 0.3 m robot
+  cost does for its footprint. A start whose outline already touches a
+  wall (a swinging load, a pose that jumped) is not a dead end: near the
+  start, the walls under that outline are ignored so the plan can back
+  out, and further on the full check applies. In a test, a 0.8 m x 0.3 m robot
   drives through a 0.7 m door, which a round robot of the same reach cannot fit.
 - **Learned and classical as peers:** `SpaceTimeAstar`, `StraightLineProposer`
   and `LearnedVelocityProposer` are proposers in one
