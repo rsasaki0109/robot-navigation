@@ -89,15 +89,24 @@ impl Footprint {
     /// cell any part of whose box it covers.
     #[must_use]
     pub fn hits(&self, map: &VoxelGrid, at: DVec3, heading: f64, pad_m: f64) -> bool {
+        // Looking a cell further, so that nothing within reach is not a hit.
+        self.gap_m(map, at, heading, pad_m + map.resolution_m()) <= pad_m
+    }
+
+    /// How far (m) the outline at `at` facing `heading` is from the nearest
+    /// occupied cell's centre of `map` in the layer of `at`: 0 with one
+    /// inside it (or `at` off the map), at most `max_m` (none nearer).
+    #[must_use]
+    pub fn gap_m(&self, map: &VoxelGrid, at: DVec3, heading: f64, max_m: f64) -> f64 {
         let Some(layer) = map.cell_of(at).map(|c| c[2]) else {
-            return true;
+            return 0.0;
         };
         let (s, c) = heading.sin_cos();
         let to_robot = |p: DVec3| {
             let d = (p - at).truncate();
             DVec2::new(c * d.x + s * d.y, -s * d.x + c * d.y)
         };
-        let reach = self.circumscribed_m() + pad_m;
+        let reach = self.circumscribed_m() + max_m;
         let res = map.resolution_m();
         let origin = map.origin_m();
         let dims = map.dims();
@@ -111,6 +120,7 @@ impl Footprint {
             index(at.y - reach, origin.y, dims[1]),
             index(at.y + reach, origin.y, dims[1]),
         );
+        let mut gap = max_m;
         for i in i0..=i1 {
             for j in j0..=j1 {
                 let cell = [i, j, layer];
@@ -118,16 +128,15 @@ impl Footprint {
                     continue;
                 }
                 let p = to_robot(map.cell_center(cell));
-                if self.contains(p)
-                    || self
-                        .edges()
-                        .any(|(a, b)| segment_distance(p, a, b) <= pad_m)
-                {
-                    return true;
+                if self.contains(p) {
+                    return 0.0;
+                }
+                for (a, b) in self.edges() {
+                    gap = gap.min(segment_distance(p, a, b));
                 }
             }
         }
-        false
+        gap
     }
 }
 
@@ -168,5 +177,11 @@ mod tests {
         let pad = 0.1 * 2f64.sqrt() * 0.5;
         assert!(f.hits(&map, at, 0.0, pad));
         assert!(!f.hits(&map, at, std::f64::consts::FRAC_PI_2, pad));
+        // Facing +y its side is 0.15 m from x = 0.7, the wall's centres at
+        // 1.05: 0.35 m off.
+        let gap = f.gap_m(&map, at, std::f64::consts::FRAC_PI_2, 1.0);
+        assert!((gap - 0.35).abs() < 1e-9, "{gap}");
+        assert!(f.gap_m(&map, at, std::f64::consts::FRAC_PI_2, 0.2) == 0.2);
+        assert!(f.gap_m(&map, at, 0.0, 1.0) == 0.0);
     }
 }

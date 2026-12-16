@@ -103,7 +103,9 @@ pub struct SpaceTimeAstar {
     /// radius, where it can, as Nav2's inflation layer does: a move ending
     /// nearer costs `clearance_weight` times its duration, scaled by how
     /// much of this room is missing (all of it at the radius). 0 turns it
-    /// off. The radius itself stays a hard limit.
+    /// off. The radius itself stays a hard limit. With a footprint
+    /// ([`Self::plan_with_footprint`]) the room is the outline's, at the
+    /// way it faces.
     #[serde(default)]
     pub clearance_m: f64,
     /// Weight of [`clearance_m`](Self::clearance_m): with 1, a move right
@@ -287,6 +289,9 @@ impl<'a> Yielders<'a> {
     /// Which people stand for a robot at `robot_m` at `t_s`.
     fn standing(&self, robot_m: DVec3, t_s: f64, held: &Held) -> [bool; YIELDERS] {
         let mut out = [false; YIELDERS];
+        if self.slot.iter().all(Option::is_none) {
+            return out;
+        }
         for (a, s) in self.forecast.agents.iter().zip(&self.slot) {
             let (Some(k), Some(mode)) = (*s, likeliest(a)) else {
                 continue;
@@ -541,7 +546,7 @@ impl SpaceTimeAstar {
             HashSet::default();
         let mut expansions = 0usize;
         let started = std::time::Instant::now();
-        let mut room: HashMap<[usize; 3], f64, BuildHasherDefault<CellHasher>> = HashMap::default();
+        let mut room: CellMap<f64> = HashMap::default();
         // The explored state nearest the goal: (heuristic, -g, index).
         let mut nearest: Option<(f64, f64, usize)> = None;
 
@@ -578,11 +583,7 @@ impl SpaceTimeAstar {
             }
             // Who stands for the robot where this state has it, through
             // each move from it.
-            let standing = if reacting {
-                yielders.standing(node.body, node.t_s, &node.held)
-            } else {
-                [false; YIELDERS]
-            };
+            let standing = yielders.standing(node.body, node.t_s, &node.held);
             for (cell, pos, dt) in self.successors(problem, &map, &node) {
                 let t = node.t_s + dt;
                 let held = held_after(&node.held, &standing, dt);
@@ -624,7 +625,9 @@ impl SpaceTimeAstar {
                             * dt
                     }
                 };
-                let near = self.room_cost(problem, &mut room, cell) * dt;
+                let near =
+                    self.room_cost(problem, (&mut room, outline.as_mut()), (cell, pos, facing))
+                        * dt;
                 let extra = field.map_or(0.0, |f| f.at(pos) * dt);
                 let g =
                     node.g + dt + self.risk_weight * (mid + end) * 0.5 * dt + over + near + extra;
@@ -648,19 +651,24 @@ impl SpaceTimeAstar {
     }
 
     /// The clearance cost per second in `cell`, remembered in `room`.
+    /// With a footprint (`outline`), how much of the room its outline lacks
+    /// there facing `facing`.
     fn room_cost(
         &self,
         problem: &NavProblem,
-        room: &mut HashMap<[usize; 3], f64, BuildHasherDefault<CellHasher>>,
-        cell: [usize; 3],
+        (room, outline): (&mut CellMap<f64>, Option<&mut Outline<'_>>),
+        (cell, at, facing): ([usize; 3], DVec3, f64),
     ) -> f64 {
         if self.clearance_m <= 0.0 || self.clearance_weight <= 0.0 {
             return 0.0;
         }
-        self.clearance_weight
-            * *room
+        let missing = match outline {
+            Some(o) => o.missing_room(&problem.map, (cell, at, facing), self.clearance_m),
+            None => *room
                 .entry(cell)
-                .or_insert_with(|| self.missing_room(problem, cell))
+                .or_insert_with(|| self.missing_room(problem, cell)),
+        };
+        self.clearance_weight * missing
     }
 
     /// How much of [`clearance_m`](Self::clearance_m) a robot centred in
@@ -861,6 +869,9 @@ impl SpaceTimeAstar {
     }
 }
 
+/// Values by cell, with [`CellHasher`].
+type CellMap<V> = HashMap<[usize; 3], V, BuildHasherDefault<CellHasher>>;
+
 /// A multiply-rotate hash for the closed set's small integer keys, much
 /// cheaper than the default `SipHash` (which guards against inputs chosen
 /// to collide; cell indices are not).
@@ -949,6 +960,7 @@ struct Outline<'a> {
     clear: VoxelGrid,
     pad: f64,
     hits: HashMap<([usize; 3], i64), bool, BuildHasherDefault<CellHasher>>,
+    room: HashMap<([usize; 3], i64), f64, BuildHasherDefault<CellHasher>>,
 }
 
 impl<'a> Outline<'a> {
@@ -958,6 +970,7 @@ impl<'a> Outline<'a> {
             clear: map.inflated(footprint.circumscribed_m() + pad),
             pad,
             hits: HashMap::default(),
+            room: HashMap::default(),
         }
     }
 
@@ -987,6 +1000,28 @@ impl<'a> Outline<'a> {
             }
         }
         self.hits(map, cell, at, facing)
+    }
+
+    /// How much of `clearance_m` the outline lacks at `at` facing `facing`
+    /// (0..=1): 1 touching an obstacle's cell (its box: its centre half a
+    /// cell further), 0 with the room or more.
+    fn missing_room(
+        &mut self,
+        map: &VoxelGrid,
+        (cell, at, facing): ([usize; 3], DVec3, f64),
+        clearance_m: f64,
+    ) -> f64 {
+        let step = std::f64::consts::TAU / 72.0;
+        let bucket = (facing / step).round() as i64;
+        let footprint = self.footprint;
+        let half = map.resolution_m() * 0.5;
+        *self
+            .room
+            .entry((cell, bucket.rem_euclid(72)))
+            .or_insert_with(|| {
+                let gap = footprint.gap_m(map, at, bucket as f64 * step, clearance_m + half);
+                (1.0 - (gap - half) / clearance_m).clamp(0.0, 1.0)
+            })
     }
 
     fn hits(&mut self, map: &VoxelGrid, cell: [usize; 3], at: DVec3, heading: f64) -> bool {

@@ -769,3 +769,56 @@ fn a_long_robot_does_not_nose_into_a_wall_on_its_last_leg() {
         );
     }
 }
+
+#[test]
+fn a_long_robot_keeps_its_outline_off_a_wall_where_it_can() {
+    // Along a wall at y = 3.0 m, start and goal 0.3 m from it at the
+    // outline's side; with 0.4 m of clearance asked for, the plan leaves
+    // the wall between them.
+    let mut map = VoxelGrid::new(DVec3::ZERO, 0.1, [50, 40, 1]).unwrap();
+    map.fill_box(DVec3::new(0.0, 3.0, 0.0), DVec3::new(5.0, 3.2, 0.1));
+    let p = NavProblem {
+        map: Arc::new(map),
+        forecast: Arc::new(ForecastSet::empty(0.0)),
+        start_m: DVec3::new(0.55, 2.55, 0.05),
+        start_t_s: 0.0,
+        goal_m: DVec3::new(4.45, 2.55, 0.05),
+        goal_tolerance_m: 0.05,
+        robot_radius_m: 0.2,
+        limits: KinematicLimits {
+            max_speed_mps: 1.0,
+            max_vertical_speed_mps: 0.0,
+        },
+        risk_threshold: 0.05,
+    };
+    let long = Footprint::rectangle(0.8, 0.3, 0.4);
+    // The outline's mean gap to the wall's cell centres along the plan.
+    let mean_gap = |planner: SpaceTimeAstar| {
+        let plan = planner
+            .plan_with_footprint(&p, (DVec3::ZERO, 0.0), None, Some(&long))
+            .expect("plan");
+        let gaps: Vec<f64> = plan
+            .waypoints
+            .windows(2)
+            .filter(|w| w[0].position_m.distance(w[1].position_m) > 1e-9)
+            .map(|w| {
+                let d = w[1].position_m - w[0].position_m;
+                long.gap_m(&p.map, w[1].position_m, d.y.atan2(d.x), 1.0)
+            })
+            .collect();
+        gaps.iter().sum::<f64>() / gaps.len() as f64
+    };
+    // An unweighted heuristic: the default 1.5 settles for a plan up to
+    // half again the best one's cost, a wall's cost included.
+    let exact = SpaceTimeAstar {
+        heuristic_weight: 1.0,
+        ..SpaceTimeAstar::default()
+    };
+    let plain = mean_gap(exact);
+    let kept = mean_gap(SpaceTimeAstar {
+        clearance_m: 0.4,
+        clearance_weight: 1.0,
+        ..exact
+    });
+    assert!(kept > plain + 0.05, "kept {kept:.3} vs plain {plain:.3}");
+}

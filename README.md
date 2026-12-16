@@ -95,7 +95,9 @@ they are now. `robot_navigation` plans in `(x, y, z, t)` instead:
   checks it against the map at each move's heading, like Smac's SE2 checks,
   and can be given a new outline on any call. A body that cannot step
   sideways is checked facing the way it moves, through each turn on the
-  spot, and on the last leg into the goal. In a test, a 0.8 m x 0.3 m robot
+  spot, and on the last leg into the goal. `clearance_m` keeps the outline,
+  not just a circle, off walls where there is room, as Nav2's inflation
+  cost does for its footprint. In a test, a 0.8 m x 0.3 m robot
   drives through a 0.7 m door, which a round robot of the same reach cannot fit.
 - **Learned and classical as peers:** `SpaceTimeAstar`, `StraightLineProposer`
   and `LearnedVelocityProposer` are proposers in one
