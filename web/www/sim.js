@@ -28,7 +28,7 @@ const SHAPES = {
 let occ = new Uint8Array(GW * GH * GD);
 let people = [];
 let robot, start, goal, shape, plan, nextPlan, t, stats, pending;
-let planId = 0, lastReplan = -1;
+let planId = 0, lastReplan = -1, askedAt = 0;
 let tool = "goal";
 let paused = false;
 let drag = null;
@@ -134,7 +134,7 @@ function reset() {
   t = 0;
   lastReplan = -1;
   for (const p of people) { p.s = p.s0; p.dir = 1; p.wait = 0; place(p); }
-  stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], arrived: null };
+  stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], lag: [], arrived: null };
   buildRobot();
 }
 
@@ -189,10 +189,14 @@ function at(pl, tt) {
 
 function requestPlan() {
   if (pending || !goal) return;
-  // Plan from where the robot will be once the answer is back.
-  const recent = stats.ms.slice(-5);
-  const avg = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : 100;
-  const lead = Math.min(1.0, Math.max(0.15, (1.5 * avg) / 1000));
+  // Plan from where the robot will be once the answer is back, by the
+  // sim's clock (slower than the wall's when frames are slow, faster at
+  // a higher rate): a plan that starts later than the next one arrives
+  // would never be followed.
+  const recent = stats.lag.slice(-5);
+  const avg = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : 0.1;
+  const lead = Math.min(1.0, Math.max(0.15, 1.5 * avg));
+  askedAt = t;
   const tq = t + lead;
   const [x, y, z] = plan ? at(plan, tq) : [robot.x, robot.y, robot.z];
   const forecastOn = $("mode").value === "forecast";
@@ -214,7 +218,9 @@ function requestPlan() {
         p.x + p.vx * lead, p.y + p.vy * lead,
         forecastOn ? p.vx : 0, forecastOn ? p.vy : 0, p.r, PERSON_TALL,
       ]),
-      sigma_growth: forecastOn ? 0.1 : 0.0,
+      // People stop and turn round, which walking on at their velocity
+      // misses: let the uncertainty grow 0.2 m each second.
+      sigma_growth: forecastOn ? 0.2 : 0.0,
       footprint: shape.outline || null,
       limits: shape.outline ? [speed, 0, speed, shape.turn] : undefined,
       expansions: Number($("budget").value),
@@ -224,10 +230,14 @@ function requestPlan() {
 
 worker.onmessage = (e) => {
   const r = e.data;
-  pending = false;
   stats.ms.push(r.ms);
   if (stats.arrived == null) stats.msWay.push(r.ms);
+  // An answer to a query from before a reset: the worker still has the
+  // one asked since queued behind it, so do not ask again yet (each such
+  // answer asking again kept the queue as long, and every answer stale).
   if (r.id !== planId) return;
+  pending = false;
+  stats.lag.push(t - askedAt);
   if (r.error) { $("status").textContent = "No plan: " + r.error; return; }
   const end = r.plan[r.plan.length - 1];
   const target = r.aim || goal;
@@ -260,9 +270,13 @@ function robotGap(p) {
     const dx = Math.max(-0.4 - lx, 0, lx - 0.4), dy = Math.max(-0.15 - ly, 0, ly - 0.15);
     side = Math.hypot(dx, dy) - p.r;
   }
-  // A drone above a head is clear of them.
-  const above = shape.climb ? robot.z - shape.radius - PERSON_TALL : -Infinity;
-  return Math.max(side, above);
+  if (!shape.climb) return side;
+  // A drone (a ball) and a person as the planner has them: a capsule of
+  // radius p.r from the floor to PERSON_TALL, around the body and head
+  // as drawn.
+  const half = PERSON_TALL / 2 - p.r;
+  const dz = Math.max(Math.abs(robot.z - PERSON_TALL / 2) - half, 0);
+  return Math.hypot(side + shape.radius + p.r, dz) - shape.radius - p.r;
 }
 
 function score() {
@@ -427,10 +441,11 @@ function syncPeople() {
 function robotMesh(material) {
   const g = new THREE.Group();
   if (shape.climb) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.28), material);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.07, 0.2), material);
     g.add(body);
-    for (const [dx, dz] of [[0.17, 0.17], [-0.17, 0.17], [0.17, -0.17], [-0.17, -0.17]]) {
-      const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.015, 20), material);
+    // Within the planner's 0.25 m ball: rotor tips 0.11 * sqrt(2) + 0.09 out.
+    for (const [dx, dz] of [[0.11, 0.11], [-0.11, 0.11], [0.11, -0.11], [-0.11, -0.11]]) {
+      const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.015, 20), material);
       rotor.position.set(dx, 0.045, dz);
       g.add(rotor);
     }
@@ -620,7 +635,7 @@ el.addEventListener("pointerup", () => {
   if (kind === "goal") {
     goal = [x0, y0, far ? Math.atan2(y - y0, x - x0) : null, shape.climb ? flyZ() : undefined];
     stats.arrived = null; stats.contacts = 0; stats.closest = Infinity; stats.msWay = [];
-    plan = nextPlan = null; lastReplan = -1; planId++;
+    plan = nextPlan = null; lastReplan = -1; planId++; pending = false;
     showPlan();
   } else if (kind === "person" && far) {
     people.push(person(x0, y0, x, y, Number($("pspeed").value), 0));
