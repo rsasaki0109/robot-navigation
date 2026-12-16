@@ -3,26 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Space-time navigation demo</title>
-<meta name="description" content="robot-navigation's space-time planner, compiled to WebAssembly: set a goal, add people, draw walls, and watch the robot plan around where people will be.">
+<title>Space-time navigation</title>
+<meta name="description" content="robot-navigation's space-time planner, compiled to WebAssembly, in 3D: set a goal, add people, draw walls, and watch a robot or a drone plan around where people will be.">
 <style>
   :root {
     --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #5d6677; --line: #d9dde4;
-    --floor: #fbfbfc; --wall: #3b4252; --route: #c5cad3;
+    --floor: #eef0f3; --wall: #5a6476; --low: #b08a5a; --route: #cfd4dc; --sky: #f6f7f9;
     --person: #d9534f; --person-ghost: rgba(217, 83, 79, 0.13);
     --robot: #2f6fdf; --plan: #2f6fdf; --goal: #1f9d55; --contact: #f0a020; --accent: #2f6fdf;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #12151b; --panel: #1a1e26; --text: #e6e9ef; --muted: #9aa3b2; --line: #2c323d;
-      --floor: #161a21; --wall: #8b95a7; --route: #343b47;
+      --floor: #20252e; --wall: #7d889c; --low: #9c7a50; --route: #343b47; --sky: #12151b;
       --person: #ef6b66; --person-ghost: rgba(239, 107, 102, 0.16);
       --robot: #5b93f5; --plan: #5b93f5; --goal: #3ccb7f; --contact: #f5b540; --accent: #5b93f5;
     }
   }
   :root[data-theme="dark"] {
     --bg: #12151b; --panel: #1a1e26; --text: #e6e9ef; --muted: #9aa3b2; --line: #2c323d;
-    --floor: #161a21; --wall: #8b95a7; --route: #343b47;
+    --floor: #20252e; --wall: #7d889c; --low: #9c7a50; --route: #343b47; --sky: #12151b;
     --person: #ef6b66; --person-ghost: rgba(239, 107, 102, 0.16);
     --robot: #5b93f5; --plan: #5b93f5; --goal: #3ccb7f; --contact: #f5b540; --accent: #5b93f5;
   }
@@ -40,8 +40,9 @@
   select, button { background: var(--bg); color: var(--text); border: 1px solid var(--line);
     border-radius: 6px; padding: 4px 10px; cursor: pointer; }
   button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .stage { display: flex; justify-content: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  canvas { display: block; touch-action: none; cursor: crosshair; }
+  .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; position: relative; }
+  .stage canvas { display: block; touch-action: none; cursor: crosshair; }
+  .hint { color: var(--muted); font-size: 0.8rem; margin: 6px 2px 0; }
   .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 10px; }
   .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
   .stat b { display: block; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
@@ -56,7 +57,7 @@
 <body>
 <main>
   <h1>Space-time navigation</h1>
-  <p class="lede">The planner from <a href="https://github.com/rsasaki0109/robot-navigation">robot-navigation</a>, compiled to WebAssembly and running in your browser. It plans in space and time, around where people will be rather than where they are now. Click to set a goal, drag to add someone walking, and switch to “where they are now” to see a costmap-style planner in the same scene.</p>
+  <p class="lede">The planner from <a href="https://github.com/rsasaki0109/robot-navigation">robot-navigation</a>, compiled to WebAssembly and running in your browser. It plans in three dimensions and in time: around where people will be rather than where they are now, and, for a drone, over them and over the furniture, under the ceiling. Click the floor to set a goal, drag to add someone walking, and switch to “where they are now” to see a costmap-style planner in the same scene.</p>
 
   <div class="bar">
     <div class="group"><label for="scene">Scene</label><select id="scene"></select></div>
@@ -66,14 +67,17 @@
         <option value="now">obstacles where they are now</option>
       </select></div>
     <div class="group"><label for="shape">Robot</label>
-      <select id="shape"><option value="round">round, 0.5 m</option><option value="long">long, 0.8 × 0.3 m</option></select></div>
+      <select id="shape"><option value="drone">drone</option><option value="round">round, 0.5 m</option><option value="long">long, 0.8 × 0.3 m</option></select></div>
+    <div class="group"><label for="fly">Drone flies at</label>
+      <select id="fly"><option value="1.05" selected>1.05 m</option><option value="1.55">1.55 m</option><option value="2.05">2.05 m</option></select></div>
     <div class="group">
       <button data-tool="goal" aria-pressed="true" title="Click: goal. Drag: goal with a heading.">Goal</button>
-      <button data-tool="person" aria-pressed="false" title="Drag from A to B: someone walking back and forth">Person</button>
+      <button data-tool="person" aria-pressed="false" title="Drag from A to B: someone walking back and forth. Shift-click: remove someone">Person</button>
       <button data-tool="wall" aria-pressed="false" title="Drag to draw; Shift-drag to erase">Wall</button>
+      <select id="wallh" aria-label="Height of the walls drawn"><option value="2.6">to the ceiling</option><option value="1.0">1 m high</option></select>
       <button data-tool="robot" aria-pressed="false" title="Click: move the robot's start">Start</button>
     </div>
-    <div class="group"><button id="pause">Pause</button><button id="reset">Restart</button></div>
+    <div class="group"><button id="pause">Pause</button><button id="reset">Restart</button><button id="angle">3/4 view</button><button id="top">Top view</button></div>
   </div>
   <div class="bar">
     <div class="group"><label for="speed">Robot speed</label>
@@ -86,7 +90,8 @@
       <select id="rate"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></div>
   </div>
 
-  <div class="stage"><canvas id="view" aria-label="Top-down view of the floor, people and robot"></canvas></div>
+  <div class="stage" id="stage"></div>
+  <p class="hint">Left button or one finger: the tool. Right-drag or two fingers: turn the view. Wheel or pinch: zoom. Middle-drag: pan.</p>
   <p id="status" role="status"></p>
 
   <div class="stats">
@@ -94,18 +99,25 @@
     <div class="stat"><b id="closest">–</b><span>closest to anyone on the way</span></div>
     <div class="stat"><b id="arrived">–</b><span>reached the goal at</span></div>
     <div class="stat"><b id="ms">–</b><span>time to plan (mean, on the way)</span></div>
+    <div class="stat"><b id="height">–</b><span>robot's height</span></div>
     <div class="stat"><b id="clock">0.0 s</b><span>sim time</span></div>
   </div>
 
   <details>
     <summary>What you are looking at</summary>
-    <p><span class="key" style="background:var(--person)"></span>People walk back and forth along their dashed lines; the faint discs are where the planner expects them in 1, 2 and 3 s (walking on at their current velocity, the uncertainty growing). It does not know their routes or when they turn.</p>
-    <p><span class="key" style="background:var(--robot)"></span>The robot re-plans every 0.3 s with <code>SpaceTimeAstar</code> from its current pose; the outlines along the line are where the plan has it in 1, 2 and 3 s. With the long robot the plan checks its outline against the walls at each heading, and a goal dragged with a heading is reached facing that way.</p>
-    <p>When the goal is more than 4 m away by the route around the walls (a breadth-first distance over the map, people left out), each plan aims at the point 4 m along that route, marked ×, and the goal's heading applies once it aims at the goal itself: the space-time search, led by straight-line distance, would otherwise spend its budget in dead ends.</p>
+    <p><span class="key" style="background:var(--person)"></span>People (1.75 m tall) walk back and forth along straight lines; the faint cylinders are where the planner expects them in 1, 2 and 3 s (walking on at their current velocity, the uncertainty growing). It does not know their routes or when they turn.</p>
+    <p><span class="key" style="background:var(--robot)"></span>The robot re-plans every 0.3 s with <code>SpaceTimeAstar</code> from its current pose, over a 0.1 m voxel map of the room up to its 2.6 m ceiling; the faint copies are where the plan has it in 1, 2 and 3 s. The drone climbs at up to 0.5 m/s and may go anywhere under the ceiling: over the tables, over the counter, over heads where there is room. The long robot's outline is checked against the walls at each heading, and a goal dragged with a heading is reached facing that way. <span class="key" style="background:var(--low)"></span>Brown is lower than the ceiling.</p>
+    <p>When the goal is more than 4 m away by the route around the walls (a breadth-first distance over the map, people left out), each plan aims at the point 4 m along that route, marked by the small green diamond, and the goal's heading applies once it aims at the goal itself: the space-time search, led by straight-line distance, would otherwise spend its budget in dead ends.</p>
     <p>“Obstacles where they are now” gives the same planner the same people standing still with no uncertainty: what a costmap holds. It still re-plans every 0.3 s.</p>
     <p>Limits: the robot follows its plan exactly (no dynamics, no sensing: everyone's position is known), people do not react to the robot and walk their lines through any wall you draw, and the search stops at the budget with the best partial plan. Planning time is your browser's.</p>
   </details>
 </main>
-<script src="sim.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="sim.js"></script>
 </body>
 </html>

@@ -2,16 +2,18 @@
 //! (`www/`). No bindings generator: JSON in and out through linear memory.
 //!
 //! - `alloc(len)` / `dealloc(ptr, len)`: buffers the page writes into.
-//! - `set_map(ptr, len)`: `{"width", "height", "cell", "origin": [x, y],
-//!   "occupied": [cell index, ...]}` (row-major, x fastest), kept until
-//!   the next call.
+//! - `set_map(ptr, len)`: `{"width", "height", "depth", "cell", "origin":
+//!   [x, y], "occupied": [cell index, ...]}` (x fastest, then y, then z;
+//!   the floor at z = 0), kept until the next call.
 //! - `plan(ptr, len)`: `{"start": [x, y, heading], "goal": [x, y] or
-//!   [x, y, heading], "t": s, "radius", "speed", "people": [[x, y, vx, vy,
-//!   radius]], "sigma_growth", "footprint": [[x, y], ...] or null,
-//!   "limits": [forward, sideways, backward m/s, turn rad/s] or absent
-//!   (a body that moves any way), "expansions"}`; returns `(ptr << 32) | len` of `{"plan": [[t, x, y]],
-//!   "facing": [rad], "expansions"}` or `{"error": "..."}`, which the page
-//!   reads and then frees with `dealloc`.
+//!   [x, y, heading], "z": [start, goal] (m; the robot's centre), "climb"
+//!   (m/s; 0 keeps it at its start height), "t": s, "radius", "speed",
+//!   "people": [[x, y, vx, vy, radius, height]], "sigma_growth",
+//!   "footprint": [[x, y], ...] or null, "limits": [forward, sideways,
+//!   backward m/s, turn rad/s] or absent (a body that moves any way),
+//!   "expansions"}`; returns `(ptr << 32) | len` of `{"plan": [[t, x, y,
+//!   z]], "facing": [rad], "aim": [x, y]}` or `{"error": "..."}`, which the
+//!   page reads and then frees with `dealloc`.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -24,16 +26,13 @@ use robot_navigation::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// The height every point is planned at: the middle of the one layer.
-const Z: f64 = 0.05;
-
 /// How far along the route around the walls the planner aims (m), when
 /// the goal is further than that.
 const AHEAD_M: f64 = 4.0;
 
 /// What a route's distances are for: the map, the goal cell, the clearance
-/// in cells.
-type RouteKey = (usize, usize, i64);
+/// in cells, the height that must be clear (bits).
+type RouteKey = (usize, usize, i64, u64);
 
 thread_local! {
     static MAP: RefCell<Option<Arc<VoxelGrid>>> = const { RefCell::new(None) };
@@ -46,6 +45,7 @@ thread_local! {
 struct MapIn {
     width: usize,
     height: usize,
+    depth: usize,
     cell: f64,
     origin: [f64; 2],
     occupied: Vec<usize>,
@@ -55,10 +55,12 @@ struct MapIn {
 struct PlanIn {
     start: [f64; 3],
     goal: Vec<f64>,
+    z: [f64; 2],
+    climb: f64,
     t: f64,
     radius: f64,
     speed: f64,
-    people: Vec<[f64; 5]>,
+    people: Vec<[f64; 6]>,
     sigma_growth: f64,
     footprint: Option<Vec<[f64; 2]>>,
     #[serde(default)]
@@ -111,12 +113,13 @@ pub unsafe extern "C" fn set_map(ptr: *const u8, len: usize) -> u32 {
         return 1;
     };
     let origin = DVec3::new(m.origin[0], m.origin[1], 0.0);
-    let Ok(mut grid) = VoxelGrid::new(origin, m.cell, [m.width, m.height, 1]) else {
+    let Ok(mut grid) = VoxelGrid::new(origin, m.cell, [m.width, m.height, m.depth]) else {
         return 1;
     };
+    let layer = m.width * m.height;
     for i in m.occupied {
-        if i < m.width * m.height {
-            grid.set_occupied_cell([i % m.width, i / m.width, 0], true);
+        if i < layer * m.depth {
+            grid.set_occupied_cell([i % m.width, (i % layer) / m.width, i / layer], true);
         }
     }
     MAP.with(|map| *map.borrow_mut() = Some(Arc::new(grid)));
@@ -153,30 +156,49 @@ fn answer(q: &PlanIn) -> Value {
         }
         .inscribed_m()
     });
+    // A flyer's route goes over anything lower than the ceiling; a ground
+    // robot's around anything it would hit.
+    let tall = if q.climb > 0.0 {
+        f64::INFINITY
+    } else {
+        q.z[0] + q.radius
+    };
     let aim = waypoint(
         &map,
         [q.start[0], q.start[1]],
         [q.goal[0], q.goal[1]],
-        clear_m,
+        (clear_m, tall),
     );
     let goal = aim.unwrap_or([q.goal[0], q.goal[1]]);
     let problem = NavProblem {
         map,
         forecast: Arc::new(forecast(q)),
-        start_m: DVec3::new(q.start[0], q.start[1], Z),
+        start_m: DVec3::new(q.start[0], q.start[1], q.z[0]),
         start_t_s: q.t,
-        goal_m: DVec3::new(goal[0], goal[1], Z),
-        goal_tolerance_m: 0.1,
+        // On the way, a flyer aims at its start height.
+        goal_m: DVec3::new(
+            goal[0],
+            goal[1],
+            if aim.is_some() { q.z[0] } else { q.z[1] },
+        ),
+        // A waypoint on the way needs no precision; the goal does.
+        goal_tolerance_m: if aim.is_some() { 0.3 } else { 0.1 },
         robot_radius_m: q.radius,
         limits: KinematicLimits {
             max_speed_mps: q.speed,
-            max_vertical_speed_mps: 0.0,
+            max_vertical_speed_mps: q.climb,
         },
         risk_threshold: 0.05,
     };
     let planner = SpaceTimeAstar {
         max_duration_s: 40.0,
-        max_expansions: q.expansions,
+        // A flyer's state has 26 neighbours, not 8: a quarter of the budget
+        // takes about as long.
+        max_expansions: if q.climb > 0.0 {
+            q.expansions / 4
+        } else {
+            q.expansions
+        },
         fallback_risk_weight_s: 50.0,
         partial_on_budget: true,
         clearance_m: 0.1,
@@ -201,7 +223,7 @@ fn answer(q: &PlanIn) -> Value {
             "plan": tr
                 .waypoints
                 .iter()
-                .map(|w| [w.t_s, w.position_m.x, w.position_m.y])
+                .map(|w| [w.t_s, w.position_m.x, w.position_m.y, w.position_m.z])
                 .collect::<Vec<_>>(),
             "facing": facing,
             "aim": goal,
@@ -211,7 +233,7 @@ fn answer(q: &PlanIn) -> Value {
 }
 
 /// Each person walking on at their velocity, the uncertainty growing by
-/// `sigma_growth` m/s.
+/// `sigma_growth` m/s: an upright capsule from the floor to their height.
 fn forecast(q: &PlanIn) -> ForecastSet {
     ForecastSet {
         created_at_s: q.t,
@@ -220,17 +242,17 @@ fn forecast(q: &PlanIn) -> ForecastSet {
             .people
             .iter()
             .enumerate()
-            .map(|(i, &[x, y, vx, vy, r])| AgentForecast {
+            .map(|(i, &[x, y, vx, vy, r, tall])| AgentForecast {
                 agent_id: i as u64,
                 radius_m: r,
-                half_height_m: 0.0,
+                half_height_m: ((tall - 2.0 * r) * 0.5).max(0.0),
                 sigma0_m: 0.05,
                 sigma_growth_mps: q.sigma_growth,
                 modes: vec![TrajectoryMode {
                     probability: 1.0,
                     states: vec![TimedState {
                         t_s: q.t,
-                        position_m: DVec3::new(x, y, Z),
+                        position_m: DVec3::new(x, y, tall * 0.5),
                         velocity_mps: DVec3::new(vx, vy, 0.0),
                     }],
                 }],
@@ -243,7 +265,12 @@ fn forecast(q: &PlanIn) -> ForecastSet {
 /// around the walls (the space-time search, guided by straight-line
 /// distance, can spend its budget in a dead end): [`AHEAD_M`] along that
 /// route. `None`: aim at the goal (near it, or no route).
-fn waypoint(map: &VoxelGrid, start: [f64; 2], goal: [f64; 2], clear_m: f64) -> Option<[f64; 2]> {
+fn waypoint(
+    map: &VoxelGrid,
+    start: [f64; 2],
+    goal: [f64; 2],
+    (clear_m, tall_m): (f64, f64),
+) -> Option<[f64; 2]> {
     let [w, h, _] = map.dims();
     let cell = map.resolution_m();
     let o = map.origin_m();
@@ -258,11 +285,12 @@ fn waypoint(map: &VoxelGrid, start: [f64; 2], goal: [f64; 2], clear_m: f64) -> O
         MAP.with(|m| m.borrow().as_ref().map_or(0, |m| Arc::as_ptr(m) as usize)),
         g,
         reach,
+        tall_m.to_bits(),
     );
     let dist = ROUTE.with(|r| {
         let mut r = r.borrow_mut();
         if r.as_ref().is_none_or(|(k, _)| *k != key) {
-            *r = Some((key, distances(map, g, reach)));
+            *r = Some((key, distances(map, g, reach, tall_m)));
         }
         r.as_ref().map(|(_, d)| d.clone())
     })?;
@@ -324,15 +352,25 @@ fn steps() -> impl Iterator<Item = (i64, i64, f64)> {
 }
 
 /// Each cell's distance (in cells) to `goal` over cells at least `reach`
-/// cells from any wall (Dijkstra, 8 neighbours).
-fn distances(map: &VoxelGrid, goal: usize, reach: i64) -> Vec<f64> {
+/// cells from any wall (Dijkstra, 8 neighbours). A wall is a column with
+/// something below `tall_m`; with `tall_m` infinite (a flyer), one filled
+/// to the ceiling.
+fn distances(map: &VoxelGrid, goal: usize, reach: i64, tall_m: f64) -> Vec<f64> {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
-    let [w, h, _] = map.dims();
+    let [w, h, d] = map.dims();
+    let cell = map.resolution_m();
+    let wall = |i: usize, j: usize| {
+        if tall_m.is_finite() {
+            (0..d).any(|k| (k as f64) * cell < tall_m && map.is_occupied_cell([i, j, k]))
+        } else {
+            (0..d).all(|k| map.is_occupied_cell([i, j, k]))
+        }
+    };
     let mut blocked = vec![false; w * h];
     for j in 0..h {
         for i in 0..w {
-            if !map.is_occupied_cell([i, j, 0]) {
+            if !wall(i, j) {
                 continue;
             }
             for dj in -reach..=reach {

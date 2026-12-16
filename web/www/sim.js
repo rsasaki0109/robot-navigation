@@ -1,61 +1,84 @@
-// The interactive demo: a 14 m x 8 m floor, people walking back and forth,
-// and a robot that plans in space and time (nav.wasm in worker.js) around
-// where they will be, or, for comparison, around where they are now.
-const W = 14, H = 8, CELL = 0.1;
-const GW = Math.round(W / CELL), GH = Math.round(H / CELL);
-const REPLAN_S = 0.3;
+// The interactive demo, in 3D: a 14 m x 8 m room 2.6 m high, people walking
+// back and forth, and a robot that plans in space and time (nav.wasm in
+// worker.js) around where they will be, or, for comparison, around where
+// they are now. A drone plans over people and furniture, under the ceiling.
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-const canvas = document.getElementById("view");
-const ctx = canvas.getContext("2d");
+const W = 14, H = 8, TOP = 2.6, CELL = 0.1;
+const GW = Math.round(W / CELL), GH = Math.round(H / CELL), GD = Math.round(TOP / CELL);
+const REPLAN_S = 0.3;
+const PERSON_TALL = 1.75;
+
 const $ = (id) => document.getElementById(id);
 const worker = new Worker("worker.js");
 
 const SHAPES = {
-  round: { radius: 0.25, outline: null },
+  round: { radius: 0.25, z: 0.15, tall: 0.3 },
   long: {
     // 0.8 m x 0.3 m, turning about its middle; it can back up.
-    radius: 0.35,
+    radius: 0.35, z: 0.15, tall: 0.3,
     outline: [[0.4, 0.15], [-0.4, 0.15], [-0.4, -0.15], [0.4, -0.15]],
-    limits: [0, 1.5],
+    turn: 1.5,
   },
+  // Flies at the height picked (a cell's middle), climbing 0.5 m/s.
+  drone: { radius: 0.25, climb: 0.5, tall: 0.1 },
 };
 
-let occ = new Uint8Array(GW * GH);
+let occ = new Uint8Array(GW * GH * GD);
 let people = [];
 let robot, start, goal, shape, plan, nextPlan, t, stats, pending;
-let planId = 0;
+let planId = 0, lastReplan = -1;
 let tool = "goal";
 let paused = false;
 let drag = null;
+let mapDirty = true;
 
 // ---------------------------------------------------------------- scenes
 
-function wall(x0, y0, x1, y1, on = 1) {
-  for (let j = Math.round(y0 / CELL); j < Math.round(y1 / CELL); j++)
-    for (let i = Math.round(x0 / CELL); i < Math.round(x1 / CELL); i++)
-      if (i >= 0 && j >= 0 && i < GW && j < GH) occ[j * GW + i] = on;
+function box(x0, y0, x1, y1, z1 = TOP, on = 1) {
+  const kk = Math.min(GD, Math.round(z1 / CELL));
+  for (let k = 0; k < kk; k++)
+    for (let j = Math.round(y0 / CELL); j < Math.round(y1 / CELL); j++)
+      for (let i = Math.round(x0 / CELL); i < Math.round(x1 / CELL); i++)
+        if (i >= 0 && j >= 0 && i < GW && j < GH) occ[(k * GH + j) * GW + i] = on;
+  mapDirty = true;
 }
 
 function border() {
-  wall(0, 0, W, 0.1); wall(0, H - 0.1, W, H); wall(0, 0, 0.1, H); wall(W - 0.1, 0, W, H);
+  box(0, 0, W, 0.1); box(0, H - 0.1, W, H); box(0, 0, 0.1, H); box(W - 0.1, 0, W, H);
 }
 
 function person(ax, ay, bx, by, v = 1.0, phase = 0) {
-  return { a: [ax, ay], b: [bx, by], v, r: 0.25, s: phase, dir: 1, wait: 0, x: ax, y: ay, vx: 0, vy: 0 };
+  return { a: [ax, ay], b: [bx, by], v, r: 0.25, s: phase, s0: phase, dir: 1, wait: 0, x: ax, y: ay, vx: 0, vy: 0 };
 }
 
 const SCENES = {
+  counter: {
+    label: "Counter and a crowd (drone)",
+    build() {
+      border();
+      // A 1.1 m counter across the room, its one gap crowded.
+      box(6.9, 0.1, 7.1, 3.4, 1.1); box(6.9, 4.6, 7.1, H - 0.1, 1.1);
+      // Tables (0.75 m) to fly over.
+      for (const [x, y] of [[3, 2], [3, 6], [10.5, 2], [10.5, 6]]) box(x - 0.5, y - 0.4, x + 0.5, y + 0.4, 0.75);
+      people = [
+        person(6.2, 3.7, 7.8, 3.7, 0.5, 0.0), person(7.8, 4.3, 6.2, 4.3, 0.5, 0.3),
+        person(6.4, 4.0, 7.6, 4.0, 0.4, 0.6), person(1.5, 1.0, 1.5, 7.0, 0.9, 0.2),
+        person(12.5, 7.0, 12.5, 1.0, 1.0, 0.5),
+      ];
+      return { shape: "drone", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null] };
+    },
+  },
   crossing: {
     label: "Corridor with side doors",
     build() {
       border();
-      wall(0, 2.6, 4.5, 2.8); wall(6.5, 2.6, 8.5, 2.8); wall(10.5, 2.6, W, 2.8);
-      wall(0, 5.2, 4.5, 5.4); wall(6.5, 5.2, 8.5, 5.4); wall(10.5, 5.2, W, 5.4);
+      box(0, 2.6, 4.5, 2.8); box(6.5, 2.6, 8.5, 2.8); box(10.5, 2.6, W, 2.8);
+      box(0, 5.2, 4.5, 5.4); box(6.5, 5.2, 8.5, 5.4); box(10.5, 5.2, W, 5.4);
       people = [
-        person(5.5, 0.8, 5.5, 7.2, 1.1, 0.1),
-        person(9.5, 7.2, 9.5, 0.8, 1.0, 0.4),
-        person(12, 3.4, 1.5, 3.4, 0.9, 0.2),
-        person(2.5, 4.5, 12.5, 4.5, 0.7, 0.6),
+        person(5.5, 0.8, 5.5, 7.2, 1.1, 0.1), person(9.5, 7.2, 9.5, 0.8, 1.0, 0.4),
+        person(12, 3.4, 1.5, 3.4, 0.9, 0.2), person(2.5, 4.5, 12.5, 4.5, 0.7, 0.6),
       ];
       return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null] };
     },
@@ -64,7 +87,7 @@ const SCENES = {
     label: "Lobby with pillars",
     build() {
       border();
-      for (const [x, y] of [[4, 2.5], [4, 5.5], [7, 4], [10, 2.5], [10, 5.5]]) wall(x - 0.3, y - 0.3, x + 0.3, y + 0.3);
+      for (const [x, y] of [[4, 2.5], [4, 5.5], [7, 4], [10, 2.5], [10, 5.5]]) box(x - 0.3, y - 0.3, x + 0.3, y + 0.3);
       people = [
         person(1.5, 1.6, 12.5, 1.6, 0.9, 0.3), person(12.5, 6.4, 1.5, 6.4, 1.0, 0.0),
         person(5.5, 0.8, 5.5, 7.2, 1.1, 0.5), person(8.5, 7.2, 8.5, 0.8, 0.8, 0.7),
@@ -77,10 +100,10 @@ const SCENES = {
     label: "Long robot, narrow bays",
     build() {
       border();
-      // Bays 0.7 m wide along the bottom, 1.2 m deep: too narrow for the
-      // 0.8 m robot to turn in, so to face out it must back in.
-      for (let k = 0; k < 10; k++) wall(3 + 0.9 * k, 0.1, 3.2 + 0.9 * k, 1.3);
-      wall(0.1, 3.6, 2.5, 3.8); wall(11.5, 3.6, W - 0.1, 3.8);
+      // Bays 0.7 m wide, 1.2 m deep: too narrow for the 0.8 m robot to
+      // turn in, so to face out it must back in.
+      for (let k = 0; k < 10; k++) box(3 + 0.9 * k, 0.1, 3.2 + 0.9 * k, 1.3, 1.0);
+      box(0.1, 3.6, 2.5, 3.8); box(11.5, 3.6, W - 0.1, 3.8);
       people = [person(1.5, 2.3, 12.5, 2.3, 0.6, 0.3), person(12.5, 5.5, 1.5, 5.5, 0.9, 0.0)];
       return { shape: "long", start: [1.2, 5.5, 0], goal: [7.15, 0.75, Math.PI / 2] };
     },
@@ -88,7 +111,7 @@ const SCENES = {
 };
 
 function loadScene(name) {
-  occ = new Uint8Array(GW * GH);
+  occ = new Uint8Array(GW * GH * GD);
   const s = SCENES[name].build();
   $("shape").value = s.shape;
   start = s.start;
@@ -97,23 +120,29 @@ function loadScene(name) {
   reset();
 }
 
+function flyZ() {
+  return Number($("fly").value);
+}
+
 function reset() {
   shape = SHAPES[$("shape").value];
-  robot = { x: start[0], y: start[1], th: start[2] };
+  const z = shape.climb ? flyZ() : shape.z;
+  robot = { x: start[0], y: start[1], z, th: start[2] };
   plan = nextPlan = null;
   pending = false;
   planId++; // answers to earlier queries are dropped
   t = 0;
-  for (const p of people) p.s0 = p.s0 ?? p.s;
-  for (const p of people) { p.s = p.s0; p.dir = 1; p.wait = 0; place(p); }
-  stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], arrived: null, path: 0 };
   lastReplan = -1;
+  for (const p of people) { p.s = p.s0; p.dir = 1; p.wait = 0; place(p); }
+  stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], arrived: null };
+  buildRobot();
 }
 
 function sendMap() {
   const occupied = [];
   for (let i = 0; i < occ.length; i++) if (occ[i]) occupied.push(i);
-  worker.postMessage({ kind: "map", body: { width: GW, height: GH, cell: CELL, origin: [0, 0], occupied } });
+  worker.postMessage({ kind: "map", body: { width: GW, height: GH, depth: GD, cell: CELL, origin: [0, 0], occupied } });
+  mapDirty = true;
 }
 
 // ---------------------------------------------------------------- people
@@ -142,42 +171,52 @@ function stepPeople(dt) {
 
 // ---------------------------------------------------------------- robot
 
+// The plan's [x, y, z] at time tt, and the index of the point ending the
+// segment then.
 function at(pl, tt) {
   const pts = pl.pts;
-  if (tt <= pts[0][0]) return [pts[0][1], pts[0][2], 0];
+  if (tt <= pts[0][0]) return [pts[0][1], pts[0][2], pts[0][3], 0];
   for (let i = 1; i < pts.length; i++) {
     if (pts[i][0] >= tt) {
-      const [t0, x0, y0] = pts[i - 1], [t1, x1, y1] = pts[i];
-      const u = t1 > t0 ? (tt - t0) / (t1 - t0) : 1;
-      return [x0 + u * (x1 - x0), y0 + u * (y1 - y0), i];
+      const a = pts[i - 1], b = pts[i];
+      const u = b[0] > a[0] ? (tt - a[0]) / (b[0] - a[0]) : 1;
+      return [a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2]), a[3] + u * (b[3] - a[3]), i];
     }
   }
   const e = pts[pts.length - 1];
-  return [e[1], e[2], pts.length - 1];
+  return [e[1], e[2], e[3], pts.length - 1];
 }
 
 function requestPlan() {
   if (pending || !goal) return;
   // Plan from where the robot will be once the answer is back.
-  const avg = stats.ms.length ? stats.ms.slice(-5).reduce((a, b) => a + b, 0) / Math.min(5, stats.ms.length) : 100;
+  const recent = stats.ms.slice(-5);
+  const avg = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : 100;
   const lead = Math.min(1.0, Math.max(0.15, (1.5 * avg) / 1000));
   const tq = t + lead;
-  const [x, y] = plan ? at(plan, tq) : [robot.x, robot.y];
+  const [x, y, z] = plan ? at(plan, tq) : [robot.x, robot.y, robot.z];
   const forecastOn = $("mode").value === "forecast";
+  const speed = Number($("speed").value);
+  const gz = shape.climb ? goal[3] ?? flyZ() : shape.z;
   pending = true;
   worker.postMessage({
     kind: "plan",
     id: ++planId,
     body: {
       start: [x, y, robot.th],
-      goal: goal[2] == null || !shape.outline ? [goal[0], goal[1]] : goal,
+      goal: goal[2] == null || !shape.outline ? [goal[0], goal[1]] : [goal[0], goal[1], goal[2]],
+      z: [z, gz],
+      climb: shape.climb || 0,
       t: tq,
       radius: shape.radius,
-      speed: Number($("speed").value),
-      people: people.map((p) => [p.x + p.vx * lead, p.y + p.vy * lead, forecastOn ? p.vx : 0, forecastOn ? p.vy : 0, p.r]),
+      speed,
+      people: people.map((p) => [
+        p.x + p.vx * lead, p.y + p.vy * lead,
+        forecastOn ? p.vx : 0, forecastOn ? p.vy : 0, p.r, PERSON_TALL,
+      ]),
       sigma_growth: forecastOn ? 0.1 : 0.0,
-      footprint: shape.outline,
-      limits: shape.limits ? [Number($("speed").value), 0, Number($("speed").value), shape.limits[1]] : undefined,
+      footprint: shape.outline || null,
+      limits: shape.outline ? [speed, 0, speed, shape.turn] : undefined,
       expansions: Number($("budget").value),
     },
   });
@@ -192,37 +231,38 @@ worker.onmessage = (e) => {
   if (r.error) { $("status").textContent = "No plan: " + r.error; return; }
   const end = r.plan[r.plan.length - 1];
   const target = r.aim || goal;
-  const short = target && Math.hypot(end[1] - target[0], end[2] - target[1]) > 0.2;
+  const short = target && Math.hypot(end[1] - target[0], end[2] - target[1]) > 0.35;
   $("status").textContent = short ? "Partial plan: the search stopped at its budget before reaching the goal." : "";
   nextPlan = { pts: r.plan, facing: r.facing, aim: r.aim };
 };
 
 function stepRobot(dt) {
-  if (nextPlan && t >= nextPlan.pts[0][0]) { plan = nextPlan; nextPlan = null; }
+  if (nextPlan && t >= nextPlan.pts[0][0]) { plan = nextPlan; nextPlan = null; showPlan(); }
   if (!plan) return;
-  const [x, y, i] = at(plan, t);
+  const [x, y, z, i] = at(plan, t);
   const moved = Math.hypot(x - robot.x, y - robot.y);
-  stats.path += moved;
   let want = robot.th;
   if (shape.outline && plan.facing && plan.facing[i] != null) want = plan.facing[i];
-  else if (moved > 0.02 * dt * 30) want = Math.atan2(y - robot.y, x - robot.x);
+  else if (moved > 0.3 * dt) want = Math.atan2(y - robot.y, x - robot.x);
   const err = Math.atan2(Math.sin(want - robot.th), Math.cos(want - robot.th));
   robot.th += Math.max(-6 * dt, Math.min(6 * dt, err));
-  robot.x = x;
-  robot.y = y;
-  if (goal && stats.arrived == null && Math.hypot(goal[0] - x, goal[1] - y) <= 0.15) stats.arrived = t;
+  robot.x = x; robot.y = y; robot.z = z;
+  if (goal && stats.arrived == null && Math.hypot(goal[0] - x, goal[1] - y) <= 0.2) stats.arrived = t;
 }
 
-// The robot's outline (or circle) against a person: overlapping?
+// How far the robot is from a person (m; < 0: touching).
 function robotGap(p) {
-  if (!shape.outline) return Math.hypot(p.x - robot.x, p.y - robot.y) - shape.radius - p.r;
-  const c = Math.cos(robot.th), s = Math.sin(robot.th);
-  const lx = c * (p.x - robot.x) + s * (p.y - robot.y), ly = -s * (p.x - robot.x) + c * (p.y - robot.y);
-  const o = shape.outline;
-  const minx = Math.min(...o.map((v) => v[0])), maxx = Math.max(...o.map((v) => v[0]));
-  const miny = Math.min(...o.map((v) => v[1])), maxy = Math.max(...o.map((v) => v[1]));
-  const dx = Math.max(minx - lx, 0, lx - maxx), dy = Math.max(miny - ly, 0, ly - maxy);
-  return Math.hypot(dx, dy) - p.r;
+  let side;
+  if (!shape.outline) side = Math.hypot(p.x - robot.x, p.y - robot.y) - shape.radius - p.r;
+  else {
+    const c = Math.cos(robot.th), s = Math.sin(robot.th);
+    const lx = c * (p.x - robot.x) + s * (p.y - robot.y), ly = -s * (p.x - robot.x) + c * (p.y - robot.y);
+    const dx = Math.max(-0.4 - lx, 0, lx - 0.4), dy = Math.max(-0.15 - ly, 0, ly - 0.15);
+    side = Math.hypot(dx, dy) - p.r;
+  }
+  // A drone above a head is clear of them.
+  const above = shape.climb ? robot.z - shape.radius - PERSON_TALL : -Infinity;
+  return Math.max(side, above);
 }
 
 function score() {
@@ -236,9 +276,287 @@ function score() {
   stats.touching = touching;
 }
 
+// ---------------------------------------------------------------- 3D view
+
+const stage = $("stage");
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+} catch (e) {
+  stage.textContent = "This demo needs WebGL, which this browser does not offer.";
+  throw e;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+renderer.domElement.setAttribute("aria-label", "3D view of the room, people and robot");
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+const VIEWS = { angle: [[0, 15, 12], [0, 0.4, 0.4]], top: [[0, 24, 0.01], [0, 0, 0]] };
+camera.position.set(...VIEWS.angle[0]);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(...VIEWS.angle[1]);
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.minDistance = 3;
+controls.maxDistance = 45;
+// Left button and one finger are the tools; turn the view with the right
+// button (or two fingers), pan with the middle one, zoom with the wheel.
+controls.mouseButtons = { LEFT: -1, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+controls.touches = { ONE: -1, TWO: THREE.TOUCH.DOLLY_ROTATE };
+controls.update();
+
+// Sim (x, y, z) to the view's (x, up, z).
+const V = (x, y, z = 0) => new THREE.Vector3(x - W / 2, z, H / 2 - y);
+
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const mat = (name, extra = {}) => new THREE.MeshStandardMaterial({ color: css(name), roughness: 0.8, ...extra });
+const M = {};
+function paletteMaterials() {
+  scene.background = new THREE.Color(css("--sky"));
+  Object.assign(M, {
+    floor: mat("--floor"), wall: mat("--wall"), low: mat("--low"),
+    person: mat("--person"), ghost: new THREE.MeshBasicMaterial({ color: css("--person"), transparent: true, opacity: 0.12, depthWrite: false }),
+    robot: mat("--robot", { roughness: 0.5 }), contact: mat("--contact"), dark: mat("--wall"),
+    planGhost: new THREE.MeshBasicMaterial({ color: css("--plan"), transparent: true, opacity: 0.25, depthWrite: false }),
+    goal: new THREE.MeshBasicMaterial({ color: css("--goal") }),
+  });
+}
+paletteMaterials();
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(-4, 12, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 6, bottom: -6, near: 1, far: 30 });
+scene.add(sun);
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, H), M.floor);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+const grid = new THREE.GridHelper(W, W, css("--route"), css("--route"));
+grid.scale.z = H / W;
+grid.position.y = 0.002;
+scene.add(grid);
+
+// Walls: one box per column run of occupied cells. What reaches the
+// ceiling is solid to 0.6 m and see-through above, so as not to hide the
+// room; what is lower (tables, counters) is solid.
+const SOLID_K = Math.round(0.6 / CELL);
+let walls = null, glass = null;
+function buildWalls() {
+  for (const o of [walls, glass]) if (o) { scene.remove(o); o.geometry.dispose(); }
+  const runs = [];
+  for (let j = 0; j < GH; j++)
+    for (let i = 0; i < GW; i++) {
+      let k = 0;
+      while (k < GD) {
+        if (!occ[(k * GH + j) * GW + i]) { k++; continue; }
+        const k0 = k;
+        while (k < GD && occ[(k * GH + j) * GW + i]) k++;
+        runs.push([i, j, k0, k]);
+      }
+    }
+  const solid = [], clear = [];
+  for (const [i, j, k0, k1] of runs) {
+    if (k1 < GD) solid.push([i, j, k0, k1, css("--low")]);
+    else {
+      if (k0 < SOLID_K) solid.push([i, j, k0, SOLID_K, css("--wall")]);
+      clear.push([i, j, Math.max(k0, SOLID_K), k1]);
+    }
+  }
+  const cube = new THREE.BoxGeometry(1, 1, 1);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), color = new THREE.Color();
+  const put = (mesh, [i, j, k0, k1], n) => {
+    const h = (k1 - k0) * CELL;
+    m.compose(V((i + 0.5) * CELL, (j + 0.5) * CELL, k0 * CELL + h / 2), q, new THREE.Vector3(CELL, h, CELL));
+    mesh.setMatrixAt(n, m);
+  };
+  // White, tinted per box: wall or furniture.
+  walls = new THREE.InstancedMesh(cube, new THREE.MeshStandardMaterial({ roughness: 0.85 }), Math.max(1, solid.length));
+  solid.forEach((r, n) => { put(walls, r, n); walls.setColorAt(n, color.set(r[4])); });
+  walls.count = solid.length;
+  walls.castShadow = walls.receiveShadow = true;
+  glass = new THREE.InstancedMesh(cube, new THREE.MeshStandardMaterial({ color: css("--wall"), transparent: true, opacity: 0.12, depthWrite: false }), Math.max(1, clear.length));
+  clear.forEach((r, n) => put(glass, r, n));
+  glass.count = clear.length;
+  scene.add(walls, glass);
+  mapDirty = false;
+}
+
+// People: a body and a head; ghosts where the forecast has them in 1-3 s.
+const peopleGroup = new THREE.Group();
+scene.add(peopleGroup);
+const bodyGeo = new THREE.CapsuleGeometry(0.2, PERSON_TALL - 0.65, 4, 12);
+const headGeo = new THREE.SphereGeometry(0.12, 16, 12);
+const ghostGeo = new THREE.CylinderGeometry(1, 1, PERSON_TALL, 24);
+function syncPeople() {
+  const forecastOn = $("mode").value === "forecast";
+  while (peopleGroup.children.length > people.length) peopleGroup.remove(peopleGroup.children[peopleGroup.children.length - 1]);
+  while (peopleGroup.children.length < people.length) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(bodyGeo, M.person);
+    body.position.y = (PERSON_TALL - 0.25) / 2;
+    const head = new THREE.Mesh(headGeo, M.person);
+    head.position.y = PERSON_TALL - 0.13;
+    body.castShadow = head.castShadow = true;
+    g.add(body, head);
+    for (let k = 1; k <= 3; k++) {
+      const ghost = new THREE.Mesh(ghostGeo, M.ghost);
+      ghost.userData.k = k;
+      g.add(ghost);
+    }
+    peopleGroup.add(g);
+  }
+  people.forEach((p, n) => {
+    const g = peopleGroup.children[n];
+    g.position.copy(V(p.x, p.y));
+    g.children.slice(2).forEach((ghost) => {
+      const k = ghost.userData.k, rr = p.r + 0.1 * k;
+      ghost.visible = forecastOn;
+      ghost.position.set(p.vx * k, PERSON_TALL / 2, -p.vy * k);
+      ghost.scale.set(rr, 1, rr);
+    });
+  });
+}
+
+// The robot, and copies of it where the plan has it in 1-3 s.
+function robotMesh(material) {
+  const g = new THREE.Group();
+  if (shape.climb) {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.28), material);
+    g.add(body);
+    for (const [dx, dz] of [[0.17, 0.17], [-0.17, 0.17], [0.17, -0.17], [-0.17, -0.17]]) {
+      const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.015, 20), material);
+      rotor.position.set(dx, 0.045, dz);
+      g.add(rotor);
+    }
+  } else if (shape.outline) {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.3, 0.3), material);
+    body.position.y = 0.15;
+    g.add(body);
+  } else {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(shape.radius, shape.radius, 0.3, 32), material);
+    body.position.y = 0.15;
+    g.add(body);
+  }
+  // A nose, to see which way it faces.
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.06), M.dark);
+  nose.position.set(shape.outline ? 0.4 : shape.climb ? 0.16 : shape.radius, shape.climb ? 0.03 : 0.3, 0);
+  g.add(nose);
+  g.traverse((o) => { if (o.isMesh) o.castShadow = material !== M.planGhost; });
+  return g;
+}
+let robotObj = null;
+const ghosts = [];
+function buildRobot() {
+  if (robotObj) scene.remove(robotObj);
+  robotObj = robotMesh(M.robot);
+  scene.add(robotObj);
+  ghosts.splice(0).forEach((g) => scene.remove(g));
+  for (let k = 0; k < 3; k++) { const g = robotMesh(M.planGhost); g.visible = false; ghosts.push(g); scene.add(g); }
+  showPlan();
+}
+function placeObj(o, x, y, z, th) {
+  o.position.copy(V(x, y, shape.climb ? z : 0));
+  o.rotation.y = th;
+}
+
+let planLine = null;
+function showPlan() {
+  if (planLine) { scene.remove(planLine); planLine.geometry.dispose(); planLine = null; }
+  if (!plan || plan.pts.length < 2) return;
+  const lift = shape.climb ? 0 : 0.02;
+  const pts = plan.pts.map(([, x, y, z]) => V(x, y, (shape.climb ? z : 0) + lift));
+  planLine = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0), pts.length * 3, 0.025, 6), M.robot);
+  scene.add(planLine);
+}
+
+const goalMark = new THREE.Group();
+scene.add(goalMark);
+const aimMark = new THREE.Mesh(new THREE.OctahedronGeometry(0.08), M.goal);
+scene.add(aimMark);
+let goalKey = "";
+function showGoal() {
+  const key = JSON.stringify([goal, $("shape").value]);
+  if (key === goalKey) return;
+  goalKey = key;
+  goalMark.clear();
+  if (!goal) return;
+  const gz = shape.climb ? goal[3] ?? flyZ() : 0;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.025, 8, 32), M.goal);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = gz + 0.02;
+  goalMark.add(ring);
+  if (shape.climb) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, gz, 6), M.goal);
+    pole.position.y = gz / 2;
+    goalMark.add(pole);
+  }
+  if (goal[2] != null && shape.outline) {
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.25, 12), M.goal);
+    arrow.rotation.z = -Math.PI / 2;
+    const holder = new THREE.Group();
+    arrow.position.x = 0.35;
+    holder.add(arrow);
+    holder.rotation.y = goal[2];
+    holder.position.y = 0.05;
+    goalMark.add(holder);
+  }
+  goalMark.position.copy(V(goal[0], goal[1]));
+}
+
+// A line for the person being drawn.
+const dragLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: css("--person") }));
+scene.add(dragLine);
+
+function resize() {
+  const w = stage.clientWidth;
+  const h = Math.max(320, Math.min(w * 0.62, window.innerHeight * 0.72));
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+function draw() {
+  if (mapDirty) buildWalls();
+  syncPeople();
+  placeObj(robotObj, robot.x, robot.y, robot.z, robot.th);
+  robotObj.traverse((o) => { if (o.isMesh && o.material !== M.dark) o.material = stats.touching ? M.contact : M.robot; });
+  ghosts.forEach((g, k) => {
+    g.visible = !!plan;
+    if (!plan) return;
+    const [x, y, z, i] = at(plan, t + k + 1);
+    const th = shape.outline && plan.facing ? plan.facing[i] ?? robot.th : robot.th;
+    placeObj(g, x, y, z, th);
+  });
+  const aim = plan && plan.aim;
+  aimMark.visible = !!(aim && goal && Math.hypot(aim[0] - goal[0], aim[1] - goal[1]) > 0.3);
+  if (aimMark.visible) aimMark.position.copy(V(aim[0], aim[1], (shape.climb ? robot.z : 0) + 0.5));
+  aimMark.rotation.y += 0.03;
+  showGoal();
+  if (drag && drag.kind === "person") {
+    dragLine.visible = true;
+    dragLine.geometry.setFromPoints([V(drag.x0, drag.y0, 0.05), V(drag.x, drag.y, 0.05)]);
+  } else dragLine.visible = false;
+  controls.update();
+  renderer.render(scene, camera);
+
+  const ms = stats.msWay.length ? stats.msWay : stats.ms.slice(-20);
+  $("contacts").textContent = stats.contacts;
+  $("closest").textContent = isFinite(stats.closest) ? Math.max(0, stats.closest).toFixed(2) + " m" : "–";
+  $("arrived").textContent = stats.arrived != null ? stats.arrived.toFixed(1) + " s" : "–";
+  $("ms").textContent = ms.length ? (ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(0) + " ms" : "–";
+  $("clock").textContent = t.toFixed(1) + " s";
+  $("height").textContent = shape.climb ? robot.z.toFixed(2) + " m" : "on the floor";
+}
+
 // ---------------------------------------------------------------- loop
 
-let lastReplan = -1, last = performance.now();
+let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000) * Number($("rate").value);
   last = now;
@@ -247,7 +565,7 @@ function frame(now) {
     stepPeople(dt);
     stepRobot(dt);
     score();
-    if (t - lastReplan >= REPLAN_S && !pending && !(stats.arrived != null && !people.length)) {
+    if (t - lastReplan >= REPLAN_S && !pending) {
       lastReplan = t;
       requestPlan();
     }
@@ -256,158 +574,56 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// ---------------------------------------------------------------- drawing
-
-let scale = 60;
-function resize() {
-  // The whole floor in view: no wider than the page, no taller than 70% of it.
-  scale = Math.min(canvas.parentElement.clientWidth / W, (0.7 * window.innerHeight) / H);
-  const w = W * scale;
-  const dpr = window.devicePixelRatio || 1;
-  canvas.style.width = w + "px";
-  canvas.style.height = H * scale + "px";
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(H * scale * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-}
-const X = (x) => x * scale, Y = (y) => (H - y) * scale;
-const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-
-function drawRobotShape(x, y, th, fill, stroke) {
-  ctx.beginPath();
-  if (shape.outline) {
-    const c = Math.cos(th), s = Math.sin(th);
-    shape.outline.forEach(([px, py], k) => {
-      const wx = x + c * px - s * py, wy = y + s * px + c * py;
-      k ? ctx.lineTo(X(wx), Y(wy)) : ctx.moveTo(X(wx), Y(wy));
-    });
-    ctx.closePath();
-  } else ctx.arc(X(x), Y(y), shape.radius * scale, 0, Math.PI * 2);
-  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.stroke(); }
-}
-
-function draw() {
-  const W_ = canvas.width, H_ = canvas.height;
-  ctx.fillStyle = css("--floor");
-  ctx.fillRect(0, 0, W_, H_);
-  ctx.fillStyle = css("--wall");
-  for (let j = 0; j < GH; j++)
-    for (let i = 0; i < GW; i++)
-      if (occ[j * GW + i]) ctx.fillRect(X(i * CELL), Y((j + 1) * CELL), CELL * scale + 0.5, CELL * scale + 0.5);
-
-  const forecastOn = $("mode").value === "forecast";
-  // People: now, and where the planner expects them in 1, 2, 3 s.
-  for (const p of people) {
-    ctx.strokeStyle = css("--route");
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.moveTo(X(p.a[0]), Y(p.a[1])); ctx.lineTo(X(p.b[0]), Y(p.b[1])); ctx.stroke();
-    ctx.setLineDash([]);
-    if (forecastOn)
-      for (let k = 1; k <= 3; k++) {
-        ctx.beginPath();
-        ctx.arc(X(p.x + p.vx * k), Y(p.y + p.vy * k), (p.r + 0.1 * k) * scale, 0, Math.PI * 2);
-        ctx.fillStyle = css("--person-ghost");
-        ctx.fill();
-      }
-    ctx.beginPath();
-    ctx.arc(X(p.x), Y(p.y), p.r * scale, 0, Math.PI * 2);
-    ctx.fillStyle = css("--person");
-    ctx.fill();
-  }
-
-  // The plan, and where it has the robot in 1, 2, 3 s.
-  if (plan) {
-    ctx.strokeStyle = css("--plan");
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    plan.pts.forEach(([, x, y], k) => (k ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))));
-    ctx.stroke();
-    for (let k = 1; k <= 3; k++) {
-      const [x, y, i] = at(plan, t + k);
-      const th = shape.outline && plan.facing ? plan.facing[i] ?? robot.th : robot.th;
-      drawRobotShape(x, y, th, null, css("--plan"));
-    }
-  }
-
-  if (plan && plan.aim && goal && Math.hypot(plan.aim[0] - goal[0], plan.aim[1] - goal[1]) > 0.2) {
-    // Where this plan aims: 4 m along the route around the walls.
-    const [ax, ay] = plan.aim;
-    ctx.strokeStyle = css("--goal");
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(X(ax) - 5, Y(ay) - 5); ctx.lineTo(X(ax) + 5, Y(ay) + 5);
-    ctx.moveTo(X(ax) + 5, Y(ay) - 5); ctx.lineTo(X(ax) - 5, Y(ay) + 5);
-    ctx.stroke();
-  }
-  if (goal) {
-    ctx.strokeStyle = css("--goal");
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(X(goal[0]), Y(goal[1]), 0.15 * scale, 0, Math.PI * 2); ctx.stroke();
-    if (goal[2] != null) {
-      ctx.beginPath(); ctx.moveTo(X(goal[0]), Y(goal[1]));
-      ctx.lineTo(X(goal[0] + 0.4 * Math.cos(goal[2])), Y(goal[1] + 0.4 * Math.sin(goal[2]))); ctx.stroke();
-    }
-  }
-
-  drawRobotShape(robot.x, robot.y, robot.th, stats.touching ? css("--contact") : css("--robot"), null);
-  ctx.strokeStyle = css("--floor");
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(X(robot.x), Y(robot.y));
-  ctx.lineTo(X(robot.x + 0.2 * Math.cos(robot.th)), Y(robot.y + 0.2 * Math.sin(robot.th))); ctx.stroke();
-
-  if (drag && drag.kind === "person") {
-    ctx.strokeStyle = css("--person"); ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.moveTo(X(drag.x0), Y(drag.y0)); ctx.lineTo(X(drag.x), Y(drag.y)); ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  const ms = stats.msWay.length ? stats.msWay : stats.ms.slice(-20);
-  $("contacts").textContent = stats.contacts;
-  $("closest").textContent = isFinite(stats.closest) ? Math.max(0, stats.closest).toFixed(2) + " m" : "–";
-  $("arrived").textContent = stats.arrived != null ? stats.arrived.toFixed(1) + " s" : "–";
-  $("ms").textContent = ms.length ? (ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(0) + " ms" : "–";
-  $("clock").textContent = t.toFixed(1) + " s";
-}
-
 // ---------------------------------------------------------------- input
 
+const ray = new THREE.Raycaster();
+const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function world(e) {
-  const r = canvas.getBoundingClientRect();
-  return [(e.clientX - r.left) / scale, H - (e.clientY - r.top) / scale];
+  const r = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = new THREE.Vector3();
+  if (!ray.ray.intersectPlane(ground, hit)) return null;
+  const x = hit.x + W / 2, y = H / 2 - hit.z;
+  return x >= 0 && y >= 0 && x <= W && y <= H ? [x, y] : null;
 }
 
-canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-canvas.addEventListener("pointerdown", (e) => {
-  const [x, y] = world(e);
-  if (e.button === 2) {
-    // Right-click: remove the nearest person.
+const el = renderer.domElement;
+el.addEventListener("contextmenu", (e) => e.preventDefault());
+el.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  const p = world(e);
+  if (!p) return;
+  const [x, y] = p;
+  if (tool === "person" && e.shiftKey) {
+    // Shift-click: remove the nearest person.
     let best = -1, bd = 0.6;
-    people.forEach((p, k) => { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = k; } });
+    people.forEach((q, k) => { const d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; best = k; } });
     if (best >= 0) people.splice(best, 1);
     return;
   }
-  canvas.setPointerCapture(e.pointerId);
+  el.setPointerCapture(e.pointerId);
   drag = { kind: tool, x0: x, y0: y, x, y, erase: e.shiftKey };
   if (tool === "wall") paint(x, y, drag.erase);
 });
-canvas.addEventListener("pointermove", (e) => {
+el.addEventListener("pointermove", (e) => {
   if (!drag) return;
-  [drag.x, drag.y] = world(e);
+  const p = world(e);
+  if (!p) return;
+  [drag.x, drag.y] = p;
   if (drag.kind === "wall") paint(drag.x, drag.y, drag.erase);
 });
-canvas.addEventListener("pointerup", () => {
+el.addEventListener("pointerup", () => {
   if (!drag) return;
   const { kind, x0, y0, x, y } = drag;
   const far = Math.hypot(x - x0, y - y0) > 0.2;
   if (kind === "goal") {
-    goal = [x0, y0, far ? Math.atan2(y - y0, x - x0) : null];
+    goal = [x0, y0, far ? Math.atan2(y - y0, x - x0) : null, shape.climb ? flyZ() : undefined];
     stats.arrived = null; stats.contacts = 0; stats.closest = Infinity; stats.msWay = [];
     plan = nextPlan = null; lastReplan = -1; planId++;
+    showPlan();
   } else if (kind === "person" && far) {
-    const p = person(x0, y0, x, y, Number($("pspeed").value), 0);
-    p.s0 = 0;
-    people.push(p);
+    people.push(person(x0, y0, x, y, Number($("pspeed").value), 0));
   } else if (kind === "robot") {
     start = [x0, y0, far ? Math.atan2(y - y0, x - x0) : 0];
     reset();
@@ -416,7 +632,8 @@ canvas.addEventListener("pointerup", () => {
 });
 
 function paint(x, y, erase) {
-  wall(x - 0.15, y - 0.15, x + 0.15, y + 0.15, erase ? 0 : 1);
+  const z1 = erase ? TOP : Number($("wallh").value);
+  box(x - 0.15, y - 0.15, x + 0.15, y + 0.15, z1, erase ? 0 : 1);
 }
 
 document.querySelectorAll("[data-tool]").forEach((b) =>
@@ -428,12 +645,19 @@ document.querySelectorAll("[data-tool]").forEach((b) =>
 $("scene").addEventListener("change", () => loadScene($("scene").value));
 $("shape").addEventListener("change", reset);
 $("mode").addEventListener("change", reset);
+$("fly").addEventListener("change", () => { if (goal && shape.climb) goal[3] = flyZ(); if (shape.climb) reset(); });
 $("reset").addEventListener("click", reset);
 $("pause").addEventListener("click", () => {
   paused = !paused;
   $("pause").textContent = paused ? "Play" : "Pause";
 });
+for (const v of ["top", "angle"])
+  $(v).addEventListener("click", () => { camera.position.set(...VIEWS[v][0]); controls.target.set(...VIEWS[v][1]); });
 window.addEventListener("resize", resize);
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  paletteMaterials(); floor.material = M.floor; mapDirty = true; goalKey = ""; buildRobot();
+  peopleGroup.clear();
+});
 
 for (const [k, s] of Object.entries(SCENES)) {
   const o = document.createElement("option");
@@ -441,5 +665,15 @@ for (const [k, s] of Object.entries(SCENES)) {
   $("scene").appendChild(o);
 }
 resize();
-loadScene("crossing");
+loadScene("counter");
 requestAnimationFrame(frame);
+// For tests: the state, read-only.
+window.demo = {
+  get people() { return people; }, get robot() { return robot; }, get goal() { return goal; }, get stats() { return stats; },
+  occ: () => occ,
+  // Where the floor point (x, y) is on the screen.
+  screen(x, y) {
+    const v = V(x, y).project(camera), r = renderer.domElement.getBoundingClientRect();
+    return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height];
+  },
+};

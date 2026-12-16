@@ -5,8 +5,9 @@ and classical planners competing behind one certifier. Built on
 [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
 
 **Try it in your browser:** [rsasaki0109.github.io/robot-navigation](https://rsasaki0109.github.io/robot-navigation/).
-The space-time planner, compiled to WebAssembly (`web/`): set a goal, drag
-to add people walking, draw walls, back a long robot into a narrow bay, and
+The space-time planner, compiled to WebAssembly (`web/`), in a 3D room: fly
+a drone over people and a counter under the ceiling, set a goal, drag to add
+people walking, draw walls, back a long robot into a narrow bay, and
 switch the people to "obstacles where they are now" (what a costmap holds)
 to compare in the same scene. The robot follows its plan exactly and the
 people do not react to it; see the page for what it leaves out.
