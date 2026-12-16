@@ -933,4 +933,10 @@ fn a_long_robot_backs_into_a_bay_it_must_face_out_of() {
         backed.waypoints.last().unwrap().t_s > nose_in.waypoints.last().unwrap().t_s,
         "turning round before the bay takes longer"
     );
+    // And it says so: facing out (backing) on its way in.
+    let (_, facing) = planner
+        .plan_to_pose_facing(&p, (DVec3::ZERO, 0.0), None, Some((&long, Some(out))))
+        .expect("the same plan, with its facing");
+    assert_eq!(facing.len(), backed.waypoints.len());
+    assert!(facing.last().unwrap().cos() < -0.7, "backs in: {facing:?}");
 }

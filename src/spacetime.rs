@@ -445,6 +445,26 @@ impl SpaceTimeAstar {
         field: Option<&CostField>,
         footprint: Option<(&Footprint, Option<f64>)>,
     ) -> Result<Trajectory3, ForesightError> {
+        self.plan_to_pose_facing(problem, start, field, footprint)
+            .map(|(plan, _)| plan)
+    }
+
+    /// [`Self::plan_to_pose`], with which way the robot faces at each of
+    /// the plan's waypoints (rad), as the search checked its outline: a
+    /// differential drive faces along each move, or against it where it
+    /// backs. A follower that drives each move that way (forward or
+    /// backing) keeps the outline where the plan checked it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::plan`].
+    pub fn plan_to_pose_facing(
+        &self,
+        problem: &NavProblem,
+        start: (DVec3, f64),
+        field: Option<&CostField>,
+        footprint: Option<(&Footprint, Option<f64>)>,
+    ) -> Result<(Trajectory3, Vec<f64>), ForesightError> {
         let fallback = self.fallback_risk_weight_s > 0.0;
         let started = std::time::Instant::now();
         // With the fallback, the search that rejects risk gets half the
@@ -495,6 +515,7 @@ impl SpaceTimeAstar {
             },
             (None, None),
         )
+        .map(|(plan, _)| plan)
     }
 
     /// The search; `soft` is the weight of risk above the threshold, or
@@ -506,7 +527,7 @@ impl SpaceTimeAstar {
         (velocity_mps, heading_rad): (DVec3, f64),
         budget: Budget,
         (field, footprint): (Option<&CostField>, Option<(&Footprint, Option<f64>)>),
-    ) -> Result<Trajectory3, ForesightError> {
+    ) -> Result<(Trajectory3, Vec<f64>), ForesightError> {
         problem.validate()?;
         // Inflate by the robot radius plus half a cell diagonal: a free cell
         // centre is then at least the robot radius from every occupied
@@ -877,40 +898,42 @@ impl SpaceTimeAstar {
     }
 
     /// The plan to `idx`, without the last leg to the goal.
-    fn finish_partial(&self, nodes: &[Node], idx: usize) -> Trajectory3 {
-        let mut rev = Vec::new();
+    fn finish_partial(&self, nodes: &[Node], idx: usize) -> (Trajectory3, Vec<f64>) {
+        let (mut rev, mut facing) = (Vec::new(), Vec::new());
         let mut cur = Some(idx);
         while let Some(i) = cur {
             rev.push(Waypoint3 {
                 t_s: nodes[i].t_s,
                 position_m: nodes[i].pos,
             });
+            facing.push(nodes[i].facing);
             cur = nodes[i].parent;
         }
         rev.reverse();
-        Trajectory3::new(rev)
+        facing.reverse();
+        (Trajectory3::new(rev), facing)
     }
 
-    fn finish(&self, problem: &NavProblem, nodes: &[Node], goal_idx: usize) -> Trajectory3 {
-        let mut rev = Vec::new();
-        let mut cur = Some(goal_idx);
-        while let Some(i) = cur {
-            rev.push(Waypoint3 {
-                t_s: nodes[i].t_s,
-                position_m: nodes[i].pos,
-            });
-            cur = nodes[i].parent;
-        }
-        rev.reverse();
-        let last = rev[rev.len() - 1];
+    fn finish(
+        &self,
+        problem: &NavProblem,
+        nodes: &[Node],
+        goal_idx: usize,
+    ) -> (Trajectory3, Vec<f64>) {
+        let (mut rev, mut facing) = self.finish_partial(nodes, goal_idx);
+        let last = rev.waypoints[rev.waypoints.len() - 1];
         let dt = problem.min_travel_time_s(problem.goal_m - last.position_m);
         if last.position_m.distance(problem.goal_m) > 1e-9 && dt.is_finite() {
-            rev.push(Waypoint3 {
+            let node = &nodes[goal_idx];
+            facing.push(self.facing(node, problem.goal_m, node.heading));
+            let mut w = rev.waypoints;
+            w.push(Waypoint3 {
                 t_s: last.t_s + dt,
                 position_m: problem.goal_m,
             });
+            rev = Trajectory3::new(w);
         }
-        Trajectory3::new(rev)
+        (rev, facing)
     }
 }
 

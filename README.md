@@ -103,7 +103,9 @@ they are now. `robot_navigation` plans in `(x, y, z, t)` instead:
   out, and further on the full check applies. `plan_to_pose` also takes
   the heading to end at: the plan then ends only where the outline can
   turn to it, so a long robot that must face out of a narrow bay backs
-  into it rather than turning round inside. In a test, a 0.8 m x 0.3 m robot
+  into it rather than turning round inside. `plan_to_pose_facing` returns,
+  with the plan, the heading the outline was checked at for each waypoint,
+  so a follower can drive forward or back as the plan does. In a test, a 0.8 m x 0.3 m robot
   drives through a 0.7 m door, which a round robot of the same reach cannot fit.
 - **Learned and classical as peers:** `SpaceTimeAstar`, `StraightLineProposer`
   and `LearnedVelocityProposer` are proposers in one
