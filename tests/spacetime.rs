@@ -862,3 +862,75 @@ fn a_long_robot_with_its_nose_in_a_wall_backs_off_it() {
         }
     }
 }
+
+#[test]
+fn a_long_robot_backs_into_a_bay_it_must_face_out_of() {
+    // A 0.7 m wide bay, 1 m deep (x 2.0-3.0), closed at its end; the goal
+    // in it facing out (-x). A 0.8 m robot that drives in nose first
+    // cannot turn round there: told the heading, it backs in instead.
+    let mut map = VoxelGrid::new(DVec3::ZERO, 0.1, [40, 40, 1]).unwrap();
+    map.fill_box(DVec3::new(2.0, 1.2, 0.0), DVec3::new(3.0, 1.7, 0.1));
+    map.fill_box(DVec3::new(2.0, 2.4, 0.0), DVec3::new(3.0, 2.9, 0.1));
+    map.fill_box(DVec3::new(3.0, 1.2, 0.0), DVec3::new(3.2, 2.9, 0.1));
+    let p = NavProblem {
+        map: Arc::new(map),
+        forecast: Arc::new(ForecastSet::empty(0.0)),
+        start_m: DVec3::new(0.85, 2.05, 0.05),
+        start_t_s: 0.0,
+        goal_m: DVec3::new(2.55, 2.05, 0.05),
+        goal_tolerance_m: 0.05,
+        robot_radius_m: 0.2,
+        limits: KinematicLimits {
+            max_speed_mps: 0.5,
+            max_vertical_speed_mps: 0.0,
+        },
+        risk_threshold: 0.05,
+    };
+    let long = Footprint::rectangle(0.8, 0.3, 0.4);
+    let planner = SpaceTimeAstar {
+        body_limits: Some(robot_navigation::BodyLimits {
+            forward_mps: 0.5,
+            sideways_mps: 0.0,
+            backward_mps: 0.5,
+            turn_rate_rps: 1.5,
+        }),
+        response_s: 0.2,
+        max_duration_s: 60.0,
+        ..SpaceTimeAstar::default()
+    };
+    let out = std::f64::consts::PI;
+    // Which way the robot faces on its last move (as a differential drive:
+    // along it, or against it where it backs).
+    let last_way = |plan: &robot_navigation::Trajectory3| {
+        let w = &plan.waypoints;
+        let d = w[w.len() - 1].position_m - w[w.len() - 2].position_m;
+        d.y.atan2(d.x)
+    };
+    let nose_in = planner
+        .plan_with_footprint(&p, (DVec3::ZERO, 0.0), None, Some(&long))
+        .expect("a plan without the heading");
+    assert!(
+        last_way(&nose_in).cos() > 0.7,
+        "without the heading it drives in"
+    );
+    let backed = planner
+        .plan_to_pose(&p, (DVec3::ZERO, 0.0), None, Some((&long, Some(out))))
+        .expect("a plan that ends facing out");
+    // It moves into the bay (+x) on its last move, so to face out it backs.
+    assert!(
+        last_way(&backed).cos() > 0.7,
+        "still enters the bay going +x"
+    );
+    assert!(
+        !long.hits(&p.map, p.goal_m, out, 0.0),
+        "the goal holds it facing out"
+    );
+    assert!(
+        long.hits(&p.map, p.goal_m, std::f64::consts::FRAC_PI_2, 0.0),
+        "the bay is too narrow to turn round in"
+    );
+    assert!(
+        backed.waypoints.last().unwrap().t_s > nose_in.waypoints.last().unwrap().t_s,
+        "turning round before the bay takes longer"
+    );
+}

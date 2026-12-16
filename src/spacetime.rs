@@ -424,6 +424,27 @@ impl SpaceTimeAstar {
         field: Option<&CostField>,
         footprint: Option<&Footprint>,
     ) -> Result<Trajectory3, ForesightError> {
+        self.plan_to_pose(problem, start, field, footprint.map(|f| (f, None)))
+    }
+
+    /// [`Self::plan_with_footprint`] for a goal with a heading (rad) the
+    /// robot turns to there, where it has one (`Some` in `footprint`'s
+    /// second place): a plan then ends only where the outline can turn to
+    /// it, so a long robot that must face out of a narrow bay backs into it
+    /// (if its `body_limits` let it back), or turns before it, instead of
+    /// arriving nose first and turning round inside. The search then also
+    /// tells states apart by which way they face (in eighths of a turn).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::plan`].
+    pub fn plan_to_pose(
+        &self,
+        problem: &NavProblem,
+        start: (DVec3, f64),
+        field: Option<&CostField>,
+        footprint: Option<(&Footprint, Option<f64>)>,
+    ) -> Result<Trajectory3, ForesightError> {
         let fallback = self.fallback_risk_weight_s > 0.0;
         let started = std::time::Instant::now();
         // With the fallback, the search that rejects risk gets half the
@@ -484,7 +505,7 @@ impl SpaceTimeAstar {
         soft: Option<f64>,
         (velocity_mps, heading_rad): (DVec3, f64),
         budget: Budget,
-        (field, footprint): (Option<&CostField>, Option<&Footprint>),
+        (field, footprint): (Option<&CostField>, Option<(&Footprint, Option<f64>)>),
     ) -> Result<Trajectory3, ForesightError> {
         problem.validate()?;
         // Inflate by the robot radius plus half a cell diagonal: a free cell
@@ -497,9 +518,10 @@ impl SpaceTimeAstar {
         // (`clear`), and in between it is checked at the state's heading.
         let map = problem
             .map
-            .inflated(footprint.map_or(problem.robot_radius_m, Footprint::inscribed_m) + pad);
+            .inflated(footprint.map_or(problem.robot_radius_m, |(f, _)| f.inscribed_m()) + pad);
         let start = (problem.start_m, heading_rad);
-        let mut outline = footprint.map(|f| Outline::new(f, &problem.map, pad, start));
+        let mut outline = footprint.map(|(f, to)| Outline::new(f, &problem.map, pad, (start, to)));
+        let headed = footprint.is_some_and(|(_, to)| to.is_some());
         let start_cell = free_cell(&map, problem.start_m, "start")?;
         let goal_cell = free_cell(&map, problem.goal_m, "goal")?;
         let yielders = Yielders::new(problem, self.give_way_m);
@@ -513,17 +535,11 @@ impl SpaceTimeAstar {
                     .collision_probability(p, problem.robot_radius_m, t)
             }
         };
-        // How long each person has stood, in time buckets, for the closed
-        // set: a branch that made someone wait is not one that did not.
-        let held_key = |held: &Held| {
-            held.iter().fold(0u64, |k, h| {
-                (k << 16) | ((f64::from(*h) / self.time_bucket_s).round() as u64).min(0xffff)
-            })
-        };
         let w = self.heuristic_weight.max(1.0);
         let h = |p: DVec3| w * problem.min_travel_time_s(problem.goal_m - p);
         let t_max = problem.start_t_s + self.max_duration_s;
-        let bucket = |t: f64| ((t - problem.start_t_s) / self.time_bucket_s).round() as i64;
+        let state =
+            |cell, t, held: &Held, facing| self.state_key(problem, headed, (cell, t, held, facing));
 
         let mut nodes = vec![Node {
             cell: start_cell,
@@ -543,7 +559,7 @@ impl SpaceTimeAstar {
         }];
         let mut open = BinaryHeap::new();
         open.push(Reverse((key(h(problem.start_m)), Reverse(0u64), 0usize)));
-        let mut closed: HashSet<([usize; 3], i64, u64), BuildHasherDefault<CellHasher>> =
+        let mut closed: HashSet<([usize; 3], i64, u64, u8), BuildHasherDefault<CellHasher>> =
             HashSet::default();
         let mut expansions = 0usize;
         let started = std::time::Instant::now();
@@ -553,7 +569,7 @@ impl SpaceTimeAstar {
 
         while let Some(Reverse((_, _, idx))) = open.pop() {
             let node = nodes[idx];
-            if !closed.insert((node.cell, bucket(node.t_s), held_key(&node.held))) {
+            if !closed.insert(state(node.cell, node.t_s, &node.held, node.facing)) {
                 continue;
             }
             if self.arrived(problem, outline.as_mut(), &node, goal_cell) {
@@ -588,7 +604,7 @@ impl SpaceTimeAstar {
             for (cell, pos, dt) in self.successors(problem, &map, &node) {
                 let t = node.t_s + dt;
                 let held = held_after(&node.held, &standing, dt);
-                if t > t_max || closed.contains(&(cell, bucket(t), held_key(&held))) {
+                if t > t_max {
                     continue;
                 }
                 let half = held_after(&node.held, &standing, dt * 0.5);
@@ -608,9 +624,10 @@ impl SpaceTimeAstar {
                     (pos, DVec3::ZERO, node.heading)
                 };
                 let facing = self.facing(&node, pos, heading);
-                if outline
-                    .as_mut()
-                    .is_some_and(|o| o.turns(&problem.map, &node, (cell, pos, facing)))
+                if closed.contains(&state(cell, t, &held, facing))
+                    || outline
+                        .as_mut()
+                        .is_some_and(|o| o.turns(&problem.map, &node, (cell, pos, facing)))
                 {
                     continue;
                 }
@@ -649,6 +666,28 @@ impl SpaceTimeAstar {
             }
         }
         Err(ForesightError::NoSolution("search space exhausted".into()))
+    }
+
+    /// A state's key in the closed set: its cell, time bucket, how long
+    /// each person has stood for it (in time buckets: a branch that made
+    /// someone wait is not one that did not) and, with a goal heading
+    /// (`headed`), which way it faces in eighths of a turn.
+    fn state_key(
+        &self,
+        problem: &NavProblem,
+        headed: bool,
+        (cell, t, held, facing): ([usize; 3], f64, &Held, f64),
+    ) -> ([usize; 3], i64, u64, u8) {
+        let held = held.iter().fold(0u64, |k, h| {
+            (k << 16) | ((f64::from(*h) / self.time_bucket_s).round() as u64).min(0xffff)
+        });
+        let faces = if headed {
+            (facing.rem_euclid(std::f64::consts::TAU) / std::f64::consts::FRAC_PI_4) as u8
+        } else {
+            0
+        };
+        let bucket = ((t - problem.start_t_s) / self.time_bucket_s).round() as i64;
+        (cell, bucket, held, faces)
     }
 
     /// The clearance cost per second in `cell`, remembered in `room`.
@@ -760,7 +799,12 @@ impl SpaceTimeAstar {
             return false;
         }
         let facing = self.facing(node, problem.goal_m, node.heading);
-        !outline.is_some_and(|o| o.turns(&problem.map, node, (goal_cell, problem.goal_m, facing)))
+        !outline.is_some_and(|o| {
+            o.turns(&problem.map, node, (goal_cell, problem.goal_m, facing))
+                || o.goal_heading.is_some_and(|to| {
+                    o.sweeps(&problem.map, (goal_cell, problem.goal_m), facing, to)
+                })
+        })
     }
 
     /// Which way a footprint faces after the move from `node` to `pos`,
@@ -965,11 +1009,19 @@ struct Outline<'a> {
     /// See [`Outline::escape`]: the map less those cells, the start, and
     /// how near it (m) a state is checked against that map.
     escape: Option<(VoxelGrid, DVec3, f64)>,
+    /// The heading to turn to at the goal, if any.
+    goal_heading: Option<f64>,
 }
 
 impl<'a> Outline<'a> {
-    fn new(footprint: &'a Footprint, map: &VoxelGrid, pad: f64, start: (DVec3, f64)) -> Self {
+    fn new(
+        footprint: &'a Footprint,
+        map: &VoxelGrid,
+        pad: f64,
+        (start, goal_heading): ((DVec3, f64), Option<f64>),
+    ) -> Self {
         Self {
+            goal_heading,
             footprint,
             clear: map.inflated(footprint.circumscribed_m() + pad),
             pad,
@@ -1018,23 +1070,26 @@ impl<'a> Outline<'a> {
         from: &Node,
         (cell, at, facing): ([usize; 3], DVec3, f64),
     ) -> bool {
-        use std::f64::consts::{PI, TAU};
-        if from.parent.is_some() {
-            let (from_cell, from_at, was) = (from.cell, from.pos, from.facing);
-            let turn = (facing - was + PI).rem_euclid(TAU) - PI;
-            let steps = (turn.abs() / (TAU / 72.0)).ceil() as usize;
-            if (1..steps).any(|k| {
-                self.hits(
-                    map,
-                    from_cell,
-                    from_at,
-                    was + turn * k as f64 / steps as f64,
-                )
-            }) {
-                return true;
-            }
+        if from.parent.is_some() && self.sweeps(map, (from.cell, from.pos), from.facing, facing) {
+            return true;
         }
         self.hits(map, cell, at, facing)
+    }
+
+    /// Whether the outline hits anything turning on the spot at `at` from
+    /// facing `was` to `to` the short way round (in steps of 5 degrees,
+    /// both ends included).
+    fn sweeps(
+        &mut self,
+        map: &VoxelGrid,
+        (cell, at): ([usize; 3], DVec3),
+        was: f64,
+        to: f64,
+    ) -> bool {
+        use std::f64::consts::{PI, TAU};
+        let turn = (to - was + PI).rem_euclid(TAU) - PI;
+        let steps = (turn.abs() / (TAU / 72.0)).ceil() as usize;
+        (1..=steps).any(|k| self.hits(map, cell, at, was + turn * k as f64 / steps as f64))
     }
 
     /// How much of `clearance_m` the outline lacks at `at` facing `facing`

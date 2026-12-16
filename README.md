@@ -100,7 +100,10 @@ they are now. `robot_navigation` plans in `(x, y, z, t)` instead:
   cost does for its footprint. A start whose outline already touches a
   wall (a swinging load, a pose that jumped) is not a dead end: near the
   start, the walls under that outline are ignored so the plan can back
-  out, and further on the full check applies. In a test, a 0.8 m x 0.3 m robot
+  out, and further on the full check applies. `plan_to_pose` also takes
+  the heading to end at: the plan then ends only where the outline can
+  turn to it, so a long robot that must face out of a narrow bay backs
+  into it rather than turning round inside. In a test, a 0.8 m x 0.3 m robot
   drives through a 0.7 m door, which a round robot of the same reach cannot fit.
 - **Learned and classical as peers:** `SpaceTimeAstar`, `StraightLineProposer`
   and `LearnedVelocityProposer` are proposers in one
