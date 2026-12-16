@@ -1,0 +1,36 @@
+// Runs the planner (nav.wasm) off the page's thread: {map} sets the map,
+// {plan} plans and posts back {plan, facing, ms} or {error, ms}.
+let ex = null;
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const ready = WebAssembly.instantiateStreaming(fetch("nav.wasm"), {}).then((m) => {
+  ex = m.instance.exports;
+});
+
+function call(fn, obj) {
+  const bytes = enc.encode(JSON.stringify(obj));
+  const p = ex.alloc(bytes.length);
+  new Uint8Array(ex.memory.buffer, p, bytes.length).set(bytes);
+  const r = ex[fn](p, bytes.length);
+  ex.dealloc(p, bytes.length);
+  return r;
+}
+
+onmessage = async (e) => {
+  await ready;
+  const { kind, id, body } = e.data;
+  if (kind === "map") {
+    call("set_map", body);
+    return;
+  }
+  const t0 = performance.now();
+  const r = BigInt.asUintN(64, BigInt(call("plan", body)));
+  const ptr = Number(r >> 32n);
+  const len = Number(r & 0xffffffffn);
+  const text = dec.decode(new Uint8Array(ex.memory.buffer, ptr, len).slice());
+  ex.dealloc(ptr, len);
+  const reply = JSON.parse(text);
+  reply.ms = performance.now() - t0;
+  reply.id = id;
+  postMessage(reply);
+};

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Space-time navigation demo</title>
+<meta name="description" content="robot-navigation's space-time planner, compiled to WebAssembly: set a goal, add people, draw walls, and watch the robot plan around where people will be.">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #5d6677; --line: #d9dde4;
+    --floor: #fbfbfc; --wall: #3b4252; --route: #c5cad3;
+    --person: #d9534f; --person-ghost: rgba(217, 83, 79, 0.13);
+    --robot: #2f6fdf; --plan: #2f6fdf; --goal: #1f9d55; --contact: #f0a020; --accent: #2f6fdf;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151b; --panel: #1a1e26; --text: #e6e9ef; --muted: #9aa3b2; --line: #2c323d;
+      --floor: #161a21; --wall: #8b95a7; --route: #343b47;
+      --person: #ef6b66; --person-ghost: rgba(239, 107, 102, 0.16);
+      --robot: #5b93f5; --plan: #5b93f5; --goal: #3ccb7f; --contact: #f5b540; --accent: #5b93f5;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12151b; --panel: #1a1e26; --text: #e6e9ef; --muted: #9aa3b2; --line: #2c323d;
+    --floor: #161a21; --wall: #8b95a7; --route: #343b47;
+    --person: #ef6b66; --person-ghost: rgba(239, 107, 102, 0.16);
+    --robot: #5b93f5; --plan: #5b93f5; --goal: #3ccb7f; --contact: #f5b540; --accent: #5b93f5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  p.lede { margin: 0 0 16px; color: var(--muted); max-width: 70ch; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  label { color: var(--muted); font-size: 0.85rem; }
+  select, button, input[type=range] { font: inherit; font-size: 0.9rem; }
+  select, button { background: var(--bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .stage { display: flex; justify-content: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  canvas { display: block; touch-action: none; cursor: crosshair; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 10px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  .stat b { display: block; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 0.8rem; }
+  #status { color: var(--contact); min-height: 1.5em; margin: 6px 0 0; font-size: 0.9rem; }
+  details { margin-top: 16px; color: var(--muted); }
+  details p, details li { max-width: 75ch; }
+  .key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Space-time navigation</h1>
+  <p class="lede">The planner from <a href="https://github.com/rsasaki0109/robot-navigation">robot-navigation</a>, compiled to WebAssembly and running in your browser. It plans in space and time, around where people will be rather than where they are now. Click to set a goal, drag to add someone walking, and switch to “where they are now” to see a costmap-style planner in the same scene.</p>
+
+  <div class="bar">
+    <div class="group"><label for="scene">Scene</label><select id="scene"></select></div>
+    <div class="group"><label for="mode">People are</label>
+      <select id="mode">
+        <option value="forecast">forecast: where they will be</option>
+        <option value="now">obstacles where they are now</option>
+      </select></div>
+    <div class="group"><label for="shape">Robot</label>
+      <select id="shape"><option value="round">round, 0.5 m</option><option value="long">long, 0.8 × 0.3 m</option></select></div>
+    <div class="group">
+      <button data-tool="goal" aria-pressed="true" title="Click: goal. Drag: goal with a heading.">Goal</button>
+      <button data-tool="person" aria-pressed="false" title="Drag from A to B: someone walking back and forth">Person</button>
+      <button data-tool="wall" aria-pressed="false" title="Drag to draw; Shift-drag to erase">Wall</button>
+      <button data-tool="robot" aria-pressed="false" title="Click: move the robot's start">Start</button>
+    </div>
+    <div class="group"><button id="pause">Pause</button><button id="reset">Restart</button></div>
+  </div>
+  <div class="bar">
+    <div class="group"><label for="speed">Robot speed</label>
+      <select id="speed"><option>0.6</option><option selected>1.0</option><option>1.4</option></select><label>m/s</label></div>
+    <div class="group"><label for="pspeed">New person's speed</label>
+      <select id="pspeed"><option>0.6</option><option selected>1.0</option><option>1.4</option></select><label>m/s</label></div>
+    <div class="group"><label for="budget">Search budget</label>
+      <select id="budget"><option value="20000">20k</option><option value="60000" selected>60k</option><option value="150000">150k</option></select><label>expansions</label></div>
+    <div class="group"><label for="rate">Sim rate</label>
+      <select id="rate"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></div>
+  </div>
+
+  <div class="stage"><canvas id="view" aria-label="Top-down view of the floor, people and robot"></canvas></div>
+  <p id="status" role="status"></p>
+
+  <div class="stats">
+    <div class="stat"><b id="contacts">0</b><span>contacts on the way</span></div>
+    <div class="stat"><b id="closest">–</b><span>closest to anyone on the way</span></div>
+    <div class="stat"><b id="arrived">–</b><span>reached the goal at</span></div>
+    <div class="stat"><b id="ms">–</b><span>time to plan (mean, on the way)</span></div>
+    <div class="stat"><b id="clock">0.0 s</b><span>sim time</span></div>
+  </div>
+
+  <details>
+    <summary>What you are looking at</summary>
+    <p><span class="key" style="background:var(--person)"></span>People walk back and forth along their dashed lines; the faint discs are where the planner expects them in 1, 2 and 3 s (walking on at their current velocity, the uncertainty growing). It does not know their routes or when they turn.</p>
+    <p><span class="key" style="background:var(--robot)"></span>The robot re-plans every 0.3 s with <code>SpaceTimeAstar</code> from its current pose; the outlines along the line are where the plan has it in 1, 2 and 3 s. With the long robot the plan checks its outline against the walls at each heading, and a goal dragged with a heading is reached facing that way.</p>
+    <p>When the goal is more than 4 m away by the route around the walls (a breadth-first distance over the map, people left out), each plan aims at the point 4 m along that route, marked ×, and the goal's heading applies once it aims at the goal itself: the space-time search, led by straight-line distance, would otherwise spend its budget in dead ends.</p>
+    <p>“Obstacles where they are now” gives the same planner the same people standing still with no uncertainty: what a costmap holds. It still re-plans every 0.3 s.</p>
+    <p>Limits: the robot follows its plan exactly (no dynamics, no sensing: everyone's position is known), people do not react to the robot and walk their lines through any wall you draw, and the search stops at the budget with the best partial plan. Planning time is your browser's.</p>
+  </details>
+</main>
+<script src="sim.js"></script>
+</body>
+</html>

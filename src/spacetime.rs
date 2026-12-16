@@ -205,6 +205,30 @@ impl Default for SpaceTimeAstar {
     }
 }
 
+/// Time since the search started, for `max_search_s`. In a browser
+/// (`wasm32`, where `std::time::Instant` panics) it reads 0: the search is
+/// then bounded by `max_expansions` alone.
+struct Stopwatch {
+    #[cfg(not(target_arch = "wasm32"))]
+    at: std::time::Instant,
+}
+
+impl Stopwatch {
+    fn start() -> Self {
+        Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            at: std::time::Instant::now(),
+        }
+    }
+
+    fn elapsed_s(&self) -> f64 {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.at.elapsed().as_secs_f64();
+        #[cfg(target_arch = "wasm32")]
+        0.0
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Node {
     cell: [usize; 3],
@@ -466,7 +490,7 @@ impl SpaceTimeAstar {
         footprint: Option<(&Footprint, Option<f64>)>,
     ) -> Result<(Trajectory3, Vec<f64>), ForesightError> {
         let fallback = self.fallback_risk_weight_s > 0.0;
-        let started = std::time::Instant::now();
+        let started = Stopwatch::start();
         // With the fallback, the search that rejects risk gets half the
         // time and gives no partial plan: the least-risk one gets the rest.
         let first = Budget {
@@ -481,7 +505,7 @@ impl SpaceTimeAstar {
             Err(ForesightError::NoSolution(_)) if fallback => {
                 let rest = Budget {
                     search_s: if self.max_search_s > 0.0 {
-                        (self.max_search_s - started.elapsed().as_secs_f64()).max(1e-6)
+                        (self.max_search_s - started.elapsed_s()).max(1e-6)
                     } else {
                         0.0
                     },
@@ -583,7 +607,7 @@ impl SpaceTimeAstar {
         let mut closed: HashSet<([usize; 3], i64, u64, u8), BuildHasherDefault<CellHasher>> =
             HashSet::default();
         let mut expansions = 0usize;
-        let started = std::time::Instant::now();
+        let started = Stopwatch::start();
         let mut room: CellMap<f64> = HashMap::default();
         // The explored state nearest the goal: (heuristic, -g, index).
         let mut nearest: Option<(f64, f64, usize)> = None;
@@ -599,7 +623,7 @@ impl SpaceTimeAstar {
             expansions += 1;
             let out_of_time = budget.search_s > 0.0
                 && expansions.is_multiple_of(64)
-                && started.elapsed().as_secs_f64() > budget.search_s;
+                && started.elapsed_s() > budget.search_s;
             if expansions > self.max_expansions || out_of_time {
                 if let (true, Some((_, _, best))) = (budget.partial, nearest) {
                     if best != 0 {

@@ -1,0 +1,378 @@
+//! The space-time planner as a WebAssembly module for the browser demo
+//! (`www/`). No bindings generator: JSON in and out through linear memory.
+//!
+//! - `alloc(len)` / `dealloc(ptr, len)`: buffers the page writes into.
+//! - `set_map(ptr, len)`: `{"width", "height", "cell", "origin": [x, y],
+//!   "occupied": [cell index, ...]}` (row-major, x fastest), kept until
+//!   the next call.
+//! - `plan(ptr, len)`: `{"start": [x, y, heading], "goal": [x, y] or
+//!   [x, y, heading], "t": s, "radius", "speed", "people": [[x, y, vx, vy,
+//!   radius]], "sigma_growth", "footprint": [[x, y], ...] or null,
+//!   "limits": [forward, sideways, backward m/s, turn rad/s] or absent
+//!   (a body that moves any way), "expansions"}`; returns `(ptr << 32) | len` of `{"plan": [[t, x, y]],
+//!   "facing": [rad], "expansions"}` or `{"error": "..."}`, which the page
+//!   reads and then frees with `dealloc`.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use glam::DVec3;
+use robot_foresight::{AgentForecast, ForecastSet, TimedState, TrajectoryMode};
+use robot_navigation::{
+    BodyLimits, Footprint, KinematicLimits, NavProblem, SpaceTimeAstar, VoxelGrid,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+/// The height every point is planned at: the middle of the one layer.
+const Z: f64 = 0.05;
+
+/// How far along the route around the walls the planner aims (m), when
+/// the goal is further than that.
+const AHEAD_M: f64 = 4.0;
+
+/// What a route's distances are for: the map, the goal cell, the clearance
+/// in cells.
+type RouteKey = (usize, usize, i64);
+
+thread_local! {
+    static MAP: RefCell<Option<Arc<VoxelGrid>>> = const { RefCell::new(None) };
+    /// Distances to the goal around the walls: (map, goal cell, clearance
+    /// in cells) they are for, and one per cell (infinite: no way).
+    static ROUTE: RefCell<Option<(RouteKey, Vec<f64>)>> = const { RefCell::new(None) };
+}
+
+#[derive(Deserialize)]
+struct MapIn {
+    width: usize,
+    height: usize,
+    cell: f64,
+    origin: [f64; 2],
+    occupied: Vec<usize>,
+}
+
+#[derive(Deserialize)]
+struct PlanIn {
+    start: [f64; 3],
+    goal: Vec<f64>,
+    t: f64,
+    radius: f64,
+    speed: f64,
+    people: Vec<[f64; 5]>,
+    sigma_growth: f64,
+    footprint: Option<Vec<[f64; 2]>>,
+    #[serde(default)]
+    limits: Option<[f64; 4]>,
+    expansions: usize,
+}
+
+/// A buffer of `len` bytes for the page to fill.
+#[no_mangle]
+pub extern "C" fn alloc(len: usize) -> *mut u8 {
+    let mut buf = Vec::<u8>::with_capacity(len.max(1));
+    let ptr = buf.as_mut_ptr();
+    std::mem::forget(buf);
+    ptr
+}
+
+/// Frees a buffer from [`alloc`] or a reply from [`plan`].
+///
+/// # Safety
+///
+/// `ptr` and `len` must be a buffer this module handed out, freed once.
+#[no_mangle]
+pub unsafe extern "C" fn dealloc(ptr: *mut u8, len: usize) {
+    drop(Vec::from_raw_parts(ptr, 0, len.max(1)));
+}
+
+/// Reads the page's JSON, `len` bytes at `ptr`.
+unsafe fn input<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
+    std::slice::from_raw_parts(ptr, len)
+}
+
+/// Hands `reply` to the page: `(ptr << 32) | len`.
+fn output(reply: &Value) -> u64 {
+    let mut bytes = reply.to_string().into_bytes();
+    bytes.shrink_to_fit();
+    let (ptr, len) = (bytes.as_mut_ptr() as u64, bytes.len() as u64);
+    // The page frees it with `dealloc(ptr, len)`: capacity == len.
+    std::mem::forget(bytes);
+    (ptr << 32) | len
+}
+
+/// Sets the static map. Returns 0, or 1 if the JSON is not a map.
+///
+/// # Safety
+///
+/// `ptr` and `len` must be a buffer from [`alloc`] the page has filled.
+#[no_mangle]
+pub unsafe extern "C" fn set_map(ptr: *const u8, len: usize) -> u32 {
+    let Ok(m) = serde_json::from_slice::<MapIn>(input(ptr, len)) else {
+        return 1;
+    };
+    let origin = DVec3::new(m.origin[0], m.origin[1], 0.0);
+    let Ok(mut grid) = VoxelGrid::new(origin, m.cell, [m.width, m.height, 1]) else {
+        return 1;
+    };
+    for i in m.occupied {
+        if i < m.width * m.height {
+            grid.set_occupied_cell([i % m.width, i / m.width, 0], true);
+        }
+    }
+    MAP.with(|map| *map.borrow_mut() = Some(Arc::new(grid)));
+    ROUTE.with(|r| *r.borrow_mut() = None);
+    0
+}
+
+/// Plans from the page's query; see the module docs.
+///
+/// # Safety
+///
+/// `ptr` and `len` must be a buffer from [`alloc`] the page has filled.
+#[no_mangle]
+pub unsafe extern "C" fn plan(ptr: *const u8, len: usize) -> u64 {
+    let reply = match serde_json::from_slice::<PlanIn>(input(ptr, len)) {
+        Ok(q) => answer(&q),
+        Err(e) => json!({ "error": e.to_string() }),
+    };
+    output(&reply)
+}
+
+fn answer(q: &PlanIn) -> Value {
+    let Some(map) = MAP.with(|map| map.borrow().clone()) else {
+        return json!({ "error": "no map" });
+    };
+    if q.goal.len() < 2 {
+        return json!({ "error": "goal needs x and y" });
+    }
+    // Clearance for the route: the robot's radius, or its outline's
+    // inscribed one (the outline itself is checked by the planner).
+    let clear_m = q.footprint.as_ref().map_or(q.radius, |points_m| {
+        Footprint {
+            points_m: points_m.clone(),
+        }
+        .inscribed_m()
+    });
+    let aim = waypoint(
+        &map,
+        [q.start[0], q.start[1]],
+        [q.goal[0], q.goal[1]],
+        clear_m,
+    );
+    let goal = aim.unwrap_or([q.goal[0], q.goal[1]]);
+    let problem = NavProblem {
+        map,
+        forecast: Arc::new(forecast(q)),
+        start_m: DVec3::new(q.start[0], q.start[1], Z),
+        start_t_s: q.t,
+        goal_m: DVec3::new(goal[0], goal[1], Z),
+        goal_tolerance_m: 0.1,
+        robot_radius_m: q.radius,
+        limits: KinematicLimits {
+            max_speed_mps: q.speed,
+            max_vertical_speed_mps: 0.0,
+        },
+        risk_threshold: 0.05,
+    };
+    let planner = SpaceTimeAstar {
+        max_duration_s: 40.0,
+        max_expansions: q.expansions,
+        fallback_risk_weight_s: 50.0,
+        partial_on_budget: true,
+        clearance_m: 0.1,
+        body_limits: q.limits.map(|[f, s, b, turn]| BodyLimits {
+            forward_mps: f,
+            sideways_mps: s,
+            backward_mps: b,
+            turn_rate_rps: turn,
+        }),
+        // With limits, the body's heading follows its moves with a lag:
+        // without one (0) the planner takes each move's direction for the
+        // heading, and a body backs for one step only.
+        response_s: if q.limits.is_some() { 0.2 } else { 0.0 },
+        ..SpaceTimeAstar::default()
+    };
+    let outline = q.footprint.clone().map(|points_m| Footprint { points_m });
+    // The goal's heading only when planning to the goal itself.
+    let heading = q.goal.get(2).copied().filter(|_| aim.is_none());
+    let footprint = outline.as_ref().map(|f| (f, heading));
+    match planner.plan_to_pose_facing(&problem, (DVec3::ZERO, q.start[2]), None, footprint) {
+        Ok((tr, facing)) => json!({
+            "plan": tr
+                .waypoints
+                .iter()
+                .map(|w| [w.t_s, w.position_m.x, w.position_m.y])
+                .collect::<Vec<_>>(),
+            "facing": facing,
+            "aim": goal,
+        }),
+        Err(e) => json!({ "error": e.to_string() }),
+    }
+}
+
+/// Each person walking on at their velocity, the uncertainty growing by
+/// `sigma_growth` m/s.
+fn forecast(q: &PlanIn) -> ForecastSet {
+    ForecastSet {
+        created_at_s: q.t,
+        horizon_s: 20.0,
+        agents: q
+            .people
+            .iter()
+            .enumerate()
+            .map(|(i, &[x, y, vx, vy, r])| AgentForecast {
+                agent_id: i as u64,
+                radius_m: r,
+                half_height_m: 0.0,
+                sigma0_m: 0.05,
+                sigma_growth_mps: q.sigma_growth,
+                modes: vec![TrajectoryMode {
+                    probability: 1.0,
+                    states: vec![TimedState {
+                        t_s: q.t,
+                        position_m: DVec3::new(x, y, Z),
+                        velocity_mps: DVec3::new(vx, vy, 0.0),
+                    }],
+                }],
+            })
+            .collect(),
+    }
+}
+
+/// Where to aim when the goal is more than [`AHEAD_M`] away by the route
+/// around the walls (the space-time search, guided by straight-line
+/// distance, can spend its budget in a dead end): [`AHEAD_M`] along that
+/// route. `None`: aim at the goal (near it, or no route).
+fn waypoint(map: &VoxelGrid, start: [f64; 2], goal: [f64; 2], clear_m: f64) -> Option<[f64; 2]> {
+    let [w, h, _] = map.dims();
+    let cell = map.resolution_m();
+    let o = map.origin_m();
+    let at = |p: [f64; 2]| {
+        let (i, j) = (((p[0] - o.x) / cell).floor(), ((p[1] - o.y) / cell).floor());
+        (i >= 0.0 && j >= 0.0 && (i as usize) < w && (j as usize) < h)
+            .then(|| j as usize * w + i as usize)
+    };
+    let (s, g) = (at(start)?, at(goal)?);
+    let reach = (clear_m / cell).ceil() as i64;
+    let key = (
+        MAP.with(|m| m.borrow().as_ref().map_or(0, |m| Arc::as_ptr(m) as usize)),
+        g,
+        reach,
+    );
+    let dist = ROUTE.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.as_ref().is_none_or(|(k, _)| *k != key) {
+            *r = Some((key, distances(map, g, reach)));
+        }
+        r.as_ref().map(|(_, d)| d.clone())
+    })?;
+    // From the start (or the free cell nearest it), downhill.
+    let near = |c: usize| {
+        let (ci, cj) = ((c % w) as i64, (c / w) as i64);
+        (-reach..=reach)
+            .flat_map(|dj| (-reach..=reach).map(move |di| (ci + di, cj + dj)))
+            .filter(|&(i, j)| i >= 0 && j >= 0 && (i as usize) < w && (j as usize) < h)
+            .map(|(i, j)| j as usize * w + i as usize)
+            .min_by(|&a, &b| dist[a].total_cmp(&dist[b]))
+    };
+    let mut c = if dist[s].is_finite() { s } else { near(s)? };
+    if !dist[c].is_finite() || dist[c] * cell <= AHEAD_M {
+        return None;
+    }
+    let mut walked = 0.0;
+    while walked < AHEAD_M && dist[c] > 0.0 {
+        let (ci, cj) = ((c % w) as i64, (c / w) as i64);
+        let next = steps()
+            .map(|(di, dj, _)| (ci + di, cj + dj))
+            .filter(|&(i, j)| i >= 0 && j >= 0 && (i as usize) < w && (j as usize) < h)
+            .map(|(i, j)| j as usize * w + i as usize)
+            .min_by(|&a, &b| dist[a].total_cmp(&dist[b]))?;
+        if dist[next] >= dist[c] {
+            break;
+        }
+        walked += (dist[c] - dist[next]) * cell;
+        c = next;
+    }
+    let p = map.cell_center([c % w, c / w, 0]);
+    Some([p.x, p.y])
+}
+
+/// The 8 neighbours and the step's length in cells.
+fn steps() -> impl Iterator<Item = (i64, i64, f64)> {
+    [
+        (-1, -1),
+        (0, -1),
+        (1, -1),
+        (-1, 0),
+        (1, 0),
+        (-1, 1),
+        (0, 1),
+        (1, 1),
+    ]
+    .into_iter()
+    .map(|(i, j)| {
+        (
+            i,
+            j,
+            if i != 0 && j != 0 {
+                std::f64::consts::SQRT_2
+            } else {
+                1.0
+            },
+        )
+    })
+}
+
+/// Each cell's distance (in cells) to `goal` over cells at least `reach`
+/// cells from any wall (Dijkstra, 8 neighbours).
+fn distances(map: &VoxelGrid, goal: usize, reach: i64) -> Vec<f64> {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+    let [w, h, _] = map.dims();
+    let mut blocked = vec![false; w * h];
+    for j in 0..h {
+        for i in 0..w {
+            if !map.is_occupied_cell([i, j, 0]) {
+                continue;
+            }
+            for dj in -reach..=reach {
+                for di in -reach..=reach {
+                    let (x, y) = (i as i64 + di, j as i64 + dj);
+                    if di * di + dj * dj <= reach * reach
+                        && x >= 0
+                        && y >= 0
+                        && (x as usize) < w
+                        && (y as usize) < h
+                    {
+                        blocked[y as usize * w + x as usize] = true;
+                    }
+                }
+            }
+        }
+    }
+    let mut dist = vec![f64::INFINITY; w * h];
+    // A goal near a wall still has a route to it.
+    blocked[goal] = false;
+    dist[goal] = 0.0;
+    let mut open = BinaryHeap::new();
+    open.push(Reverse((0u64, goal)));
+    while let Some(Reverse((d, c))) = open.pop() {
+        let d = f64::from_bits(d);
+        if d > dist[c] {
+            continue;
+        }
+        let (ci, cj) = ((c % w) as i64, (c / w) as i64);
+        for (di, dj, step) in steps() {
+            let (x, y) = (ci + di, cj + dj);
+            if x < 0 || y < 0 || x as usize >= w || y as usize >= h {
+                continue;
+            }
+            let n = y as usize * w + x as usize;
+            if !blocked[n] && d + step < dist[n] {
+                dist[n] = d + step;
+                open.push(Reverse(((d + step).to_bits(), n)));
+            }
+        }
+    }
+    dist
+}
