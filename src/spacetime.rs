@@ -82,7 +82,10 @@ pub struct SpaceTimeAstar {
     #[serde(default)]
     pub response_s: f64,
     /// How fast the body goes each way and turns, with `response_s > 0`;
-    /// `None` goes every way alike.
+    /// `None` goes every way alike. With `response_s` 0 and a footprint,
+    /// only whether it can back up counts: a body with `backward_mps > 0`
+    /// and no sideways speed may take each move either end first, backing
+    /// costing the time it loses against `forward_mps`.
     #[serde(default)]
     pub body_limits: Option<BodyLimits>,
     /// Wall-clock time (s) a plan may take before its search stops as if
@@ -668,14 +671,6 @@ impl SpaceTimeAstar {
                 } else {
                     (pos, DVec3::ZERO, node.heading)
                 };
-                let facing = self.facing(&node, pos, heading);
-                if closed.contains(&state(cell, t, &held, facing))
-                    || outline
-                        .as_mut()
-                        .is_some_and(|o| o.turns(&problem.map, &node, (cell, pos, facing)))
-                {
-                    continue;
-                }
                 let over = match soft {
                     None if mid > problem.risk_threshold || end > problem.risk_threshold => {
                         continue;
@@ -688,26 +683,36 @@ impl SpaceTimeAstar {
                             * dt
                     }
                 };
-                let near =
-                    self.room_cost(problem, (&mut room, outline.as_mut()), (cell, pos, facing))
-                        * dt;
                 let extra = field.map_or(0.0, |f| f.at(pos) * dt);
-                let g =
-                    node.g + dt + self.risk_weight * (mid + end) * 0.5 * dt + over + near + extra;
-                nodes.push(Node {
-                    cell,
-                    pos,
-                    t_s: t,
-                    g,
-                    parent: Some(idx),
-                    body,
-                    vel,
-                    heading,
-                    facing,
-                    held,
-                });
-                // Ties go to the larger g (deeper), then to insertion order.
-                open.push(Reverse((key(g + h(pos)), Reverse(key(g)), nodes.len() - 1)));
+                let base = node.g + dt + self.risk_weight * (mid + end) * 0.5 * dt + over + extra;
+                let ends = self.ends(&node, pos, heading, outline.is_some());
+                for (heading, facing, slow_s_per_s) in ends.into_iter().flatten() {
+                    if closed.contains(&state(cell, t, &held, facing))
+                        || outline
+                            .as_mut()
+                            .is_some_and(|o| o.turns(&problem.map, &node, (cell, pos, facing)))
+                    {
+                        continue;
+                    }
+                    let near =
+                        self.room_cost(problem, (&mut room, outline.as_mut()), (cell, pos, facing))
+                            * dt;
+                    let g = base + dt * slow_s_per_s + near;
+                    nodes.push(Node {
+                        cell,
+                        pos,
+                        t_s: t,
+                        g,
+                        parent: Some(idx),
+                        body,
+                        vel,
+                        heading,
+                        facing,
+                        held,
+                    });
+                    // Ties go to the larger g (deeper), then to insertion order.
+                    open.push(Reverse((key(g + h(pos)), Reverse(key(g)), nodes.len() - 1)));
+                }
             }
         }
         Err(ForesightError::NoSolution("search space exhausted".into()))
@@ -850,6 +855,35 @@ impl SpaceTimeAstar {
                     o.sweeps(&problem.map, (goal_cell, problem.goal_m), facing, to)
                 })
         })
+    }
+
+    /// The ways a footprint may take the move from `node` to `pos`, the
+    /// body's `heading` then: (heading, facing, extra cost in s per s).
+    /// One (see [`Self::facing`]), or, for a body that follows the plan
+    /// exactly (`response_s` 0) and can back up but not step sideways,
+    /// either end first, backing costing the time it loses.
+    fn ends(
+        &self,
+        node: &Node,
+        pos: DVec3,
+        heading: f64,
+        outline: bool,
+    ) -> [Option<(f64, f64, f64)>; 2] {
+        let back = self.body_limits.filter(|l| {
+            self.response_s <= 0.0
+                && outline
+                && pos != node.pos
+                && l.backward_mps > 0.0
+                && l.sideways_mps <= 0.0
+        });
+        match back {
+            None => [Some((heading, self.facing(node, pos, heading), 0.0)), None],
+            Some(l) => {
+                let turned = heading + std::f64::consts::PI;
+                let slow = (l.forward_mps / l.backward_mps - 1.0).max(0.0);
+                [Some((heading, heading, 0.0)), Some((turned, turned, slow))]
+            }
+        }
     }
 
     /// Which way a footprint faces after the move from `node` to `pos`,

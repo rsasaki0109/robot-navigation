@@ -940,3 +940,62 @@ fn a_long_robot_backs_into_a_bay_it_must_face_out_of() {
     assert_eq!(facing.len(), backed.waypoints.len());
     assert!(facing.last().unwrap().cos() < -0.7, "backs in: {facing:?}");
 }
+
+#[test]
+fn a_long_robot_that_follows_its_plan_exactly_backs_the_whole_way_in() {
+    // The bay above, planned for a body that follows its plan exactly
+    // (`response_s` 0): it backs in over every move into the bay, not one.
+    let mut map = VoxelGrid::new(DVec3::ZERO, 0.1, [40, 40, 1]).unwrap();
+    map.fill_box(DVec3::new(2.0, 1.2, 0.0), DVec3::new(3.0, 1.7, 0.1));
+    map.fill_box(DVec3::new(2.0, 2.4, 0.0), DVec3::new(3.0, 2.9, 0.1));
+    map.fill_box(DVec3::new(3.0, 1.2, 0.0), DVec3::new(3.2, 2.9, 0.1));
+    let p = NavProblem {
+        map: Arc::new(map),
+        forecast: Arc::new(ForecastSet::empty(0.0)),
+        start_m: DVec3::new(0.85, 2.05, 0.05),
+        start_t_s: 0.0,
+        goal_m: DVec3::new(2.55, 2.05, 0.05),
+        goal_tolerance_m: 0.05,
+        robot_radius_m: 0.2,
+        limits: KinematicLimits {
+            max_speed_mps: 0.5,
+            max_vertical_speed_mps: 0.0,
+        },
+        risk_threshold: 0.05,
+    };
+    let long = Footprint::rectangle(0.8, 0.3, 0.4);
+    let planner = SpaceTimeAstar {
+        body_limits: Some(robot_navigation::BodyLimits {
+            forward_mps: 0.5,
+            sideways_mps: 0.0,
+            backward_mps: 0.5,
+            turn_rate_rps: 1.5,
+        }),
+        max_duration_s: 60.0,
+        ..SpaceTimeAstar::default()
+    };
+    let out = std::f64::consts::PI;
+    let (plan, facing) = planner
+        .plan_to_pose_facing(&p, (DVec3::ZERO, 0.0), None, Some((&long, Some(out))))
+        .expect("a plan that ends facing out");
+    let w = &plan.waypoints;
+    // It turns round short of the mouth (x 2.0); every move after that,
+    // the 0.8 m into the bay (x > 1.7), goes +x facing -x.
+    let mut backed = 0;
+    for i in 1..w.len() {
+        let d = w[i].position_m - w[i - 1].position_m;
+        if w[i].position_m.x > 1.7 && d.truncate().length() > 1e-9 {
+            backed += 1;
+            assert!(d.x > 0.0 && facing[i].cos() < -0.7, "move {i}: {facing:?}");
+        }
+    }
+    assert!(backed >= 8, "backs {backed} moves");
+    for (i, at) in w.iter().enumerate() {
+        assert!(
+            !long.hits(&p.map, at.position_m, facing[i], 0.0),
+            "hits at {} facing {}",
+            at.position_m,
+            facing[i]
+        );
+    }
+}
