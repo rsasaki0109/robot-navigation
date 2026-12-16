@@ -93,7 +93,9 @@ they are now. `robot_navigation` plans in `(x, y, z, t)` instead:
 - **Robots that are not round:** `Footprint` is a Nav2-style polygon
   (`[[x, y], ...]`, `Footprint::parse`). `SpaceTimeAstar::plan_with_footprint`
   checks it against the map at each move's heading, like Smac's SE2 checks,
-  and can be given a new outline on any call. In a test, a 0.8 m x 0.3 m robot
+  and can be given a new outline on any call. A body that cannot step
+  sideways is checked facing the way it moves, through each turn on the
+  spot, and on the last leg into the goal. In a test, a 0.8 m x 0.3 m robot
   drives through a 0.7 m door, which a round robot of the same reach cannot fit.
 - **Learned and classical as peers:** `SpaceTimeAstar`, `StraightLineProposer`
   and `LearnedVelocityProposer` are proposers in one

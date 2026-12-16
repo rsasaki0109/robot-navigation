@@ -722,3 +722,50 @@ fn a_long_robot_turns_to_go_through_a_door_a_round_one_as_long_cannot() {
     };
     assert!(planner.plan(&round).is_err());
 }
+
+#[test]
+fn a_long_robot_does_not_nose_into_a_wall_on_its_last_leg() {
+    // A wall across the top at y = 3.0 m (cells from 3.0); the goal 0.38 m
+    // below it, straight above the start, within the tolerance of states
+    // further down. Driving straight up to it, the robot's 0.4 m nose would
+    // be in the wall's first cells: the last leg comes in at a slant.
+    let mut map = VoxelGrid::new(DVec3::ZERO, 0.1, [40, 40, 1]).unwrap();
+    map.fill_box(DVec3::new(0.0, 3.0, 0.0), DVec3::new(4.0, 3.2, 0.1));
+    let p = NavProblem {
+        map: Arc::new(map),
+        forecast: Arc::new(ForecastSet::empty(0.0)),
+        start_m: DVec3::new(2.05, 0.55, 0.05),
+        start_t_s: 0.0,
+        goal_m: DVec3::new(2.05, 2.62, 0.05),
+        goal_tolerance_m: 0.4,
+        robot_radius_m: 0.2,
+        limits: KinematicLimits {
+            max_speed_mps: 1.0,
+            max_vertical_speed_mps: 0.0,
+        },
+        risk_threshold: 0.05,
+    };
+    let long = Footprint::rectangle(0.8, 0.3, 0.4);
+    let plan = SpaceTimeAstar::default()
+        .plan_with_footprint(
+            &p,
+            (DVec3::ZERO, std::f64::consts::FRAC_PI_2),
+            None,
+            Some(&long),
+        )
+        .expect("a way in");
+    let last = plan.waypoints.last().unwrap().position_m;
+    assert!(last.distance(p.goal_m) < 1e-9, "ends at the goal: {last}");
+    for w in plan.waypoints.windows(2) {
+        let d = w[1].position_m - w[0].position_m;
+        if d.truncate().length() < 1e-9 {
+            continue;
+        }
+        let heading = d.y.atan2(d.x);
+        assert!(
+            !long.hits(&p.map, w[1].position_m, heading, 0.05),
+            "hits at {} facing {heading}",
+            w[1].position_m
+        );
+    }
+}

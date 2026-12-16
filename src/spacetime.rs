@@ -215,6 +215,8 @@ struct Node {
     vel: DVec3,
     /// Its heading (rad), with `body_limits`.
     heading: f64,
+    /// The way its outline faces (rad), with a footprint: see `facing`.
+    facing: f64,
     /// How long (s) each person followed as giving way has stood for the
     /// robot (see `give_way_m`).
     held: Held,
@@ -530,6 +532,7 @@ impl SpaceTimeAstar {
                 DVec3::ZERO
             },
             heading: heading_rad,
+            facing: heading_rad,
             held: [0.0; YIELDERS],
         }];
         let mut open = BinaryHeap::new();
@@ -547,7 +550,7 @@ impl SpaceTimeAstar {
             if !closed.insert((node.cell, bucket(node.t_s), held_key(&node.held))) {
                 continue;
             }
-            if node.cell == goal_cell || problem.at_goal(node.pos) {
+            if self.arrived(problem, outline.as_mut(), &node, goal_cell) {
                 return Ok(self.finish(problem, &nodes, idx));
             }
             expansions += 1;
@@ -602,9 +605,10 @@ impl SpaceTimeAstar {
                 } else {
                     (pos, DVec3::ZERO, node.heading)
                 };
+                let facing = self.facing(&node, pos, heading);
                 if outline
                     .as_mut()
-                    .is_some_and(|o| o.hits(&problem.map, cell, pos, heading))
+                    .is_some_and(|o| o.turns(&problem.map, &node, (cell, pos, facing)))
                 {
                     continue;
                 }
@@ -633,6 +637,7 @@ impl SpaceTimeAstar {
                     body,
                     vel,
                     heading,
+                    facing,
                     held,
                 });
                 // Ties go to the larger g (deeper), then to insertion order.
@@ -730,6 +735,46 @@ impl SpaceTimeAstar {
             body += vel * h;
         }
         (body, vel, heading)
+    }
+
+    /// Whether a plan may end at `node`: at the goal or within its
+    /// tolerance, with a footprint also clear on the last leg (turning there
+    /// and at the goal facing the way it went), the plan's end.
+    fn arrived(
+        &self,
+        problem: &NavProblem,
+        outline: Option<&mut Outline<'_>>,
+        node: &Node,
+        goal_cell: [usize; 3],
+    ) -> bool {
+        if node.cell != goal_cell && !problem.at_goal(node.pos) {
+            return false;
+        }
+        let facing = self.facing(node, problem.goal_m, node.heading);
+        !outline.is_some_and(|o| o.turns(&problem.map, node, (goal_cell, problem.goal_m, facing)))
+    }
+
+    /// Which way a footprint faces after the move from `node` to `pos`,
+    /// the body's `heading` then: that heading for a body that steps
+    /// sideways; else, as a differential drive turns to go, the way it
+    /// moves, or away from it where the body backs up.
+    fn facing(&self, node: &Node, pos: DVec3, heading: f64) -> f64 {
+        use std::f64::consts::{FRAC_PI_2, PI, TAU};
+        let d = pos - node.pos;
+        if d.truncate().length() < 1e-9 {
+            return node.facing;
+        }
+        if self.body_limits.is_some_and(|l| l.sideways_mps > 0.0) {
+            return heading;
+        }
+        let way = d.y.atan2(d.x);
+        let backs = self.body_limits.is_some_and(|l| l.backward_mps > 0.0)
+            && ((way - heading + PI).rem_euclid(TAU) - PI).abs() > FRAC_PI_2;
+        if backs {
+            way + PI
+        } else {
+            way
+        }
     }
 
     fn successors(
@@ -897,7 +942,8 @@ fn free_cell(map: &VoxelGrid, p: DVec3, what: &str) -> Result<[usize; 3], Foresi
 
 /// A footprint's checks in one search: cells beyond its circumscribed radius
 /// from every wall (`clear`) need none, the rest are checked at headings 5
-/// degrees apart and remembered.
+/// degrees apart and remembered. A turn between moves is checked as made on
+/// the spot, as a differential drive makes it.
 struct Outline<'a> {
     footprint: &'a Footprint,
     clear: VoxelGrid,
@@ -913,6 +959,34 @@ impl<'a> Outline<'a> {
             pad,
             hits: HashMap::default(),
         }
+    }
+
+    /// Whether the outline hits turning on the spot at `from` (not at the
+    /// start, where the robot already is) to `to`'s facing, then at `to`
+    /// (cell, position, facing).
+    fn turns(
+        &mut self,
+        map: &VoxelGrid,
+        from: &Node,
+        (cell, at, facing): ([usize; 3], DVec3, f64),
+    ) -> bool {
+        use std::f64::consts::{PI, TAU};
+        if from.parent.is_some() {
+            let (from_cell, from_at, was) = (from.cell, from.pos, from.facing);
+            let turn = (facing - was + PI).rem_euclid(TAU) - PI;
+            let steps = (turn.abs() / (TAU / 72.0)).ceil() as usize;
+            if (1..steps).any(|k| {
+                self.hits(
+                    map,
+                    from_cell,
+                    from_at,
+                    was + turn * k as f64 / steps as f64,
+                )
+            }) {
+                return true;
+            }
+        }
+        self.hits(map, cell, at, facing)
     }
 
     fn hits(&mut self, map: &VoxelGrid, cell: [usize; 3], at: DVec3, heading: f64) -> bool {
@@ -943,6 +1017,7 @@ mod tests {
             body: DVec3::ZERO,
             vel: DVec3::ZERO,
             heading,
+            facing: heading,
             held: [0.0; YIELDERS],
         }
     }
