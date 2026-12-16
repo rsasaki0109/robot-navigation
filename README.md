@@ -11,6 +11,7 @@ people walking, draw walls, back a long robot into a narrow bay, and
 switch the people to "obstacles where they are now" (what a costmap holds)
 to compare in the same scene. The robot follows its plan exactly and the
 people do not react to it; see the page for what it leaves out.
+A one-minute tour of it: [docs/media/demo3d.mp4](docs/media/demo3d.mp4).
 
 Every scene below is a real place, reconstructed from public photographs
 with 3D Gaussian Splatting or scanned (HM3D), and turned into a planning
