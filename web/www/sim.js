@@ -86,6 +86,18 @@ const SCENES = {
       return { shape: "drone", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null] };
     },
   },
+  door: {
+    label: "Narrow door (people stop)",
+    build() {
+      border();
+      // A wall across the room with a 0.8 m door: one at a time. People
+      // here stop for a robot near ahead of them, so one that waits for
+      // them in front of the door is waited for in turn.
+      box(7, 0.1, 7.2, 3.6); box(7, 4.4, 7.2, H - 0.1);
+      people = [person(11.5, 4.0, 2.5, 4.0, 0.8, 0.1), person(12, 1.5, 12, 6.5, 0.7, 0.4)];
+      return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null], react: 1.2 };
+    },
+  },
   crossing: {
     label: "Corridor with side doors",
     build() {
@@ -130,6 +142,7 @@ function loadScene(name) {
   occ = new Uint8Array(GW * GH * GD);
   const s = SCENES[name].build();
   $("shape").value = s.shape;
+  $("react").value = String(s.react ?? 0);
   start = s.start;
   goal = s.goal;
   sendMap();
@@ -168,16 +181,31 @@ function place(p) {
   p.x = p.a[0] + dx * p.s;
   p.y = p.a[1] + dy * p.s;
   const len = Math.hypot(dx, dy) || 1;
-  const moving = p.wait <= 0;
-  p.vx = moving ? (p.dir * p.v * dx) / len : 0;
-  p.vy = moving ? (p.dir * p.v * dy) / len : 0;
+  const moving = p.wait <= 0 && !p.standing;
+  // The way they walk, also while standing for the robot.
+  p.wx = (p.dir * p.v * dx) / len;
+  p.wy = (p.dir * p.v * dy) / len;
+  p.vx = moving ? p.wx : 0;
+  p.vy = moving ? p.wy : 0;
+}
+
+// Whether a person stands for the robot: it is within `reach` and within
+// 70 degrees of the way they walk (the planner's give-way model).
+function standsFor(p, reach) {
+  if (!reach || p.wait > 0 || !p.v) return false;
+  const len = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) || 1;
+  const wx = (p.dir * (p.b[0] - p.a[0])) / len, wy = (p.dir * (p.b[1] - p.a[1])) / len;
+  const rx = robot.x - p.x, ry = robot.y - p.y, d = Math.hypot(rx, ry);
+  return d < reach && wx * rx + wy * ry > d * Math.cos((70 * Math.PI) / 180);
 }
 
 function stepPeople(dt) {
+  const reach = Number($("react").value);
   for (const p of people) {
     const len = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) || 1;
+    p.standing = standsFor(p, reach);
     if (p.wait > 0) p.wait -= dt;
-    else {
+    else if (!p.standing) {
       p.s += (p.dir * p.v * dt) / len;
       if (p.s >= 1 || p.s <= 0) { p.s = Math.min(1, Math.max(0, p.s)); p.dir = -p.dir; p.wait = 0.8; }
     }
@@ -216,6 +244,9 @@ function requestPlan() {
   const tq = t + lead;
   const [x, y, z] = plan ? at(plan, tq) : [robot.x, robot.y, robot.z];
   const forecastOn = $("mode").value === "forecast";
+  // With people who stand for it, the forecast planner knows they do; a
+  // costmap does not.
+  const giveWay = forecastOn ? Number($("react").value) : 0;
   const speed = Number($("speed").value);
   const gz = shape.climb ? goal[3] ?? flyZ() : shape.z;
   pending = true;
@@ -230,10 +261,13 @@ function requestPlan() {
       t: tq,
       radius: shape.radius,
       speed,
-      people: people.map((p) => [
-        p.x + p.vx * lead, p.y + p.vy * lead,
-        forecastOn ? p.vx : 0, forecastOn ? p.vy : 0, p.r, PERSON_TALL,
-      ]),
+      // Someone standing for the robot is forecast walking on, and the
+      // planner (told they give way) holds them while it is in front.
+      people: people.map((p) => {
+        const [vx, vy] = giveWay && p.standing ? [p.wx, p.wy] : [p.vx, p.vy];
+        return [p.x + p.vx * lead, p.y + p.vy * lead, forecastOn ? vx : 0, forecastOn ? vy : 0, p.r, PERSON_TALL];
+      }),
+      give_way: giveWay,
       // People stop and turn round, which walking on at their velocity
       // misses: let the uncertainty grow 0.2 m each second.
       sigma_growth: forecastOn ? 0.2 : 0.0,
@@ -676,6 +710,7 @@ document.querySelectorAll("[data-tool]").forEach((b) =>
 $("scene").addEventListener("change", () => loadScene($("scene").value));
 $("shape").addEventListener("change", reset);
 $("mode").addEventListener("change", reset);
+$("react").addEventListener("change", reset);
 $("fly").addEventListener("change", () => { if (goal && shape.climb) goal[3] = flyZ(); if (shape.climb) reset(); });
 $("reset").addEventListener("click", reset);
 $("pause").addEventListener("click", () => {

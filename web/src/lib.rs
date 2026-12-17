@@ -66,6 +66,10 @@ struct PlanIn {
     #[serde(default)]
     limits: Option<[f64; 4]>,
     expansions: usize,
+    /// How near (m) in front of a person the robot makes them stand; 0:
+    /// they walk on regardless.
+    #[serde(default)]
+    give_way: f64,
 }
 
 /// A buffer of `len` bytes for the page to fill.
@@ -208,10 +212,10 @@ fn answer(q: &PlanIn) -> Value {
             backward_mps: b,
             turn_rate_rps: turn,
         }),
-        // With limits, the body's heading follows its moves with a lag:
-        // without one (0) the planner takes each move's direction for the
-        // heading, and a body backs for one step only.
+        // With limits, the body's heading follows its moves with a lag,
+        // so a plan turns as the body can.
         response_s: if q.limits.is_some() { 0.2 } else { 0.0 },
+        give_way_m: q.give_way,
         ..SpaceTimeAstar::default()
     };
     let outline = q.footprint.clone().map(|points_m| Footprint { points_m });
