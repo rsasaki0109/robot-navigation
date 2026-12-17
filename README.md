@@ -18,6 +18,7 @@ runs the same planner twice in the same room, told where people will be
 (left) and given them where they are now, as a costmap holds them (right),
 with a space-time view (height is time: people's forecasts as tubes, the
 plan rising between them; on the costmap side, upright pillars).
+An 84 s video of it: [docs/media/compare.mp4](docs/media/compare.mp4).
 
 <p align="center"><img src="docs/media/compare.jpg" width="100%" alt="Two views of the same lobby at 11.8 s. Left, planning on where people will be: each person's forecast is a red tube leaning along their way and widening, the blue plan rises between them; 0 contacts. Right, planning on where people are now: each person is an upright pillar with costmap discs on the floor, the plan goes past where they stand; 4 contacts."></p>
 
