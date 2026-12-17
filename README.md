@@ -13,6 +13,13 @@ to compare in the same scene. The robot follows its plan exactly and the
 people react to it only by stopping, where set to; see the page for what it
 leaves out.
 A 90 s tour of it: [docs/media/demo3d.mp4](docs/media/demo3d.mp4).
+**Side by side against a costmap:** [compare.html](https://rsasaki0109.github.io/robot-navigation/compare.html)
+runs the same planner twice in the same room, told where people will be
+(left) and given them where they are now, as a costmap holds them (right),
+with a space-time view (height is time: people's forecasts as tubes, the
+plan rising between them; on the costmap side, upright pillars).
+
+<p align="center"><img src="docs/media/compare.jpg" width="100%" alt="Two views of the same lobby at 11.8 s. Left, planning on where people will be: each person's forecast is a red tube leaning along their way and widening, the blue plan rises between them; 0 contacts. Right, planning on where people are now: each person is an upright pillar with costmap discs on the floor, the plan goes past where they stand; 4 contacts."></p>
 
 Every scene below is a real place, reconstructed from public photographs
 with 3D Gaussian Splatting or scanned (HM3D), and turned into a planning

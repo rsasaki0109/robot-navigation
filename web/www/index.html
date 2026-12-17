@@ -52,12 +52,19 @@
   details p, details li { max-width: 75ch; }
   .key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
   a { color: var(--accent); }
+  .check { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); font-size: 0.85rem; cursor: pointer; }
+  .cta { display: inline-block; margin: 0 0 14px; padding: 6px 14px; border-radius: 8px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
+  /* Inside compare.html: the view only. */
+  body.embed main { max-width: none; padding: 0; }
+  body.embed main > :not(.stage) { display: none; }
+  body.embed .stage { border: 0; border-radius: 0; }
 </style>
 </head>
 <body>
 <main>
   <h1>Space-time navigation</h1>
   <p class="lede">The planner from <a href="https://github.com/rsasaki0109/robot-navigation">robot-navigation</a>, compiled to WebAssembly and running in your browser. It plans in three dimensions and in time: around where people will be rather than where they are now, and, for a drone, over them and over the furniture, under the ceiling. Click the floor to set a goal, drag to add someone walking, and switch to “where they are now” to see a costmap-style planner in the same scene.</p>
+  <a class="cta" href="compare.html">Side by side: forecast vs. a costmap view →</a>
 
   <div class="bar">
     <div class="group"><label for="scene">Scene</label><select id="scene"></select></div>
@@ -83,6 +90,10 @@
       <button data-tool="robot" aria-pressed="false" title="Click: move the robot's start">Start</button>
     </div>
     <div class="group"><button id="pause">Pause</button><button id="reset">Restart</button><button id="angle">3/4 view</button><button id="top">Top view</button></div>
+    <div class="group">
+      <label class="check" title="Height is time: people's forecasts as tubes, the plan rising through them"><input type="checkbox" id="st"> Space-time view</label>
+      <label class="check" title="The cells a costmap would hold around people where they are now (“where they are now” only)"><input type="checkbox" id="cost"> Costmap cells</label>
+    </div>
   </div>
   <div class="bar">
     <div class="group"><label for="speed">Robot speed</label>
@@ -114,6 +125,7 @@
     <p><span class="key" style="background:var(--robot)"></span>The robot re-plans every 0.3 s with <code>SpaceTimeAstar</code> from its current pose, over a 0.1 m voxel map of the room up to its 2.6 m ceiling; the faint copies are where the plan has it in 1, 2 and 3 s. The drone climbs at up to 0.5 m/s and may go anywhere under the ceiling: over the tables, over the counter, over heads where there is room (from 2.0 m: in “Crowd in a passage” the only way on). The long robot's outline is checked against the walls at each heading, and a goal dragged with a heading is reached facing that way. <span class="key" style="background:var(--low)"></span>Brown is lower than the ceiling.</p>
     <p>When the goal is more than 4 m away by the route around the walls (a breadth-first distance over the map, people left out), each plan aims at the point 4 m along that route, marked by the small green diamond, and the goal's heading applies once it aims at the goal itself: the space-time search, led by straight-line distance, would otherwise spend its budget in dead ends.</p>
     <p>With people who “stop for the robot ahead”, each stands while the robot is within 1.2 m in front of them (within 70 degrees of the way they walk) and walks on once it is not. The forecast planner is told so and can plan to go first and make them wait, or to wait out of their way; a costmap is not. In “Narrow corridor” a robot that waits in front of the corridor is waited for in turn, and neither moves. When no plan keeps clear of everyone, the robot takes the least risky one but never one through someone (over a 50% chance of touching): it stops and waits.</p>
+    <p><b>Space-time view</b>: height is time, 0.6 m for each second ahead, up to 4 s. Each person is drawn as the planner was told about them: a tube along where they will be, widening as the forecast grows unsure; with “where they are now”, an upright pillar, since a costmap has them stay put. The blue line is the plan in the same space: it climbs as time passes, upright where the robot waits, and threads between the tubes rather than round where people are now. The picture sinks as time goes on, so the floor is always now. Walls are drawn only to 0.6 m in this view, so as not to hide the tubes. <b>Costmap cells</b> (with “where they are now”): the dark discs are where the robot's centre may not go (each person grown by the robot's radius), the faint ring an inflated band round them.</p>
     <p>“Obstacles where they are now” gives the same planner the same people standing still with no uncertainty: what a costmap holds. It still re-plans every 0.3 s.</p>
     <p>Limits: the robot follows its plan exactly (no dynamics, no sensing: everyone's position is known), people react to the robot only by stopping (when set to) and walk their lines through any wall you draw, and the search stops at the budget with the best partial plan. Planning time is your browser's.</p>
   </details>
