@@ -299,6 +299,50 @@ fn least_risk_plan_when_no_safe_one() {
     assert_eq!(fallback.plan_least_risk(&p).unwrap(), traj);
 }
 
+#[test]
+fn a_capped_least_risk_plan_never_goes_through_someone_standing_in_the_way() {
+    // A corridor (y 2.5..3.5 m) with someone standing in it at x = 6 m for
+    // the whole forecast: the only way to the goal is through them.
+    let mut map = room();
+    map.fill_box(DVec3::new(0.0, 0.0, 0.0), DVec3::new(12.0, 2.5, 4.0));
+    map.fill_box(DVec3::new(0.0, 3.5, 0.0), DVec3::new(12.0, 6.0, 4.0));
+    let mut person = walker(3.0, 0.0);
+    person.agents[0].radius_m = 0.35;
+    let mut p = problem(map, person);
+    p.limits.max_vertical_speed_mps = 0.0;
+    let uncapped = SpaceTimeAstar {
+        fallback_risk_weight_s: 20.0,
+        ..SpaceTimeAstar::default()
+    };
+    let through = uncapped.plan(&p).expect("least risky plan");
+    let worst_on = |traj: &robot_navigation::Trajectory3| {
+        (0..=(traj.end_t_s() / 0.02).ceil() as usize)
+            .map(|k| {
+                let t = (k as f64 * 0.02).min(traj.end_t_s());
+                let at = traj.position_at(t).unwrap();
+                p.forecast.collision_probability(at, p.robot_radius_m, t)
+            })
+            .fold(0.0, f64::max)
+    };
+    let worst = worst_on(&through);
+    assert!(worst > 0.5, "uncapped worst {worst}");
+    let capped = SpaceTimeAstar {
+        fallback_max_risk: 0.5,
+        ..uncapped
+    };
+    match capped.plan(&p) {
+        Err(_) => {}
+        Ok(traj) => {
+            let worst = worst_on(&traj);
+            assert!(worst <= 0.5, "capped worst {worst}");
+        }
+    }
+    // Where nothing is in the way, the cap changes nothing.
+    let mut open = p.clone();
+    open.forecast = Arc::new(walker(-5.0, 0.0));
+    assert_eq!(capped.plan(&open).unwrap(), uncapped.plan(&open).unwrap());
+}
+
 /// The worst collision probability of a body that follows `traj` with a
 /// first-order lag of `tau` s on its velocity, starting at rest.
 fn lagging_body_risk(p: &NavProblem, traj: &robot_navigation::Trajectory3, tau: f64) -> f64 {

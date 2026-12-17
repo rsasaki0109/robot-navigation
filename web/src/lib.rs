@@ -204,6 +204,9 @@ fn answer(q: &PlanIn) -> Value {
             q.expansions
         },
         fallback_risk_weight_s: 50.0,
+        // The least-risk plan, when there is no safe one, may get away from
+        // someone but not go through them: past this it stops and waits.
+        fallback_max_risk: 0.5,
         partial_on_budget: true,
         clearance_m: 0.1,
         body_limits: q.limits.map(|[f, s, b, turn]| BodyLimits {

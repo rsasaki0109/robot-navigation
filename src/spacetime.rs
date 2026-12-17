@@ -33,7 +33,12 @@ use crate::{Footprint, NavProblem, Trajectory3, VoxelGrid, Waypoint3};
 /// no longer rejects states, and each second spent at a collision
 /// probability `r` above it costs `fallback_risk_weight_s * (r - threshold)`
 /// seconds more. A robot that finds no safe plan then still moves the least
-/// dangerous way, instead of standing where it is.
+/// dangerous way, instead of standing where it is. With `fallback_max_risk`
+/// below 1 that way never goes where the risk is above it (unless it gets
+/// lower than where the move starts, so a robot already in someone's way
+/// can leave): through a person who stands in the only way on, say, at
+/// a probability near 1. It then has no plan, or with `partial_on_budget`
+/// one that goes as far as it can.
 ///
 /// With `response_s > 0` the robot's body is not where the plan is: it
 /// reaches each move's velocity with that time constant (a first-order
@@ -119,6 +124,14 @@ pub struct SpaceTimeAstar {
     /// the type docs); 0 takes the forecast as it is.
     #[serde(default)]
     pub give_way_m: f64,
+    /// Highest collision probability the least-risk plan may go through
+    /// (see the type docs); 1 for no limit.
+    #[serde(default = "no_limit")]
+    pub fallback_max_risk: f64,
+}
+
+fn no_limit() -> f64 {
+    1.0
 }
 
 /// Speeds a body reaches relative to its heading, and how fast it turns
@@ -204,6 +217,7 @@ impl Default for SpaceTimeAstar {
             clearance_m: 0.0,
             clearance_weight: 1.0,
             give_way_m: 0.0,
+            fallback_max_risk: 1.0,
         }
     }
 }
@@ -649,6 +663,12 @@ impl SpaceTimeAstar {
             // Who stands for the robot where this state has it, through
             // each move from it.
             let standing = yielders.standing(node.body, node.t_s, &node.held);
+            let risk_here = if soft.is_some() && self.fallback_max_risk < 1.0 {
+                risk_at(node.pos, node.t_s, &node.held)
+                    .max(risk_at(node.body, node.t_s, &node.held))
+            } else {
+                0.0
+            };
             for (cell, pos, dt) in self.successors(problem, &map, &node) {
                 let t = node.t_s + dt;
                 let held = held_after(&node.held, &standing, dt);
@@ -671,17 +691,9 @@ impl SpaceTimeAstar {
                 } else {
                     (pos, DVec3::ZERO, node.heading)
                 };
-                let over = match soft {
-                    None if mid > problem.risk_threshold || end > problem.risk_threshold => {
-                        continue;
-                    }
-                    None => 0.0,
-                    Some(w) => {
-                        w * ((mid - problem.risk_threshold).max(0.0)
-                            + (end - problem.risk_threshold).max(0.0))
-                            * 0.5
-                            * dt
-                    }
+                let Some(over) = self.over(problem.risk_threshold, soft, (mid, end), risk_here, dt)
+                else {
+                    continue;
                 };
                 let extra = field.map_or(0.0, |f| f.at(pos) * dt);
                 let base = node.g + dt + self.risk_weight * (mid + end) * 0.5 * dt + over + extra;
@@ -716,6 +728,30 @@ impl SpaceTimeAstar {
             }
         }
         Err(ForesightError::NoSolution("search space exhausted".into()))
+    }
+
+    /// The extra cost of a move whose collision probability is `mid` and
+    /// `end` (halfway and at its end) from where it is `here`: 0 under the
+    /// threshold, `None` (not taken) over it, or with the fallback weight
+    /// `soft` that weight times the risk above it, up to
+    /// `fallback_max_risk` unless the move lowers the risk.
+    fn over(
+        &self,
+        threshold: f64,
+        soft: Option<f64>,
+        (mid, end): (f64, f64),
+        here: f64,
+        dt: f64,
+    ) -> Option<f64> {
+        let worst = mid.max(end);
+        match soft {
+            None if worst > threshold => None,
+            None => Some(0.0),
+            Some(_) if worst > self.fallback_max_risk && worst >= here => None,
+            Some(w) => {
+                Some(w * ((mid - threshold).max(0.0) + (end - threshold).max(0.0)) * 0.5 * dt)
+            }
+        }
     }
 
     /// A state's key in the closed set: its cell, time bucket, how long

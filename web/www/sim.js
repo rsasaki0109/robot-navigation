@@ -300,7 +300,15 @@ worker.onmessage = (e) => {
   if (r.id !== planId) return;
   pending = false;
   stats.lag.push(t - askedAt);
-  if (r.error) { $("status").textContent = "No plan: " + r.error; return; }
+  if (r.error) {
+    // No plan that does not go through someone: stop where it is and wait,
+    // rather than follow the old plan into them.
+    $("status").textContent = "No plan: " + r.error + " Waiting.";
+    plan = { pts: [[t, robot.x, robot.y, robot.z], [t + 60, robot.x, robot.y, robot.z]] };
+    nextPlan = null;
+    showPlan();
+    return;
+  }
   const end = r.plan[r.plan.length - 1];
   const target = r.aim || goal;
   const short = target && Math.hypot(end[1] - target[0], end[2] - target[1]) > 0.35;
