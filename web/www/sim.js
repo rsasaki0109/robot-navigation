@@ -98,6 +98,18 @@ const SCENES = {
       return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null], react: 1.2 };
     },
   },
+  corridor: {
+    label: "Narrow corridor (people stop)",
+    build() {
+      border();
+      // A corridor 0.8 m wide and 6 m long, too narrow to pass in, and
+      // someone coming the other way who stops for a robot near ahead of
+      // them. A robot waiting in front of the corridor is waited for.
+      box(4, 0.1, 10, 3.6); box(4, 4.4, 10, H - 0.1);
+      people = [person(11.5, 4.0, 2.5, 4.0, 0.8, 0.0)];
+      return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null], react: 1.2 };
+    },
+  },
   crossing: {
     label: "Corridor with side doors",
     build() {
