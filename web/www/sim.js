@@ -1573,7 +1573,8 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
 // From compare.html: the same scene, goal, people and view in both.
 let syncing = false;
 controls.addEventListener("change", () => {
-  if (!syncing) post({ ev: "camera", pos: camera.position.toArray(), target: controls.target.toArray() });
+  // Following, each side keeps its own camera behind its own robot.
+  if (!syncing && !follow) post({ ev: "camera", pos: camera.position.toArray(), target: controls.target.toArray() });
 });
 window.addEventListener("message", (e) => {
   if (!EMBED || e.source !== window.parent || e.origin !== location.origin) return;
@@ -1589,6 +1590,7 @@ window.addEventListener("message", (e) => {
   else if (m.cmd === "tool") tool = m.value;
   else if (m.cmd === "goal") setGoal(m.goal);
   else if (m.cmd === "pickgoal") randomGoal();
+  else if (m.cmd === "follow") setFollow(!!m.value);
   else if (m.cmd === "person") people.push(person(...m.args));
   else if (m.cmd === "remove") people.splice(m.k, 1);
   else if (m.cmd === "camera") {

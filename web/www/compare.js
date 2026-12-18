@@ -160,6 +160,14 @@ window.addEventListener("message", (e) => {
 $("scene").addEventListener("change", () => { loadScene($("scene").value); startRound(); });
 $("next").addEventListener("click", nextRound);
 $("autoround").addEventListener("change", () => { if ($("autoround").checked && !round) nextRound(); });
+// From behind each robot at eye height; the space-time tubes would only
+// get in the way there, so they go.
+$("follow").addEventListener("change", () => {
+  const on = $("follow").checked;
+  if (on && $("st").checked) { $("st").checked = false; layers(); }
+  $("sync").disabled = on;
+  both({ cmd: "follow", value: on });
+});
 $("react").addEventListener("change", () => both({ cmd: "react", value: Number($("react").value) }));
 $("st").addEventListener("change", layers);
 $("cost").addEventListener("change", layers);
