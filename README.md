@@ -34,6 +34,21 @@ An 84 s video of it: [docs/media/compare.mp4](docs/media/compare.mp4).
 
 <p align="center"><img src="docs/media/compare.jpg" width="100%" alt="Two views of the same lobby at 11.8 s. Left, planning on where people will be: each person's forecast is a red tube leaning along their way and widening, the blue plan rises between them; 0 contacts. Right, planning on where people are now: each person is an upright pillar with costmap discs on the floor, the plan goes past where they stand; 4 contacts."></p>
 
+**From behind the robot, at eye height:** the demo's *Follow robot* button
+(or `?view=follow`). A 62 s video of the same comparison from there:
+[docs/media/follow.mp4](docs/media/follow.mp4). In the lobby the forecast
+arrives in 16.6 s with 0 contacts, the costmap view in 24.5 s with 3; in the
+corridor the costmap view meets a person head-on and is still waiting at
+30 s, while the forecast takes the side passage and arrives in 20.2 s. One
+run each, chosen because they differ: in the same setting the crossing and
+door scenes are about even (12.2 vs 12.5 s, 12.9 vs 13.4 s, no contacts),
+on THÖR both have no contacts and the costmap view keeps farther from
+people, and in the CrowdBot market both touch people 3 times. The video is
+recorded with `?record`, which steps the sim 1/30 s at a time and waits
+for each plan, so planning time does not show in it.
+
+<p align="center"><img src="docs/media/follow.jpg" width="100%" alt="The lobby at 15 s from behind each robot at eye height. Left, planning on where people will be: the robot nears the goal past a person, 0 contacts. Right, planning on where people are now: the robot is between pillars behind a person, 2 contacts."></p>
+
 Every scene below is a real place, reconstructed from public photographs
 with 3D Gaussian Splatting or scanned (HM3D), and turned into a planning
 environment; see [Real scenes](#real-scenes-3d-gaussian-splatting).
