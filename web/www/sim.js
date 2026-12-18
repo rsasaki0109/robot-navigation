@@ -161,6 +161,7 @@ const SCENES = {
 };
 
 function loadScene(name) {
+  $("scene").value = name;
   occ = new Uint8Array(GW * GH * GD);
   const s = SCENES[name].build();
   $("shape").value = s.shape;
@@ -188,6 +189,7 @@ function reset() {
   buildSeen();
   for (const p of people) { p.s = p.s0; p.dir = 1; p.wait = 0; place(p); }
   stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], lag: [], arrived: null };
+  trail.pts = []; trail.dirty = true;
   buildRobot();
 }
 
@@ -343,7 +345,11 @@ function stepRobot(dt) {
   const err = Math.atan2(Math.sin(want - robot.th), Math.cos(want - robot.th));
   robot.th += Math.max(-6 * dt, Math.min(6 * dt, err));
   robot.x = x; robot.y = y; robot.z = z;
-  if (goal && stats.arrived == null && Math.hypot(goal[0] - x, goal[1] - y) <= 0.2) stats.arrived = t;
+  addTrail();
+  if (goal && stats.arrived == null && Math.hypot(goal[0] - x, goal[1] - y) <= 0.2) {
+    stats.arrived = t - (stats.from || 0);
+    arrived();
+  }
 }
 
 // How far the robot is from a person (m; < 0: touching).
@@ -372,7 +378,11 @@ function score() {
     if (stats.arrived == null) stats.closest = Math.min(stats.closest, g);
     if (g < 0) touching = true;
   }
-  if (touching && !stats.touching && stats.arrived == null) stats.contacts++;
+  if (touching && !stats.touching && stats.arrived == null) {
+    stats.contacts++;
+    ring(robot.x, robot.y, shape.climb ? robot.z : 0, css("--contact"), 1.0);
+    toast("Contact!", "bad");
+  }
   stats.touching = touching;
 }
 
@@ -424,7 +434,38 @@ function paletteMaterials() {
     robot: mat("--robot", { roughness: 0.5 }), contact: mat("--contact"), dark: mat("--wall"),
     planGhost: new THREE.MeshBasicMaterial({ color: css("--plan"), transparent: true, opacity: 0.25, depthWrite: false }),
     goal: new THREE.MeshBasicMaterial({ color: css("--goal") }),
+    planGlow: new THREE.MeshStandardMaterial({ color: css("--plan"), emissive: css("--plan"), emissiveIntensity: 0.55, roughness: 0.4 }),
+    planHalo: new THREE.MeshBasicMaterial({ color: css("--plan"), transparent: true, opacity: 0.16, depthWrite: false }),
+    trail: new THREE.LineBasicMaterial({ color: css("--plan"), transparent: true, opacity: 0.45 }),
+    blob: new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false }),
+    arrow: new THREE.MeshBasicMaterial({ color: css("--person"), transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }),
+    head: mat("--head"),
+    // People in a few shades of the one colour, so they tell apart.
+    shades: [0, -0.07, 0.06, -0.12, 0.1].map((dl) => {
+      const m = mat("--person");
+      m.color.offsetHSL(0, 0, dl);
+      return m;
+    }),
   });
+}
+// A soft dark disc, for under people and the robot.
+function blobTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d");
+  const r = g.createRadialGradient(32, 32, 4, 32, 32, 32);
+  r.addColorStop(0, "rgba(0,0,0,0.32)");
+  r.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = r;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+function blob(size) {
+  const b = new THREE.Mesh(blobGeo, M.blob);
+  b.scale.set(size, 1, size);
+  b.position.y = 0.004;
+  return b;
 }
 paletteMaterials();
 
@@ -490,34 +531,66 @@ function buildWalls() {
   mapDirty = false;
 }
 
-// People: a body and a head; ghosts where the forecast has them in 1-3 s.
+// People: a body and a head, a soft shadow, an arrow on the floor the way
+// they walk, a pause sign over someone standing for the robot, and ghosts
+// where the forecast has them in 1-3 s.
 const peopleGroup = new THREE.Group();
 scene.add(peopleGroup);
 const bodyGeo = new THREE.CapsuleGeometry(0.2, PERSON_TALL - 0.65, 4, 12);
 const headGeo = new THREE.SphereGeometry(0.12, 16, 12);
 const ghostGeo = new THREE.CylinderGeometry(1, 1, PERSON_TALL, 24);
+const arrowGeo = new THREE.BufferGeometry().setFromPoints([
+  new THREE.Vector3(0.5, 0.006, 0), new THREE.Vector3(0.32, 0.006, -0.11), new THREE.Vector3(0.32, 0.006, 0.11),
+]);
+let waitSprite = null;
+function waitSign() {
+  if (!waitSprite) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    g.fillStyle = css("--contact");
+    g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#fff";
+    g.fillRect(20, 16, 9, 32); g.fillRect(35, 16, 9, 32);
+    waitSprite = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false });
+  }
+  const sp = new THREE.Sprite(waitSprite);
+  sp.scale.set(0.32, 0.32, 1);
+  sp.position.y = PERSON_TALL + 0.3;
+  return sp;
+}
 function syncPeople() {
   const forecastOn = $("mode").value === "forecast";
   while (peopleGroup.children.length > people.length) peopleGroup.remove(peopleGroup.children[peopleGroup.children.length - 1]);
   while (peopleGroup.children.length < people.length) {
+    const n = peopleGroup.children.length;
     const g = new THREE.Group();
-    const body = new THREE.Mesh(bodyGeo, M.person);
+    const shade = M.shades[n % M.shades.length];
+    const body = new THREE.Mesh(bodyGeo, shade);
     body.position.y = (PERSON_TALL - 0.25) / 2;
-    const head = new THREE.Mesh(headGeo, M.person);
+    const head = new THREE.Mesh(headGeo, M.head);
     head.position.y = PERSON_TALL - 0.13;
     body.castShadow = head.castShadow = true;
-    g.add(body, head);
-    for (let k = 1; k <= 3; k++) {
+    const arrow = new THREE.Mesh(arrowGeo, M.arrow);
+    const wait = waitSign();
+    const ghosts = [1, 2, 3].map((k) => {
       const ghost = new THREE.Mesh(ghostGeo, M.ghost);
       ghost.userData.k = k;
-      g.add(ghost);
-    }
+      return ghost;
+    });
+    g.add(body, head, blob(0.9), arrow, wait, ...ghosts);
+    g.userData = { arrow, wait, ghosts };
     peopleGroup.add(g);
   }
   people.forEach((p, n) => {
     const g = peopleGroup.children[n];
+    const { arrow, wait, ghosts } = g.userData;
     g.position.copy(V(p.x, p.y));
-    g.children.slice(2).forEach((ghost) => {
+    const walking = Math.hypot(p.vx, p.vy) > 0.05;
+    arrow.visible = walking;
+    if (walking) arrow.rotation.y = Math.atan2(p.vy, p.vx);
+    wait.visible = !!p.standing;
+    ghosts.forEach((ghost) => {
       const k = ghost.userData.k, rr = p.r + 0.1 * k;
       ghost.visible = forecastOn && !layers.st;
       ghost.position.set(p.vx * k, PERSON_TALL / 2, -p.vy * k);
@@ -536,22 +609,46 @@ function robotMesh(material) {
     for (const [dx, dz] of [[0.11, 0.11], [-0.11, 0.11], [0.11, -0.11], [-0.11, -0.11]]) {
       const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.015, 20), material);
       rotor.position.set(dx, 0.045, dz);
-      g.add(rotor);
+      // Two blades, turning.
+      const blades = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.006, 0.02), M.dark);
+      blades.position.set(dx, 0.056, dz);
+      blades.userData.spin = 40;
+      g.add(rotor, blades);
     }
   } else if (shape.outline) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.3, 0.3), material);
-    body.position.y = 0.15;
-    g.add(body);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.26, 0.3), material);
+    body.position.y = 0.17;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.05, 0.32), M.dark);
+    base.position.y = 0.025;
+    g.add(body, base, lidar(0.15, 0.3));
   } else {
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(shape.radius, shape.radius, 0.3, 32), material);
-    body.position.y = 0.15;
-    g.add(body);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(shape.radius * 0.92, shape.radius, 0.26, 32), material);
+    body.position.y = 0.17;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(shape.radius + 0.01, shape.radius + 0.01, 0.05, 32), M.dark);
+    base.position.y = 0.025;
+    g.add(body, base, lidar(0, 0.3));
   }
+  if (material !== M.planGhost) g.add(blob(shape.climb ? 0.7 : shape.outline ? 1.2 : 0.9));
   // A nose, to see which way it faces.
   const nose = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.06), M.dark);
   nose.position.set(shape.outline ? 0.4 : shape.climb ? 0.16 : shape.radius, shape.climb ? 0.03 : 0.3, 0);
   g.add(nose);
-  g.traverse((o) => { if (o.isMesh) o.castShadow = material !== M.planGhost; });
+  g.traverse((o) => {
+    if (o.isMesh && o.material === material) o.userData.paint = true;
+    if (o.isMesh) o.castShadow = material !== M.planGhost && o.material !== M.blob;
+    if (material === M.planGhost && o.isMesh && o.material !== M.blob) o.material = M.planGhost;
+  });
+  return g;
+}
+// A lidar on top: a dark drum with a turning head.
+function lidar(x, y) {
+  const g = new THREE.Group();
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 20), M.dark);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.04), M.goal);
+  head.position.y = 0.035;
+  head.userData.spin = 8;
+  g.add(drum, head);
+  g.position.set(x, y + 0.025, 0);
   return g;
 }
 let robotObj = null;
@@ -571,11 +668,16 @@ function placeObj(o, x, y, z, th) {
 
 let planLine = null;
 function showPlan() {
-  if (planLine) { scene.remove(planLine); planLine.geometry.dispose(); planLine = null; }
+  if (planLine) { scene.remove(planLine); planLine.traverse((o) => o.geometry && o.geometry.dispose()); planLine = null; }
   if (!plan || plan.pts.length < 2) return;
   const lift = shape.climb ? 0 : 0.02;
   const pts = plan.pts.map(([, x, y, z]) => V(x, y, (shape.climb ? z : 0) + lift));
-  planLine = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0), pts.length * 3, 0.025, 6), M.robot);
+  const curve = new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0);
+  planLine = new THREE.Group();
+  planLine.add(
+    new THREE.Mesh(new THREE.TubeGeometry(curve, pts.length * 3, 0.03, 8), M.planGlow),
+    new THREE.Mesh(new THREE.TubeGeometry(curve, pts.length * 3, 0.08, 8), M.planHalo),
+  );
   scene.add(planLine);
   buildStPlan();
 }
@@ -726,11 +828,77 @@ function showGoal() {
 const dragLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: css("--person") }));
 scene.add(dragLine);
 
+// Where the robot has been since the restart.
+const trail = { pts: [], dirty: false };
+const trailLine = new THREE.Line(new THREE.BufferGeometry(), M.trail);
+scene.add(trailLine);
+function addTrail() {
+  const v = V(robot.x, robot.y, (shape.climb ? robot.z : 0) + 0.01);
+  const last = trail.pts[trail.pts.length - 1];
+  if (last && last.distanceTo(v) < 0.04) return;
+  trail.pts.push(v);
+  if (trail.pts.length > 1500) trail.pts.shift();
+  trail.dirty = true;
+}
+function syncTrail() {
+  if (!trail.dirty) return;
+  trail.dirty = false;
+  trailLine.geometry.dispose();
+  trailLine.geometry = new THREE.BufferGeometry().setFromPoints(trail.pts);
+}
+
+// Rings that grow and fade: a contact, an arrival.
+const effects = [];
+const ringGeo = new THREE.RingGeometry(0.85, 1, 48).rotateX(-Math.PI / 2);
+function ring(x, y, z, color, size) {
+  const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  m.position.copy(V(x, y, z + 0.03));
+  scene.add(m);
+  effects.push({ m, t0: performance.now(), size });
+}
+function stepEffects() {
+  const now = performance.now();
+  for (let k = effects.length - 1; k >= 0; k--) {
+    const e = effects[k], u = (now - e.t0) / 900;
+    if (u >= 1) { scene.remove(e.m); e.m.material.dispose(); effects.splice(k, 1); continue; }
+    const r = 0.2 + e.size * u;
+    e.m.scale.set(r, 1, r);
+    e.m.material.opacity = 1 - u;
+  }
+}
+
+// On the view: the clock and the counts, and a short message.
+const hud = document.createElement("div");
+hud.className = "hud";
+hud.innerHTML = '<span class="chip" data-h="mode"></span><span class="chip" data-h="t"></span><span class="chip" data-h="contacts"></span>';
+const toastEl = document.createElement("div");
+toastEl.className = "toast";
+stage.append(hud, toastEl);
+let toastTimer = 0;
+function toast(text, kind) {
+  toastEl.textContent = text;
+  toastEl.className = "toast show " + (kind || "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.className = "toast"; }, 2200);
+}
+function syncHud() {
+  const h = (k) => hud.querySelector(`[data-h="${k}"]`);
+  h("mode").textContent = $("mode").value === "forecast" ? "forecast" : "costmap view";
+  h("t").textContent = (stats.arrived != null ? stats.arrived : t - (stats.from || 0)).toFixed(1) + " s";
+  h("contacts").textContent = stats.contacts + (stats.contacts === 1 ? " contact" : " contacts");
+  h("contacts").classList.toggle("bad", stats.contacts > 0);
+  stage.classList.toggle("touching", stats.touching);
+}
+
 function resize() {
   const w = stage.clientWidth;
-  const h = EMBED ? window.innerHeight : Math.max(320, Math.min(w * 0.62, window.innerHeight * 0.72));
+  // A phone's view is as wide as the room drawn at 3/4, no taller.
+  const h = EMBED ? window.innerHeight : w < 700 ? Math.max(240, w * 0.68) : Math.max(320, Math.min(w * 0.62, window.innerHeight * 0.72));
   renderer.setSize(w, h);
   camera.aspect = w / h;
+  // Keep the room's width in view on a narrow (portrait) screen.
+  const across = 2 * Math.atan(Math.tan((32 * Math.PI) / 360) * 1.6);
+  camera.fov = camera.aspect >= 1.6 ? 32 : Math.min(75, (2 * Math.atan(Math.tan(across / 2) / camera.aspect) * 180) / Math.PI);
   camera.updateProjectionMatrix();
 }
 
@@ -738,7 +906,16 @@ function draw() {
   if (mapDirty) buildWalls();
   syncPeople();
   placeObj(robotObj, robot.x, robot.y, robot.z, robot.th);
-  robotObj.traverse((o) => { if (o.isMesh && o.material !== M.dark) o.material = stats.touching ? M.contact : M.robot; });
+  const spin = paused ? 0 : 1;
+  robotObj.traverse((o) => {
+    if (o.userData.paint) o.material = stats.touching ? M.contact : M.robot;
+    if (o.userData.spin) o.rotation.y += o.userData.spin * 0.016 * spin;
+  });
+  // The goal breathes; effects grow and fade; the trail follows.
+  const pulse = 1 + 0.12 * Math.sin(performance.now() * 0.005);
+  goalMark.scale.set(pulse, 1, pulse);
+  stepEffects();
+  syncTrail();
   stGroup.visible = stAxis.visible = layers.st;
   // The see-through upper walls would hide the tubes: only the solid
   // 0.6 m of a wall is drawn then.
@@ -763,6 +940,7 @@ function draw() {
   } else dragLine.visible = false;
   controls.update();
   renderer.render(scene, camera);
+  syncHud();
 
   const ms = stats.msWay.length ? stats.msWay : stats.ms.slice(-20);
   $("contacts").textContent = stats.contacts;
@@ -824,6 +1002,16 @@ el.addEventListener("pointerdown", (e) => {
   const p = world(e);
   if (!p) return;
   const [x, y] = p;
+  if (tool === "remove") {
+    // The nearest person, else the wall here.
+    let best = -1, bd = 0.6;
+    people.forEach((q, k) => { const d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; best = k; } });
+    if (best >= 0) { people.splice(best, 1); post({ ev: "remove", k: best }); return; }
+    el.setPointerCapture(e.pointerId);
+    drag = { kind: "wall", x0: x, y0: y, x, y, erase: true };
+    paint(x, y, true);
+    return;
+  }
   if (tool === "person" && e.shiftKey) {
     // Shift-click: remove the nearest person.
     let best = -1, bd = 0.6;
@@ -860,9 +1048,85 @@ el.addEventListener("pointerup", () => {
   drag = null;
 });
 
+// ---------------------------------------------------------------- game
+
+// Stars for a run: three with no contact and 0.3 m to spare, two with no
+// contact, one with one or two.
+function stars(contacts, closest) {
+  return contacts === 0 ? (closest >= 0.3 ? 3 : 2) : contacts <= 2 ? 1 : 0;
+}
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } },
+};
+const runs = [];
+let nextGoalTimer = 0;
+function arrived() {
+  const closest = isFinite(stats.closest) ? Math.max(0, stats.closest) : null;
+  const n = stars(stats.contacts, closest ?? 9);
+  ring(goal[0], goal[1], shape.climb ? robot.z : 0, css("--goal"), 1.4);
+  toast(`Reached in ${stats.arrived.toFixed(1)} s · ${stats.contacts} contact${stats.contacts === 1 ? "" : "s"} · ${"★".repeat(n)}${"☆".repeat(3 - n)}`, n === 3 ? "good" : n === 0 ? "bad" : "");
+  post({ ev: "arrived", time: stats.arrived, contacts: stats.contacts, closest });
+  if (EMBED) return;
+  const run = { scene: $("scene").value, mode: $("mode").value, time: stats.arrived, contacts: stats.contacts, closest, stars: n, people: people.length };
+  runs.unshift(run);
+  const key = `nav-best-${run.scene}-${run.mode}`;
+  const best = store.get(key);
+  if (!best || run.stars > best.stars || (run.stars === best.stars && run.time < best.time)) {
+    store.set(key, run);
+    run.best = true;
+  }
+  showRuns();
+  if ($("auto") && $("auto").checked) {
+    clearTimeout(nextGoalTimer);
+    nextGoalTimer = setTimeout(() => randomGoal(), 1200);
+  }
+}
+function showRuns() {
+  const body = $("runs");
+  if (!body) return;
+  body.textContent = "";
+  for (const r of runs.slice(0, 12)) {
+    const tr = document.createElement("tr");
+    const cells = [
+      SCENES[r.scene].label, r.mode === "forecast" ? "forecast" : "costmap view", String(r.people),
+      r.time.toFixed(1) + " s", String(r.contacts), r.closest == null ? "–" : r.closest.toFixed(2) + " m",
+      "★".repeat(r.stars) + "☆".repeat(3 - r.stars) + (r.best ? " best" : ""),
+    ];
+    for (const c of cells) { const td = document.createElement("td"); td.textContent = c; tr.appendChild(td); }
+    body.appendChild(tr);
+  }
+  const done = runs.length, clean = runs.filter((r) => r.contacts === 0).length;
+  $("tally").textContent = done ? `${done} goal${done === 1 ? "" : "s"} reached, ${clean} without touching anyone` : "";
+}
+// A goal somewhere free, well away from the robot.
+function randomGoal() {
+  const z = shape.climb ? flyZ() : shape.z;
+  const k = Math.min(GD - 1, Math.floor(z / CELL));
+  const room = Math.ceil((shape.radius + 0.15) / CELL);
+  const free = (x, y) => {
+    const i0 = Math.round(x / CELL), j0 = Math.round(y / CELL);
+    for (let j = j0 - room; j <= j0 + room; j++)
+      for (let i = i0 - room; i <= i0 + room; i++)
+        if (i < 0 || j < 0 || i >= GW || j >= GH || occ[(k * GH + j) * GW + i]) return false;
+    return true;
+  };
+  let best = null;
+  for (let n = 0; n < 300; n++) {
+    const x = 0.6 + Math.random() * (W - 1.2), y = 0.6 + Math.random() * (H - 1.2);
+    if (!free(x, y)) continue;
+    const d = Math.hypot(x - robot.x, y - robot.y);
+    if (!best || d > best[2]) best = [x, y, d];
+    if (d > 6) break;
+  }
+  if (!best) return;
+  setGoal([best[0], best[1], null, shape.climb ? flyZ() : undefined]);
+  post({ ev: "goal", goal });
+}
+
 function setGoal(g) {
   goal = g;
-  stats.arrived = null; stats.contacts = 0; stats.closest = Infinity; stats.msWay = [];
+  stats.arrived = null; stats.contacts = 0; stats.closest = Infinity; stats.msWay = []; stats.from = t;
   plan = nextPlan = null; lastReplan = -1; planId++; pending = false;
   showPlan();
 }
@@ -884,6 +1148,7 @@ $("mode").addEventListener("change", reset);
 $("react").addEventListener("change", reset);
 $("fly").addEventListener("change", () => { if (goal && shape.climb) goal[3] = flyZ(); if (shape.climb) reset(); });
 $("reset").addEventListener("click", reset);
+if ($("random")) $("random").addEventListener("click", randomGoal);
 $("pause").addEventListener("click", () => {
   paused = !paused;
   $("pause").textContent = paused ? "Play" : "Pause";
@@ -893,7 +1158,7 @@ for (const v of ["top", "angle"])
 window.addEventListener("resize", resize);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   paletteMaterials(); layerMaterials(); floor.material = M.floor; mapDirty = true; goalKey = ""; buildRobot();
-  peopleGroup.clear(); buildSeen(); buildAxis();
+  peopleGroup.clear(); buildSeen(); buildAxis(); trailLine.material = M.trail; waitSprite = null;
 });
 
 // From compare.html: the same scene, goal, people and view in both.
@@ -914,6 +1179,7 @@ window.addEventListener("message", (e) => {
   else if (m.cmd === "layers") { $("st").checked = !!m.st; $("cost").checked = !!m.cost; }
   else if (m.cmd === "tool") tool = m.value;
   else if (m.cmd === "goal") setGoal(m.goal);
+  else if (m.cmd === "pickgoal") randomGoal();
   else if (m.cmd === "person") people.push(person(...m.args));
   else if (m.cmd === "remove") people.splice(m.k, 1);
   else if (m.cmd === "camera") {
@@ -933,6 +1199,8 @@ for (const [k, s] of Object.entries(SCENES)) {
 if (Q.get("mode")) $("mode").value = Q.get("mode");
 if (Q.get("st") === "1") $("st").checked = true;
 if (Q.get("cost") === "1") $("cost").checked = true;
+// On a phone the second row of settings starts folded away.
+if ($("more") && window.innerWidth < 700) $("more").open = false;
 resize();
 loadScene(SCENES[Q.get("scene")] ? Q.get("scene") : "counter");
 requestAnimationFrame(frame);

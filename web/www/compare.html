@@ -58,6 +58,31 @@
   .card h3 { margin: 0 0 4px; font-size: 0.95rem; }
   .card p { margin: 0; color: var(--muted); font-size: 0.9rem; }
   .card button { margin-top: 8px; }
+  .score { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
+  .score .side { font-variant-numeric: tabular-nums; }
+  .score .side b { font-size: 1.8rem; display: block; line-height: 1.1; }
+  .score .side span { color: var(--muted); font-size: 0.8rem; }
+  .score .right { text-align: right; }
+  .score .mid { text-align: center; color: var(--muted); font-size: 0.85rem; }
+  .score .mid b { display: block; color: var(--text); font-size: 0.95rem; }
+  .score .win b { color: var(--good); }
+  #rounds { list-style: none; margin: 0 0 10px; padding: 0; font-size: 0.85rem; color: var(--muted); }
+  #rounds li { padding: 2px 0; }
+  #rounds .f { color: var(--good); } #rounds .n { color: var(--bad); }
+  .pane.won { border-color: var(--good); }
+  @media (pointer: coarse) { select, button { min-height: 40px; padding: 6px 12px; } }
+  @media (max-width: 820px) {
+    .pane iframe { aspect-ratio: 4 / 3; }
+    main { padding: 14px 10px 32px; display: flex; flex-direction: column; }
+    h1 { font-size: 1.2rem; }
+    /* The score and both views first, then the controls, then the words. */
+    main > * { order: 10; }
+    main > h1 { order: 0; } main > .score { order: 1; } main > .panes { order: 2; } main > .bar { order: 3; }
+    main > .watch { order: 4; } main > #rounds { order: 5; } main > .lede { order: 6; }
+    .score .side b { font-size: 1.4rem; }
+    .nums b { font-size: 1rem; }
+  }
 </style>
 </head>
 <body>
@@ -88,8 +113,16 @@
       <button data-tool="person" aria-pressed="false" title="Drag from A to B: someone walking back and forth, in both">Person</button>
     </div>
     <div class="group"><button id="pause">Pause</button><button id="restart">Restart both</button></div>
+    <div class="group"><button id="next">Next round: random goal</button>
+      <label class="check"><input type="checkbox" id="autoround"> Keep playing rounds</label></div>
   </div>
   <p class="watch" id="watch"></p>
+  <div class="score" aria-live="polite">
+    <div class="side" id="score-forecast"><b>0</b><span>rounds won by the forecast</span></div>
+    <div class="mid"><b id="round-state">Round 1</b><span id="ties">0 ties</span></div>
+    <div class="side right" id="score-now"><b>0</b><span>rounds won by the costmap view</span></div>
+  </div>
+  <ul id="rounds"></ul>
 
   <div class="panes">
     <section class="pane" id="pane-forecast">
@@ -115,7 +148,7 @@
       <div class="status" data-k="status"></div>
     </section>
   </div>
-  <p class="hint">Left button or one finger: the tool, in both views. Right-drag or two fingers: turn the view. Wheel or pinch: zoom. Each side runs its own planner in its own worker, so on a slow machine their clocks can drift apart a little.</p>
+  <p class="hint">A round starts from the same start, people and goal on both sides; the side with fewer contacts wins it, and with as many, the one there sooner (by over half a second). Setting a goal by hand is free play, not scored. Left button or one finger: the tool, in both views. Right-drag or two fingers: turn the view. Wheel or pinch: zoom. Each side runs its own planner in its own worker, so on a slow machine their clocks can drift apart a little.</p>
 
   <h2>How to read the space-time view</h2>
   <p>Height is time: 0.6 m for each second ahead, up to 4 s (the scale is in the back left corner). Each person is drawn as the planner was told about them. On the left that is a tube along where they will be, widening as the forecast grows unsure. On the right it is an upright pillar, since a costmap has them stay where they are. The blue line is the plan in the same space. It climbs as time passes and stands upright where the robot waits. A plan that is safe in time never passes through a tube; on the right it only keeps out of the pillars. The picture sinks as time goes on, so the floor is always “now”. Walls are drawn only to 0.6 m in this view, so as not to hide the tubes. With costmap cells on, the right side's floor shows where the robot's centre may not go (each person grown by the robot's radius) and a faint inflated band.</p>
@@ -147,6 +180,61 @@ const WATCH = {
 };
 const ready = new Set();
 let paused = false;
+// Rounds: both sides from the same start to the same goal.
+const wins = { forecast: 0, now: 0, tie: 0 };
+let round = null, roundNo = 0, roundTimer = 0;
+const NAME = { forecast: "forecast", now: "costmap view" };
+function startRound() {
+  clearTimeout(roundTimer);
+  roundNo++;
+  round = { res: { forecast: null, now: null }, t: { forecast: 0, now: 0 }, firstAt: null, expect: false };
+  $("round-state").textContent = `Round ${roundNo}`;
+  for (const p of Object.values(panes)) p.classList.remove("won");
+}
+function freePlay() {
+  round = null;
+  $("round-state").textContent = "Free play";
+}
+function finish() {
+  const { forecast: f, now: n } = round.res;
+  let w = "tie";
+  const score = (r) => (r ? r.contacts : Infinity);
+  if (!f && !n) w = "tie";
+  else if (score(f) !== score(n)) w = score(f) < score(n) ? "forecast" : "now";
+  else if (f && n && Math.abs(f.time - n.time) > 0.5) w = f.time < n.time ? "forecast" : "now";
+  wins[w]++;
+  $("score-forecast").querySelector("b").textContent = wins.forecast;
+  $("score-now").querySelector("b").textContent = wins.now;
+  $("ties").textContent = `${wins.tie} tie${wins.tie === 1 ? "" : "s"}`;
+  $("score-forecast").classList.toggle("win", wins.forecast > wins.now);
+  $("score-now").classList.toggle("win", wins.now > wins.forecast);
+  if (w !== "tie") panes[w].classList.add("won");
+  const say = (r) => (r ? `${r.time.toFixed(1)} s, ${r.contacts} contact${r.contacts === 1 ? "" : "s"}` : "did not get there");
+  const li = document.createElement("li");
+  li.className = w === "forecast" ? "f" : w === "now" ? "n" : "";
+  li.textContent = `Round ${roundNo} (${$("scene").selectedOptions[0].textContent}): forecast ${say(f)}; costmap view ${say(n)} — ${w === "tie" ? "tie" : NAME[w] + " wins"}`;
+  $("rounds").prepend(li);
+  while ($("rounds").children.length > 8) $("rounds").lastChild.remove();
+  $("round-state").textContent = `Round ${roundNo}: ${w === "tie" ? "tie" : NAME[w] + " wins"}`;
+  round = null;
+  if ($("autoround").checked) roundTimer = setTimeout(nextRound, 2500);
+}
+function nextRound() {
+  both({ cmd: "reset" });
+  startRound();
+  round.expect = true;
+  send("forecast", { cmd: "pickgoal" });
+}
+// A side that has not arrived 30 s after the other, or 90 s in all, did
+// not get there.
+function checkRound() {
+  if (!round) return;
+  const { res, t } = round;
+  const done = res.forecast && res.now;
+  const late = round.firstAt != null && Math.max(t.forecast, t.now) - round.firstAt > 30;
+  const long = Math.min(t.forecast, t.now) > 90;
+  if (done || late || long) finish();
+}
 
 function send(which, m) { frames[which].contentWindow.postMessage(m, location.origin); }
 function both(m) { for (const k of Object.keys(frames)) send(k, m); }
@@ -168,7 +256,7 @@ window.addEventListener("message", (e) => {
   const m = e.data || {};
   if (m.ev === "ready") {
     ready.add(which);
-    if (ready.size === 2) loadScene($("scene").value);
+    if (ready.size === 2) { loadScene($("scene").value); startRound(); }
   } else if (m.ev === "stats") {
     const p = panes[which];
     const set = (k, v) => { p.querySelector(`[data-k="${k}"]`).textContent = v; };
@@ -178,18 +266,33 @@ window.addEventListener("message", (e) => {
     set("t", m.t.toFixed(1) + " s");
     set("status", m.status || "");
     p.classList.toggle("touching", !!m.touching);
+    if (round) { round.t[which] = m.t; checkRound(); }
+  } else if (m.ev === "arrived") {
+    if (round && !round.res[which]) {
+      round.res[which] = { time: m.time, contacts: m.contacts };
+      if (round.firstAt == null) round.firstAt = round.t[which];
+      checkRound();
+    }
   } else if (m.ev === "camera") {
     if ($("sync").checked) send(other, { cmd: "camera", pos: m.pos, target: m.target });
-  } else if (m.ev === "goal") send(other, { cmd: "goal", goal: m.goal });
+  } else if (m.ev === "goal") {
+    send(other, { cmd: "goal", goal: m.goal });
+    // A goal set by hand: free play. (A round's own goal comes from
+    // pickgoal, just after the round starts.)
+    if (round && round.expect) round.expect = false;
+    else if (round) freePlay();
+  }
   else if (m.ev === "person") send(other, { cmd: "person", args: m.args });
   else if (m.ev === "remove") send(other, { cmd: "remove", k: m.k });
 });
 
-$("scene").addEventListener("change", () => loadScene($("scene").value));
+$("scene").addEventListener("change", () => { loadScene($("scene").value); startRound(); });
+$("next").addEventListener("click", nextRound);
+$("autoround").addEventListener("change", () => { if ($("autoround").checked && !round) nextRound(); });
 $("react").addEventListener("change", () => both({ cmd: "react", value: Number($("react").value) }));
 $("st").addEventListener("change", layers);
 $("cost").addEventListener("change", layers);
-$("restart").addEventListener("click", () => both({ cmd: "reset" }));
+$("restart").addEventListener("click", () => { both({ cmd: "reset" }); startRound(); });
 $("pause").addEventListener("click", () => {
   paused = !paused;
   $("pause").textContent = paused ? "Play" : "Pause";
@@ -202,7 +305,7 @@ document.querySelectorAll("[data-tool]").forEach((b) =>
   })
 );
 document.querySelectorAll("[data-scene]").forEach((b) =>
-  b.addEventListener("click", () => { loadScene(b.dataset.scene); $("scene").scrollIntoView({ behavior: "smooth", block: "center" }); })
+  b.addEventListener("click", () => { loadScene(b.dataset.scene); startRound(); $("scene").scrollIntoView({ behavior: "smooth", block: "center" }); })
 );
 $("watch").textContent = WATCH.lobby;
 </script>
