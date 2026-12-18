@@ -58,6 +58,12 @@ const L = JA
 // which way to see people, and keeps them in step by messages.
 const Q = new URLSearchParams(location.search);
 const EMBED = Q.has("embed") && window.parent !== window;
+// ?record: the page steps only when told (window.__rec), 1/30 s at a
+// time, waiting for each plan, so a video shows the sim at an even pace
+// however slow the machine. Clocks for animation follow the sim's.
+const RECORD = Q.has("record");
+let recClock = 0;
+const wall = () => (RECORD ? recClock * 1000 : performance.now());
 const post = (m) => { if (EMBED) window.parent.postMessage(m, location.origin); };
 if (EMBED) document.body.classList.add("embed");
 
@@ -799,6 +805,14 @@ function waitSign() {
 // What each person does with their hands when they stop (see gesture in
 // models.js): 0 nothing, 1 phone, 2 arms crossed, 3 hands in pockets.
 const HABITS = [0, 1, 2, 3, 1, 0, 3, 2, 0];
+// Following: is this spot between the eye and the robot (within 0.5 m
+// of the line of sight), or right at the eye?
+function inSight(pos) {
+  const ax = camera.position.x, az = camera.position.z;
+  const bx = controls.target.x - ax, bz = controls.target.z - az, px = pos.x - ax, pz = pos.z - az;
+  const len = bx * bx + bz * bz || 1, u = Math.max(0, Math.min(1, (px * bx + pz * bz) / len));
+  return u < 0.85 && Math.hypot(px - u * bx, pz - u * bz) < 0.5;
+}
 function syncPeople() {
   const forecastOn = $("mode").value === "forecast";
   while (peopleGroup.children.length > people.length) peopleGroup.remove(peopleGroup.children[peopleGroup.children.length - 1]);
@@ -832,7 +846,7 @@ function syncPeople() {
     const speed = Math.hypot(p.vx, p.vy);
     const walking = speed > 0.05;
     arrow.visible = walking;
-    const now = performance.now() / 1000, dt = Math.min(0.1, u.clock ? now - u.clock : 0);
+    const now = wall() / 1000, dt = Math.min(0.1, u.clock ? now - u.clock : 0);
     u.clock = now;
     const ease = (k) => 1 - Math.exp(-k * dt);
     // Where the robot is: how far, and which way from where they face.
@@ -852,7 +866,7 @@ function syncPeople() {
     }
     u.model.rotation.y = u.heading;
     // Following, nobody stands between the eye and the robot.
-    u.model.visible = !follow || Math.hypot(g.position.x - camera.position.x, g.position.z - camera.position.z) > 0.6;
+    u.model.visible = !follow || !inSight(g.position);
     if (moved < 0.5) u.phase += (moved / 0.65) * Math.PI;
     // Speed up and slow down over a few tenths of a second.
     u.amt += (Math.min(1, speed / 1.0) - u.amt) * ease(6);
@@ -1141,10 +1155,10 @@ function ring(x, y, z, color, size) {
   const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
   m.position.copy(V(x, y, z + 0.03));
   scene.add(m);
-  effects.push({ m, t0: performance.now(), size });
+  effects.push({ m, t0: wall(), size });
 }
 function stepEffects() {
-  const now = performance.now();
+  const now = wall();
   for (let k = effects.length - 1; k >= 0; k--) {
     const e = effects[k], u = (now - e.t0) / 900;
     if (u >= 1) { scene.remove(e.m); e.m.material.dispose(); effects.splice(k, 1); continue; }
@@ -1196,7 +1210,7 @@ function setFollow(on) {
 controls.addEventListener("start", () => { held = true; });
 controls.addEventListener("end", () => {
   held = false;
-  heldUntil = performance.now() + 3000;
+  heldUntil = wall() + 3000;
   // Where you left it is where it stays, nearer or higher.
   if (follow) {
     wantR = Math.hypot(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
@@ -1204,7 +1218,7 @@ controls.addEventListener("end", () => {
   }
 });
 function chase() {
-  const now = performance.now(), dt = chaseAt ? Math.min(0.1, (now - chaseAt) / 1000) : 0;
+  const now = wall(), dt = chaseAt ? Math.min(0.1, (now - chaseAt) / 1000) : 0;
   chaseAt = now;
   // Carry the camera along with the robot.
   _aim.copy(V(robot.x, robot.y, robot.z + 0.6));
@@ -1225,6 +1239,12 @@ function chase() {
   const cx = Math.cos(a), cz = Math.sin(a);
   for (const [c, h, o] of [[cx, W / 2, _aim.x], [cz, H / 2, _aim.z]])
     if (Math.abs(c) > 1e-6) r = Math.min(r, Math.abs((lim(o + c * r, h) - o) / c));
+  // Nor through a wall inside it, at eye height: stop short of the first.
+  const k = Math.min(GD - 1, Math.floor(1.4 / CELL));
+  for (let d = 0.2; d < r; d += 0.05) {
+    const i = Math.floor((_aim.x + cx * d + W / 2) / CELL), j = Math.floor((H / 2 - (_aim.z + cz * d)) / CELL);
+    if (i >= 0 && j >= 0 && i < GW && j < GH && occ[(k * GH + j) * GW + i]) { r = d - 0.2; break; }
+  }
   r = Math.max(0.3, r);
   camera.position.y = _aim.y + Math.sqrt(Math.max(0, wantR * wantR + wantY * wantY - r * r));
   camera.position.x = _aim.x + cx * r;
@@ -1255,7 +1275,7 @@ function draw() {
     if (o.userData.spin) o.rotation.y += o.userData.spin * 0.016 * spin;
   });
   // The goal breathes; effects grow and fade; the trail follows.
-  const pulse = 1 + 0.12 * Math.sin(performance.now() * 0.005);
+  const pulse = 1 + 0.12 * Math.sin(wall() * 0.005);
   goalMark.scale.set(pulse, 1, pulse);
   stepEffects();
   syncTrail();
@@ -1324,9 +1344,20 @@ function frame(now) {
       ms: ms.length ? ms.reduce((a, b) => a + b, 0) / ms.length : null, status: $("status").textContent,
     });
   }
-  requestAnimationFrame(frame);
+  if (!RECORD) requestAnimationFrame(frame);
 }
 let lastPost = 0;
+if (RECORD) {
+  const idle = () => new Promise((ok) => setTimeout(ok, 5));
+  window.__rec = async (n) => {
+    for (let i = 0; i < n; i++) {
+      while (pending) await idle();
+      recClock += 1 / 30;
+      frame(recClock * 1000);
+    }
+    return { t, arrived: stats.arrived, contacts: stats.contacts, closest: stats.closest };
+  };
+}
 
 // Step quality down when the last 2 s ran under 28 fps. Waits 3 s after
 // loading and after each step, so a scene change or a step isn't judged.
@@ -1591,7 +1622,7 @@ await Promise.all(
 );
 loadScene(SCENES[Q.get("scene")] ? Q.get("scene") : "counter");
 if (Q.get("view") === "follow") setFollow(true);
-requestAnimationFrame(frame);
+if (RECORD) { last = 0; draw(); } else requestAnimationFrame(frame);
 post({ ev: "ready" });
 // For tests: the state, read-only.
 window.demo = {
