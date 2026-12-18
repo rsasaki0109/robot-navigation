@@ -582,8 +582,21 @@ try {
   stage.textContent = L.noGL;
   throw e;
 }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.shadowMap.enabled = true;
+// Quality steps, highest first. A phone starts one step down; if frames
+// stay slow, the view steps down again (sharpness first, then shadows).
+// ?q=N fixes the step.
+const QUALITY = [
+  { ratio: 2, shadow: 2048 },
+  { ratio: 1.5, shadow: 1024 },
+  { ratio: 1, shadow: 1024 },
+  { ratio: 1, shadow: 0 },
+  { ratio: 0.75, shadow: 0 },
+];
+const qFixed = new URLSearchParams(location.search).get("q");
+let quality = qFixed !== null ? Math.max(0, Math.min(QUALITY.length - 1, Number(qFixed) || 0))
+  : matchMedia("(pointer: coarse)").matches ? 1 : 0;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY[quality].ratio));
+renderer.shadowMap.enabled = QUALITY[quality].shadow > 0;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
@@ -665,7 +678,7 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.2));
 const sun = new THREE.DirectionalLight(0xfff4e6, 1.9);
 sun.position.set(-4, 12, 6);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(QUALITY[quality].shadow || 1024, QUALITY[quality].shadow || 1024);
 Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 6, bottom: -6, near: 1, far: 30 });
 scene.add(sun);
 
@@ -713,7 +726,8 @@ function buildWalls() {
       : makeStall(w, d, 1.0, Math.floor(x0 * 1.3) + Math.floor(y0 * 0.7));
     // Models are w along x and d along the view's z (the sim's y).
     o.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2));
-    o.traverse((m) => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
+    // The model says which parts cast shadows; small goods don't.
+    o.traverse((m) => { if (m.isMesh) m.receiveShadow = true; });
     propGroup.add(o);
   });
   const runs = [];
@@ -1200,6 +1214,7 @@ function frame(now) {
     }
   }
   draw();
+  govern(now);
   if (EMBED && now - lastPost > 200) {
     lastPost = now;
     const ms = stats.msWay.length ? stats.msWay : stats.ms.slice(-20);
@@ -1212,6 +1227,34 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 let lastPost = 0;
+
+// Step quality down when the last 2 s ran under 28 fps. Waits 3 s after
+// loading and after each step, so a scene change or a step isn't judged.
+let gFrom = performance.now() + 3000, gFrames = 0;
+function govern(now) {
+  if (qFixed !== null || document.hidden) { gFrom = now + 1000; gFrames = 0; return; }
+  if (now < gFrom) return;
+  gFrames++;
+  if (now - gFrom < 2000) return;
+  const fps = (gFrames * 1000) / (now - gFrom);
+  gFrom = now; gFrames = 0;
+  if (fps >= 28 || quality === QUALITY.length - 1) return;
+  quality++;
+  const q = QUALITY[quality];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.ratio));
+  if (renderer.shadowMap.enabled !== q.shadow > 0) {
+    renderer.shadowMap.enabled = q.shadow > 0;
+    scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); });
+  }
+  if (q.shadow && sun.shadow.mapSize.x !== q.shadow) {
+    sun.shadow.mapSize.set(q.shadow, q.shadow);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+  }
+  document.documentElement.dataset.quality = quality;
+  resize();
+  gFrom = now + 3000;
+}
 
 // ---------------------------------------------------------------- input
 
