@@ -9,6 +9,7 @@ const WATCH = {
   passage: "A crowd stands talking across the only way through, and two people walk through it. Both drones fly over heads. The right side brushes the people walking through.",
   counter: "A drone past a crowd at a counter. Here neither touches anyone and the right side gets there sooner: not every scene shows a difference.",
   crossing: "People cross a corridor at its side doors. Here both get through untouched.",
+  thor: "Real people: a lab recorded by motion capture in THÖR (CC BY 4.0), replayed on their own paths; walls are wherever nobody walked. They do not react to the robots. Try a few rounds: the forecast does not win them all.",
 };
 const WATCH_JA = {
   lobby: "6人がロビーを横切り、歩き続けます。右は今人がいる場所を避けて回り込み、そこで人と鉢合わせます。左の経路は人のチューブの間を縫って上っていきます。",
@@ -17,6 +18,7 @@ const WATCH_JA = {
   passage: "唯一の通り道を、立ち話の人だかりがふさいでいます。その中を2人が歩いて抜けます。どちらのドローンも頭上を飛び越えますが、右は歩いて抜ける人をかすめます。",
   counter: "カウンター前の人だかりの横を、ドローンが抜けます。ここではどちらも誰にも触れず、右の方が早く着きます。どの場面でも差が出るわけではありません。",
   crossing: "廊下の横のドアから人が横切ります。ここではどちらも誰にも触れずに通り抜けます。",
+  thor: "本物の人です。THÖR（CC BY 4.0）がモーションキャプチャで記録した実験室を、それぞれの実際の経路で再生します。誰も歩かなかった所は壁です。人はロボットに反応しません。何ラウンドか試してください。予測が毎回勝つわけではありません。",
 };
 const ready = new Set();
 let paused = false;

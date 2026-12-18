@@ -13,6 +13,12 @@ to compare in the same scene. The robot follows its plan exactly and the
 people react to it only by stopping, where set to; see the page for what it
 leaves out.
 A 90 s tour of it: [docs/media/demo3d.mp4](docs/media/demo3d.mp4).
+One scene replays real people: a lab recorded by motion capture in
+[THÖR](https://zenodo.org/records/3382145) (CC BY 4.0), walls wherever nobody
+walked (`web/tools/thor_scene.py` makes `web/www/thor.json`). Over 11 rounds
+to random goals there, side by side, the forecast won 5 (the costmap view
+touched someone or did not arrive), the costmap view 1 (both clean, it
+sooner) and 5 were even.
 **Side by side against a costmap:** [compare.html](https://rsasaki0109.github.io/robot-navigation/compare.html) ([日本語](https://rsasaki0109.github.io/robot-navigation/compare.ja.html))
 runs the same planner twice in the same room, told where people will be
 (left) and given them where they are now, as a costmap holds them (right),

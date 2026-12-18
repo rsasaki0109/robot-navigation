@@ -185,6 +185,26 @@ const SCENES = {
       return { shape: "round", start: [1.0, 1.0, 0], goal: [13.0, 7.0, null] };
     },
   },
+  thor: {
+    label: JA ? "THÖR の実験室（記録された人）" : "THÖR lab (recorded people)",
+    build() {
+      border();
+      people = [];
+      if (!THOR) return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null] };
+      // Wall wherever nobody walked in the experiment (the lab's furniture
+      // is not in the tracks); the people are the recorded ones, on their
+      // own paths, not reacting to the robot.
+      const c = THOR.cell;
+      for (let j = 0; j < THOR.ny; j++)
+        for (let i = 0; i < THOR.nx; i++)
+          if (THOR.walls[j * THOR.nx + i] === "1") box(i * c, j * c, (i + 1) * c, (j + 1) * c);
+      people = THOR.people.map((q) => ({
+        rec: true, xy: q.xy, r: 0.25, v: 0, a: [0, 0], b: [0, 0], s: 0, s0: 0, dir: 1, wait: 0,
+        x: -100, y: -100, vx: 0, vy: 0, wx: 0, wy: 0,
+      }));
+      return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null], react: 0 };
+    },
+  },
   bays: {
     label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
     build() {
@@ -226,7 +246,10 @@ function reset() {
   lastReplan = -1;
   seen = null;
   buildSeen();
-  for (const p of people) { p.s = p.s0; p.dir = 1; p.wait = 0; place(p); }
+  for (const p of people) {
+    if (p.rec) { recorded(p); continue; }
+    p.s = p.s0; p.dir = 1; p.wait = 0; place(p);
+  }
   stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], lag: [], arrived: null };
   trail.pts = []; trail.dirty = true;
   buildRobot();
@@ -240,6 +263,40 @@ function sendMap() {
 }
 
 // ---------------------------------------------------------------- people
+
+// Recorded people (THÖR, www/thor.json, made by tools/thor_scene.py):
+// a position every dt seconds, null where they were not tracked or were
+// outside the room. Played from recT0, round again at the end.
+let THOR = null, recT0 = 0;
+function recorded(p) {
+  const n = p.xy.length / 2, dt = THOR.dt, dur = n * dt;
+  const tt = (((recT0 + t) % dur) + dur) % dur;
+  const f = tt / dt, i = Math.floor(f) % n, j = (i + 1) % n, u = f - Math.floor(f);
+  const ax = p.xy[2 * i], ay = p.xy[2 * i + 1], bx = p.xy[2 * j], by = p.xy[2 * j + 1];
+  if (ax == null || bx == null) {
+    p.on = false;
+    p.x = p.y = -100;
+    p.vx = p.vy = p.wx = p.wy = 0;
+    return;
+  }
+  p.on = true;
+  p.x = ax + u * (bx - ax);
+  p.y = ay + u * (by - ay);
+  // Their velocity over the last sample: what a tracker would give.
+  p.vx = p.wx = (bx - ax) / dt;
+  p.vy = p.wy = (by - ay) / dt;
+}
+// Where to start the recording: the 30 s with people in the room most.
+function busiest() {
+  const n = THOR.people[0].xy.length / 2, span = Math.round(30 / THOR.dt);
+  let best = 0, at = 0;
+  for (let k = 0; k + span < n; k += 5) {
+    let c = 0;
+    for (const q of THOR.people) for (let i = k; i < k + span; i++) if (q.xy[2 * i] != null) c++;
+    if (c > best) { best = c; at = k; }
+  }
+  return at * THOR.dt;
+}
 
 function place(p) {
   const dx = p.b[0] - p.a[0], dy = p.b[1] - p.a[1];
@@ -267,6 +324,7 @@ function standsFor(p, reach) {
 function stepPeople(dt) {
   const reach = Number($("react").value);
   for (const p of people) {
+    if (p.rec) { recorded(p); continue; }
     const len = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) || 1;
     p.standing = standsFor(p, reach);
     if (p.wait > 0) p.wait -= dt;
@@ -316,7 +374,7 @@ function requestPlan() {
   const gz = shape.climb ? goal[3] ?? flyZ() : shape.z;
   // Someone standing for the robot is forecast walking on, and the
   // planner (told they give way) holds them while it is in front.
-  const sent = people.map((p) => {
+  const sent = people.filter((p) => p.on !== false).map((p) => {
     const [vx, vy] = giveWay && p.standing ? [p.wx, p.wy] : [p.vx, p.vy];
     return [p.x + p.vx * lead, p.y + p.vy * lead, forecastOn ? vx : 0, forecastOn ? vy : 0, p.r, PERSON_TALL];
   });
@@ -624,6 +682,7 @@ function syncPeople() {
   people.forEach((p, n) => {
     const g = peopleGroup.children[n];
     const { arrow, wait, ghosts } = g.userData;
+    g.visible = p.on !== false;
     g.position.copy(V(p.x, p.y));
     const walking = Math.hypot(p.vx, p.vy) > 0.05;
     arrow.visible = walking;
@@ -1241,6 +1300,12 @@ if (Q.get("cost") === "1") $("cost").checked = true;
 // On a phone the second row of settings starts folded away.
 if ($("more") && window.innerWidth < 700) $("more").open = false;
 resize();
+try {
+  THOR = await (await fetch("thor.json")).json();
+  recT0 = busiest();
+} catch {
+  // Without the recording, the THÖR scene is an empty room.
+}
 loadScene(SCENES[Q.get("scene")] ? Q.get("scene") : "counter");
 requestAnimationFrame(frame);
 post({ ev: "ready" });
