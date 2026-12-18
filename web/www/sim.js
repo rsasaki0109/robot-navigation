@@ -12,6 +12,45 @@ const PERSON_TALL = 1.75;
 
 const $ = (id) => document.getElementById(id);
 const worker = new Worker("worker.js");
+// The page's language (ja.html sets lang="ja"); English otherwise.
+const JA = document.documentElement.lang === "ja";
+const L = JA
+  ? {
+      noPlan: (e) => `経路なし（${e}）。待機します。`,
+      partial: "途中までの経路: ゴールに届く前に探索が上限に達しました。",
+      contact: "接触！",
+      noGL: "このデモには WebGL が必要ですが、このブラウザでは使えません。",
+      view: "部屋・人・ロボットの3D表示",
+      now: "今",
+      forecast: "予測",
+      costmap: "コストマップ",
+      contacts: (n) => `接触 ${n} 回`,
+      floor: "床の上",
+      reached: (t, n, st) => `${t} 秒で到着 · 接触 ${n} 回 · ${st}`,
+      best: " 自己ベスト",
+      tally: (d, c) => `ゴール ${d} 回、うち誰にも触れずに ${c} 回`,
+      play: "再生",
+      pause: "一時停止",
+      sec: " 秒",
+    }
+  : {
+      noPlan: (e) => "No plan: " + e + " Waiting.",
+      partial: "Partial plan: the search stopped at its budget before reaching the goal.",
+      contact: "Contact!",
+      noGL: "This demo needs WebGL, which this browser does not offer.",
+      view: "3D view of the room, people and robot",
+      now: "now",
+      forecast: "forecast",
+      costmap: "costmap view",
+      contacts: (n) => n + (n === 1 ? " contact" : " contacts"),
+      floor: "on the floor",
+      reached: (t, n, st) => `Reached in ${t} s · ${n} contact${n === 1 ? "" : "s"} · ${st}`,
+      best: " best",
+      tally: (d, c) => `${d} goal${d === 1 ? "" : "s"} reached, ${c} without touching anyone`,
+      play: "Play",
+      pause: "Pause",
+      sec: " s",
+    };
 
 // compare.html shows two of this page side by side (?embed), each told
 // which way to see people, and keeps them in step by messages.
@@ -65,7 +104,7 @@ function person(ax, ay, bx, by, v = 1.0, phase = 0) {
 
 const SCENES = {
   counter: {
-    label: "Counter and a crowd (drone)",
+    label: JA ? "カウンターと人だかり（ドローン）" : "Counter and a crowd (drone)",
     build() {
       border();
       // A 1.1 m counter across the room, its one gap crowded.
@@ -81,7 +120,7 @@ const SCENES = {
     },
   },
   passage: {
-    label: "Crowd in a passage (drone)",
+    label: JA ? "通路の人だかり（ドローン）" : "Crowd in a passage (drone)",
     build() {
       border();
       // One way through, 1.8 m wide and 4 m long; people stand talking
@@ -97,7 +136,7 @@ const SCENES = {
     },
   },
   door: {
-    label: "Narrow door (people stop)",
+    label: JA ? "狭いドア（人が止まる）" : "Narrow door (people stop)",
     build() {
       border();
       // A wall across the room with a 0.8 m door: one at a time. People
@@ -109,7 +148,7 @@ const SCENES = {
     },
   },
   corridor: {
-    label: "Narrow corridor (people stop)",
+    label: JA ? "狭い廊下（人が止まる）" : "Narrow corridor (people stop)",
     build() {
       border();
       // A corridor 0.8 m wide and 6 m long, too narrow to pass in, and
@@ -121,7 +160,7 @@ const SCENES = {
     },
   },
   crossing: {
-    label: "Corridor with side doors",
+    label: JA ? "横にドアのある廊下" : "Corridor with side doors",
     build() {
       border();
       box(0, 2.6, 4.5, 2.8); box(6.5, 2.6, 8.5, 2.8); box(10.5, 2.6, W, 2.8);
@@ -134,7 +173,7 @@ const SCENES = {
     },
   },
   lobby: {
-    label: "Lobby with pillars",
+    label: JA ? "柱のあるロビー" : "Lobby with pillars",
     build() {
       border();
       for (const [x, y] of [[4, 2.5], [4, 5.5], [7, 4], [10, 2.5], [10, 5.5]]) box(x - 0.3, y - 0.3, x + 0.3, y + 0.3);
@@ -147,7 +186,7 @@ const SCENES = {
     },
   },
   bays: {
-    label: "Long robot, narrow bays",
+    label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
     build() {
       border();
       // Bays 0.7 m wide, 1.2 m deep: too narrow for the 0.8 m robot to
@@ -321,7 +360,7 @@ worker.onmessage = (e) => {
   if (r.error) {
     // No plan that does not go through someone: stop where it is and wait,
     // rather than follow the old plan into them.
-    $("status").textContent = "No plan: " + r.error + " Waiting.";
+    $("status").textContent = L.noPlan(r.error);
     plan = { pts: [[t, robot.x, robot.y, robot.z], [t + 60, robot.x, robot.y, robot.z]] };
     nextPlan = null;
     showPlan();
@@ -330,7 +369,7 @@ worker.onmessage = (e) => {
   const end = r.plan[r.plan.length - 1];
   const target = r.aim || goal;
   const short = target && Math.hypot(end[1] - target[0], end[2] - target[1]) > 0.35;
-  $("status").textContent = short ? "Partial plan: the search stopped at its budget before reaching the goal." : "";
+  $("status").textContent = short ? L.partial : "";
   nextPlan = { pts: r.plan, facing: r.facing, aim: r.aim };
 };
 
@@ -381,7 +420,7 @@ function score() {
   if (touching && !stats.touching && stats.arrived == null) {
     stats.contacts++;
     ring(robot.x, robot.y, shape.climb ? robot.z : 0, css("--contact"), 1.0);
-    toast("Contact!", "bad");
+    toast(L.contact, "bad");
   }
   stats.touching = touching;
 }
@@ -393,14 +432,14 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ antialias: true });
 } catch (e) {
-  stage.textContent = "This demo needs WebGL, which this browser does not offer.";
+  stage.textContent = L.noGL;
   throw e;
 }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 stage.appendChild(renderer.domElement);
-renderer.domElement.setAttribute("aria-label", "3D view of the room, people and robot");
+renderer.domElement.setAttribute("aria-label", L.view);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
@@ -783,7 +822,7 @@ function buildAxis() {
   pole.position.copy(at0).setY((ST_T * ST_K) / 2);
   stAxis.add(pole);
   for (let k = 0; k <= ST_T; k++) {
-    const sp = label(k ? `+${k} s` : "now", css("--muted"));
+    const sp = label(k ? `+${k} s` : L.now, css("--muted"));
     sp.position.copy(at0).add(new THREE.Vector3(0.85, k * ST_K, 0));
     stAxis.add(sp);
   }
@@ -883,9 +922,9 @@ function toast(text, kind) {
 }
 function syncHud() {
   const h = (k) => hud.querySelector(`[data-h="${k}"]`);
-  h("mode").textContent = $("mode").value === "forecast" ? "forecast" : "costmap view";
-  h("t").textContent = (stats.arrived != null ? stats.arrived : t - (stats.from || 0)).toFixed(1) + " s";
-  h("contacts").textContent = stats.contacts + (stats.contacts === 1 ? " contact" : " contacts");
+  h("mode").textContent = $("mode").value === "forecast" ? L.forecast : L.costmap;
+  h("t").textContent = (stats.arrived != null ? stats.arrived : t - (stats.from || 0)).toFixed(1) + L.sec;
+  h("contacts").textContent = L.contacts(stats.contacts);
   h("contacts").classList.toggle("bad", stats.contacts > 0);
   stage.classList.toggle("touching", stats.touching);
 }
@@ -945,10 +984,10 @@ function draw() {
   const ms = stats.msWay.length ? stats.msWay : stats.ms.slice(-20);
   $("contacts").textContent = stats.contacts;
   $("closest").textContent = isFinite(stats.closest) ? Math.max(0, stats.closest).toFixed(2) + " m" : "–";
-  $("arrived").textContent = stats.arrived != null ? stats.arrived.toFixed(1) + " s" : "–";
+  $("arrived").textContent = stats.arrived != null ? stats.arrived.toFixed(1) + L.sec : "–";
   $("ms").textContent = ms.length ? (ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(0) + " ms" : "–";
-  $("clock").textContent = t.toFixed(1) + " s";
-  $("height").textContent = shape.climb ? robot.z.toFixed(2) + " m" : "on the floor";
+  $("clock").textContent = t.toFixed(1) + L.sec;
+  $("height").textContent = shape.climb ? robot.z.toFixed(2) + " m" : L.floor;
 }
 
 // ---------------------------------------------------------------- loop
@@ -1065,7 +1104,7 @@ function arrived() {
   const closest = isFinite(stats.closest) ? Math.max(0, stats.closest) : null;
   const n = stars(stats.contacts, closest ?? 9);
   ring(goal[0], goal[1], shape.climb ? robot.z : 0, css("--goal"), 1.4);
-  toast(`Reached in ${stats.arrived.toFixed(1)} s · ${stats.contacts} contact${stats.contacts === 1 ? "" : "s"} · ${"★".repeat(n)}${"☆".repeat(3 - n)}`, n === 3 ? "good" : n === 0 ? "bad" : "");
+  toast(L.reached(stats.arrived.toFixed(1), stats.contacts, "★".repeat(n) + "☆".repeat(3 - n)), n === 3 ? "good" : n === 0 ? "bad" : "");
   post({ ev: "arrived", time: stats.arrived, contacts: stats.contacts, closest });
   if (EMBED) return;
   const run = { scene: $("scene").value, mode: $("mode").value, time: stats.arrived, contacts: stats.contacts, closest, stars: n, people: people.length };
@@ -1089,15 +1128,15 @@ function showRuns() {
   for (const r of runs.slice(0, 12)) {
     const tr = document.createElement("tr");
     const cells = [
-      SCENES[r.scene].label, r.mode === "forecast" ? "forecast" : "costmap view", String(r.people),
-      r.time.toFixed(1) + " s", String(r.contacts), r.closest == null ? "–" : r.closest.toFixed(2) + " m",
-      "★".repeat(r.stars) + "☆".repeat(3 - r.stars) + (r.best ? " best" : ""),
+      SCENES[r.scene].label, r.mode === "forecast" ? L.forecast : L.costmap, String(r.people),
+      r.time.toFixed(1) + L.sec, String(r.contacts), r.closest == null ? "–" : r.closest.toFixed(2) + " m",
+      "★".repeat(r.stars) + "☆".repeat(3 - r.stars) + (r.best ? L.best : ""),
     ];
     for (const c of cells) { const td = document.createElement("td"); td.textContent = c; tr.appendChild(td); }
     body.appendChild(tr);
   }
   const done = runs.length, clean = runs.filter((r) => r.contacts === 0).length;
-  $("tally").textContent = done ? `${done} goal${done === 1 ? "" : "s"} reached, ${clean} without touching anyone` : "";
+  $("tally").textContent = done ? L.tally(done, clean) : "";
 }
 // A goal somewhere free, well away from the robot.
 function randomGoal() {
@@ -1151,7 +1190,7 @@ $("reset").addEventListener("click", reset);
 if ($("random")) $("random").addEventListener("click", randomGoal);
 $("pause").addEventListener("click", () => {
   paused = !paused;
-  $("pause").textContent = paused ? "Play" : "Pause";
+  $("pause").textContent = paused ? L.play : L.pause;
 });
 for (const v of ["top", "angle"])
   $(v).addEventListener("click", () => { camera.position.set(...VIEWS[v][0]); controls.target.set(...VIEWS[v][1]); });

@@ -1,0 +1,177 @@
+const $ = (id) => document.getElementById(id);
+const frames = { forecast: document.querySelector("#pane-forecast iframe"), now: document.querySelector("#pane-now iframe") };
+const panes = { forecast: $("pane-forecast"), now: $("pane-now") };
+const REACT = { corridor: "1.2", door: "1.2" };
+const WATCH = {
+  lobby: "Six people cross a lobby and keep walking. Watch the right side plan round where people are and then meet them, while the left side's plan rises between their tubes.",
+  corridor: "Someone comes the other way down a corridor too narrow to pass, and stops for a robot in front of them. Told so, the left side waits out of the way and goes after them. The right side meets them face to face, and neither moves.",
+  door: "A 0.8 m door, one at a time; people stop for a robot in front of them. Both get through. The left side, told that they stop, does so sooner.",
+  passage: "A crowd stands talking across the only way through, and two people walk through it. Both drones fly over heads. The right side brushes the people walking through.",
+  counter: "A drone past a crowd at a counter. Here neither touches anyone and the right side gets there sooner: not every scene shows a difference.",
+  crossing: "People cross a corridor at its side doors. Here both get through untouched.",
+};
+const WATCH_JA = {
+  lobby: "6人がロビーを横切り、歩き続けます。右は今人がいる場所を避けて回り込み、そこで人と鉢合わせます。左の経路は人のチューブの間を縫って上っていきます。",
+  corridor: "すれ違えない狭い廊下を、向こうから人が来ます。その人は前にロボットがいると立ち止まります。それを知っている左は、脇で待って人が出てから進みます。右は廊下の真ん中で鉢合わせ、どちらも動けなくなります。",
+  door: "幅0.8 m のドアは一度に1人しか通れません。人は前にロボットがいると立ち止まります。両方とも通り抜けますが、人が止まると知っている左の方が早く抜けます。",
+  passage: "唯一の通り道を、立ち話の人だかりがふさいでいます。その中を2人が歩いて抜けます。どちらのドローンも頭上を飛び越えますが、右は歩いて抜ける人をかすめます。",
+  counter: "カウンター前の人だかりの横を、ドローンが抜けます。ここではどちらも誰にも触れず、右の方が早く着きます。どの場面でも差が出るわけではありません。",
+  crossing: "廊下の横のドアから人が横切ります。ここではどちらも誰にも触れずに通り抜けます。",
+};
+const ready = new Set();
+let paused = false;
+// Rounds: both sides from the same start to the same goal.
+const wins = { forecast: 0, now: 0, tie: 0 };
+let round = null, roundNo = 0, roundTimer = 0;
+const JA = document.documentElement.lang === "ja";
+const W = JA ? WATCH_JA : WATCH;
+const NAME = JA ? { forecast: "予測", now: "コストマップ" } : { forecast: "forecast", now: "costmap view" };
+const L = JA
+  ? {
+      round: (n) => `第${n}ラウンド`,
+      free: "自由プレイ",
+      ties: (n) => `引き分け ${n}`,
+      tie: "引き分け",
+      wins: (w) => `${NAME[w]}の勝ち`,
+      say: (r) => (r ? `${r.time.toFixed(1)} 秒・接触 ${r.contacts} 回` : "着かず"),
+      line: (n, scene, f, c, res) => `第${n}ラウンド（${scene}）: 予測 ${f}／コストマップ ${c} — ${res}`,
+      play: "再生",
+      pause: "一時停止",
+      sec: " 秒",
+    }
+  : {
+      round: (n) => `Round ${n}`,
+      free: "Free play",
+      ties: (n) => `${n} tie${n === 1 ? "" : "s"}`,
+      tie: "tie",
+      wins: (w) => NAME[w] + " wins",
+      say: (r) => (r ? `${r.time.toFixed(1)} s, ${r.contacts} contact${r.contacts === 1 ? "" : "s"}` : "did not get there"),
+      line: (n, scene, f, c, res) => `Round ${n} (${scene}): forecast ${f}; costmap view ${c} — ${res}`,
+      play: "Play",
+      pause: "Pause",
+      sec: " s",
+    };
+function startRound() {
+  clearTimeout(roundTimer);
+  roundNo++;
+  round = { res: { forecast: null, now: null }, t: { forecast: 0, now: 0 }, firstAt: null, expect: false };
+  $("round-state").textContent = L.round(roundNo);
+  for (const p of Object.values(panes)) p.classList.remove("won");
+}
+function freePlay() {
+  round = null;
+  $("round-state").textContent = L.free;
+}
+function finish() {
+  const { forecast: f, now: n } = round.res;
+  let w = "tie";
+  const score = (r) => (r ? r.contacts : Infinity);
+  if (!f && !n) w = "tie";
+  else if (score(f) !== score(n)) w = score(f) < score(n) ? "forecast" : "now";
+  else if (f && n && Math.abs(f.time - n.time) > 0.5) w = f.time < n.time ? "forecast" : "now";
+  wins[w]++;
+  $("score-forecast").querySelector("b").textContent = wins.forecast;
+  $("score-now").querySelector("b").textContent = wins.now;
+  $("ties").textContent = L.ties(wins.tie);
+  $("score-forecast").classList.toggle("win", wins.forecast > wins.now);
+  $("score-now").classList.toggle("win", wins.now > wins.forecast);
+  if (w !== "tie") panes[w].classList.add("won");
+  const res = w === "tie" ? L.tie : L.wins(w);
+  const li = document.createElement("li");
+  li.className = w === "forecast" ? "f" : w === "now" ? "n" : "";
+  li.textContent = L.line(roundNo, $("scene").selectedOptions[0].textContent, L.say(f), L.say(n), res);
+  $("rounds").prepend(li);
+  while ($("rounds").children.length > 8) $("rounds").lastChild.remove();
+  $("round-state").textContent = `${L.round(roundNo)}: ${res}`;
+  round = null;
+  if ($("autoround").checked) roundTimer = setTimeout(nextRound, 2500);
+}
+function nextRound() {
+  both({ cmd: "reset" });
+  startRound();
+  round.expect = true;
+  send("forecast", { cmd: "pickgoal" });
+}
+// A side that has not arrived 30 s after the other, or 90 s in all, did
+// not get there.
+function checkRound() {
+  if (!round) return;
+  const { res, t } = round;
+  const done = res.forecast && res.now;
+  const late = round.firstAt != null && Math.max(t.forecast, t.now) - round.firstAt > 30;
+  const long = Math.min(t.forecast, t.now) > 90;
+  if (done || late || long) finish();
+}
+
+function send(which, m) { frames[which].contentWindow.postMessage(m, location.origin); }
+function both(m) { for (const k of Object.keys(frames)) send(k, m); }
+function layers() { both({ cmd: "layers", st: $("st").checked, cost: $("cost").checked }); }
+function loadScene(name) {
+  $("scene").value = name;
+  $("react").value = REACT[name] ?? "0";
+  $("watch").textContent = W[name] ?? "";
+  both({ cmd: "scene", name, react: Number($("react").value) });
+  layers();
+  if (paused) both({ cmd: "pause", value: true });
+}
+
+window.addEventListener("message", (e) => {
+  if (e.origin !== location.origin) return;
+  const which = Object.keys(frames).find((k) => frames[k].contentWindow === e.source);
+  if (!which) return;
+  const other = which === "forecast" ? "now" : "forecast";
+  const m = e.data || {};
+  if (m.ev === "ready") {
+    ready.add(which);
+    if (ready.size === 2) { loadScene($("scene").value); startRound(); }
+  } else if (m.ev === "stats") {
+    const p = panes[which];
+    const set = (k, v) => { p.querySelector(`[data-k="${k}"]`).textContent = v; };
+    set("contacts", m.contacts);
+    set("closest", m.closest == null ? "–" : m.closest.toFixed(2) + " m");
+    set("arrived", m.arrived == null ? "–" : m.arrived.toFixed(1) + L.sec);
+    set("t", m.t.toFixed(1) + L.sec);
+    set("status", m.status || "");
+    p.classList.toggle("touching", !!m.touching);
+    if (round) { round.t[which] = m.t; checkRound(); }
+  } else if (m.ev === "arrived") {
+    if (round && !round.res[which]) {
+      round.res[which] = { time: m.time, contacts: m.contacts };
+      if (round.firstAt == null) round.firstAt = round.t[which];
+      checkRound();
+    }
+  } else if (m.ev === "camera") {
+    if ($("sync").checked) send(other, { cmd: "camera", pos: m.pos, target: m.target });
+  } else if (m.ev === "goal") {
+    send(other, { cmd: "goal", goal: m.goal });
+    // A goal set by hand: free play. (A round's own goal comes from
+    // pickgoal, just after the round starts.)
+    if (round && round.expect) round.expect = false;
+    else if (round) freePlay();
+  }
+  else if (m.ev === "person") send(other, { cmd: "person", args: m.args });
+  else if (m.ev === "remove") send(other, { cmd: "remove", k: m.k });
+});
+
+$("scene").addEventListener("change", () => { loadScene($("scene").value); startRound(); });
+$("next").addEventListener("click", nextRound);
+$("autoround").addEventListener("change", () => { if ($("autoround").checked && !round) nextRound(); });
+$("react").addEventListener("change", () => both({ cmd: "react", value: Number($("react").value) }));
+$("st").addEventListener("change", layers);
+$("cost").addEventListener("change", layers);
+$("restart").addEventListener("click", () => { both({ cmd: "reset" }); startRound(); });
+$("pause").addEventListener("click", () => {
+  paused = !paused;
+  $("pause").textContent = paused ? L.play : L.pause;
+  both({ cmd: "pause", value: paused });
+});
+document.querySelectorAll("[data-tool]").forEach((b) =>
+  b.addEventListener("click", () => {
+    document.querySelectorAll("[data-tool]").forEach((o) => o.setAttribute("aria-pressed", o === b));
+    both({ cmd: "tool", value: b.dataset.tool });
+  })
+);
+document.querySelectorAll("[data-scene]").forEach((b) =>
+  b.addEventListener("click", () => { loadScene(b.dataset.scene); startRound(); $("scene").scrollIntoView({ behavior: "smooth", block: "center" }); })
+);
+$("watch").textContent = W.lobby;

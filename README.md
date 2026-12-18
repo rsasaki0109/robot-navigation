@@ -4,7 +4,7 @@ Navigation in space **and** time, over a forecast of the world, with learned
 and classical planners competing behind one certifier. Built on
 [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
 
-**Try it in your browser:** [rsasaki0109.github.io/robot-navigation](https://rsasaki0109.github.io/robot-navigation/).
+**Try it in your browser:** [rsasaki0109.github.io/robot-navigation](https://rsasaki0109.github.io/robot-navigation/) ([日本語](https://rsasaki0109.github.io/robot-navigation/ja.html)).
 The space-time planner, compiled to WebAssembly (`web/`), in a 3D room: fly
 a drone over people and a counter under the ceiling, set a goal, drag to add
 people walking, draw walls, back a long robot into a narrow bay, and
@@ -13,7 +13,7 @@ to compare in the same scene. The robot follows its plan exactly and the
 people react to it only by stopping, where set to; see the page for what it
 leaves out.
 A 90 s tour of it: [docs/media/demo3d.mp4](docs/media/demo3d.mp4).
-**Side by side against a costmap:** [compare.html](https://rsasaki0109.github.io/robot-navigation/compare.html)
+**Side by side against a costmap:** [compare.html](https://rsasaki0109.github.io/robot-navigation/compare.html) ([日本語](https://rsasaki0109.github.io/robot-navigation/compare.ja.html))
 runs the same planner twice in the same room, told where people will be
 (left) and given them where they are now, as a costmap holds them (right),
 with a space-time view (height is time: people's forecasts as tubes, the

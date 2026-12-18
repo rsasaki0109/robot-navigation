@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>時空間ナビゲーション</title>
+<meta name="description" content="robot-navigation の時空間プランナーを WebAssembly にしてブラウザの3Dで動かすデモ。ゴールを置き、人を足し、壁を描くと、ロボットやドローンが人の「これから居る場所」を避けて計画します。">
+<link rel="alternate" hreflang="en" href="./">
+<link rel="stylesheet" href="index.css">
+<style>body { font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }</style>
+</head>
+<body>
+<main>
+  <a class="lang" href="./" hreflang="en" lang="en">English</a>
+  <h1>時空間ナビゲーション</h1>
+  <p class="lede"><a href="https://github.com/rsasaki0109/robot-navigation">robot-navigation</a> のプランナーを WebAssembly にして、ブラウザの中で動かしています。空間の3次元と時間の中で計画します。人が今いる場所ではなく、これから居る場所を避けます。ドローンなら家具や人の頭の上も、天井の下で飛び越えます。床をクリックするとゴール、ドラッグすると歩く人を足せます。「人の扱い」を「今いる場所」に切り替えると、同じ場面でコストマップ式のプランナーと比べられます。</p>
+  <a class="cta" href="compare.ja.html">並べて比較: 予測 vs コストマップ →</a>
+
+  <div class="bar controls">
+    <div class="group"><label for="scene">場面</label><select id="scene"></select></div>
+    <div class="group"><label for="mode">人の扱い</label>
+      <select id="mode">
+        <option value="forecast">予測: これから居る場所</option>
+        <option value="now">今いる場所に障害物</option>
+      </select></div>
+    <div class="group"><label for="react">人の動き</label>
+      <select id="react">
+        <option value="0">構わず歩き続ける</option>
+        <option value="1.2">前にロボットがいると止まる</option>
+      </select></div>
+    <div class="group"><label for="shape">ロボット</label>
+      <select id="shape"><option value="drone">ドローン</option><option value="round">丸型、0.5 m</option><option value="long">長方形、0.8 × 0.3 m</option></select></div>
+    <div class="group"><label for="fly">ドローンの高さ</label>
+      <select id="fly"><option value="1.05" selected>1.05 m</option><option value="1.55">1.55 m</option><option value="2.05">2.05 m</option></select></div>
+    <div class="group">
+      <button data-tool="goal" aria-pressed="true" title="クリック: ゴール。ドラッグ: 向き付きのゴール">ゴール</button>
+      <button data-tool="person" aria-pressed="false" title="A から B へドラッグ: その間を往復して歩く人。Shift-クリック: 人を消す">人</button>
+      <button data-tool="wall" aria-pressed="false" title="ドラッグで描く。Shift-ドラッグで消す">壁</button>
+      <select id="wallh" aria-label="描く壁の高さ"><option value="2.6">天井まで</option><option value="1.0">高さ 1 m</option></select>
+      <button data-tool="robot" aria-pressed="false" title="クリック: ロボットのスタート位置を移す">スタート</button>
+      <button data-tool="remove" aria-pressed="false" title="人をクリックで消す、または壁の上をドラッグで消す">消す</button>
+    </div>
+    <div class="group"><button id="pause">一時停止</button><button id="reset">やり直し</button><button id="angle">斜め視点</button><button id="top">真上視点</button></div>
+    <div class="group">
+      <label class="check" title="高さが時間: 人の予測はチューブ、計画はその間を上っていく線"><input type="checkbox" id="st"> 時空間表示</label>
+      <label class="check" title="人が今いる場所の周りにコストマップが持つセル（「今いる場所」のときだけ）"><input type="checkbox" id="cost"> コストマップのセル</label>
+    </div>
+  </div>
+  <details class="more" id="more" open><summary>その他の設定</summary>
+  <div class="bar">
+    <div class="group"><label for="speed">ロボットの速さ</label>
+      <select id="speed"><option>0.6</option><option selected>1.0</option><option>1.4</option></select><label>m/s</label></div>
+    <div class="group"><label for="pspeed">足す人の速さ</label>
+      <select id="pspeed"><option>0.6</option><option selected>1.0</option><option>1.4</option></select><label>m/s</label></div>
+    <div class="group"><label for="budget">探索の上限</label>
+      <select id="budget"><option value="20000">2万</option><option value="60000" selected>6万</option><option value="150000">15万</option></select><label>ノード展開</label></div>
+    <div class="group"><label for="rate">再生速度</label>
+      <select id="rate"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></div>
+  </div>
+  </details>
+
+  <div class="stage" id="stage"></div>
+  <p class="hint">左ボタンか指1本: 選んだ道具。右ドラッグか指2本: 視点を回す。ホイールかピンチ: 拡大縮小。中ボタンドラッグ: 平行移動。</p>
+  <p id="status" role="status"></p>
+
+  <div class="stats">
+    <div class="stat"><b id="contacts">0</b><span>道中の接触</span></div>
+    <div class="stat"><b id="closest">–</b><span>道中で人に最も近づいた距離</span></div>
+    <div class="stat"><b id="arrived">–</b><span>ゴール到着</span></div>
+    <div class="stat"><b id="ms">–</b><span>計画にかかる時間（道中の平均）</span></div>
+    <div class="stat"><b id="height">–</b><span>ロボットの高さ</span></div>
+    <div class="stat"><b id="clock">0.0 秒</b><span>シミュレーション時間</span></div>
+  </div>
+
+  <section class="game">
+    <h2>遊ぶ: 邪魔してみよう</h2>
+    <div class="row">
+      <button id="random">ランダムなゴール</button>
+      <label class="check"><input type="checkbox" id="auto"> 着いたら次のゴール</label>
+      <span id="tally"></span>
+    </div>
+    <p class="hint">通り道に人を足したり壁を描いたりして、ロボットを人に触れさせられるか試してください。ゴールごとに最大3つ星: ★★★ 誰にも触れず 0.3 m 以上離れた、★★ 誰にも触れなかった、★ 接触1〜2回。「人の扱い」をコストマップに切り替えて同じことをしてみてください。</p>
+    <div class="runs-wrap"><table>
+      <thead><tr><th>場面</th><th>人の扱い</th><th>人数</th><th>時間</th><th>接触</th><th>最接近</th><th>評価</th></tr></thead>
+      <tbody id="runs"></tbody>
+    </table></div>
+  </section>
+
+  <details>
+    <summary>画面の見方</summary>
+    <p>床の矢印は各人の歩く向きです。人の上の一時停止マークは、その人がロボットのために立ち止まっていることを示します。細い青線はロボットが通った跡、明るい青線は計画です。オレンジの波紋は接触、緑の波紋はゴール到着です。</p>
+    <p><span class="key" style="background:var(--person)"></span>人（身長 1.75 m）は直線の上を往復します。薄い円柱は、プランナーが予測した1・2・3秒後の位置です（今の速度のまま歩き続けると仮定し、不確かさは毎秒 0.2 m ずつ広がります）。プランナーは人の経路も折り返す時刻も知りません。</p>
+    <p><span class="key" style="background:var(--robot)"></span>ロボットは 0.3 秒ごとに、今の位置から <code>SpaceTimeAstar</code> で計画し直します。地図は 0.1 m のボクセルで、天井の 2.6 m までです。薄い分身は計画上の1・2・3秒後の位置です。ドローンは最大 0.5 m/s で上昇し、天井の下ならどこへでも行けます。テーブルやカウンターの上も、空きがあれば人の頭上も飛べます（2.0 m 以上。「通路の人だかり」ではそれが唯一の道です）。長いロボットは向きごとに外形を壁と照らし合わせ、向き付きでドラッグしたゴールにはその向きで着きます。<span class="key" style="background:var(--low)"></span>茶色は天井より低い物です。</p>
+    <p>ゴールが壁を回る道のりで 4 m より遠いとき（人を除いた地図での幅優先の距離）、各計画はその道のり上 4 m 先の点（小さな緑のひし形）を目指します。ゴールの向きは、ゴールそのものを目指すようになってから効きます。直線距離に導かれる時空間探索は、そうしないと袋小路で上限を使い切ってしまうためです。</p>
+    <p>「前にロボットがいると止まる」人は、ロボットが前方 1.2 m 以内（歩く向きから70度以内）にいる間は立ち止まり、いなくなると歩き出します。予測側のプランナーはそれを知っているので、先に行って人を待たせることも、脇で人を待つこともできます。コストマップ側は知りません。「狭い廊下」では、廊下の前で待つロボットは人にも待たれ、どちらも動けなくなります。誰からも離れた計画がないときは、最もリスクの低い計画を取りますが、人を通り抜ける計画（接触確率50%超）は取らず、止まって待ちます。</p>
+    <p><b>時空間表示</b>: 高さが時間です。1秒先ごとに 0.6 m、4秒先まで。人はプランナーに伝えた通りに描きます。予測なら、これから居る場所に沿ったチューブで、予測が不確かになるほど太くなります。「今いる場所」なら、コストマップは人がそこに留まると見なすので、まっすぐ立った柱になります。青線は同じ空間での計画です。時間とともに上り、待つ所では真上に伸び、人が今いる場所を回り込むのではなくチューブの間を縫います。時間が進むと全体が沈むので、床は常に「今」です。この表示ではチューブが隠れないよう、壁は 0.6 m までしか描きません。<b>コストマップのセル</b>（「今いる場所」のとき）: 濃い円はロボットの中心が入れない所（人をロボットの半径だけ膨らませたもの）、薄い輪はその外側の膨張帯です。</p>
+    <p>「今いる場所に障害物」は、同じプランナーに同じ人を、止まっていて不確かさのない物として渡します。コストマップが持つ情報と同じです。こちらも 0.3 秒ごとに計画し直します。</p>
+    <p>限界: ロボットは計画を正確にたどります（動力学もセンサーもなく、全員の位置を知っています）。人がロボットに反応するのは（設定したときに）止まることだけで、描いた壁も通り抜けて直線を歩きます。探索は上限で止まり、その時点で最良の途中経路を使います。計画時間はお使いのブラウザでの値です。</p>
+  </details>
+</main>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="sim.js"></script>
+</body>
+</html>

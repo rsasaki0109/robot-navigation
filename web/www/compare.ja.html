@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>予測 vs コストマップ</title>
+<meta name="description" content="同じ時空間プランナーを同じ部屋で並べて比較: 左は人がこれから居る場所を知らされ、右はコストマップのように今いる場所の障害物として渡されます。高さで時間を表示できます。">
+<link rel="alternate" hreflang="en" href="compare.html">
+<link rel="stylesheet" href="compare.css">
+<style>body { font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }</style>
+</head>
+<body>
+<main>
+  <a class="lang" href="compare.html" hreflang="en" lang="en">English</a>
+  <h1>時間の中で計画する vs コストマップ</h1>
+  <p class="lede">同じプランナー（<a href="https://github.com/rsasaki0109/robot-navigation">robot-navigation</a> の時空間探索を WebAssembly にしたもの）、同じ部屋、同じ人とゴールを左右に並べています。左は人がこれから居る場所を知らされます。右は人を今いる場所の障害物として渡されます。Nav2 などのコストマップが持つのはこの情報です。どちらも 0.3 秒ごとに計画し直します。右は Nav2 そのものではありません。本物の Nav2 との比較は<a href="#real-nav2">下</a>にあります。<a href="ja.html">全オプション付きの単体表示 →</a> <a href="https://github.com/rsasaki0109/robot-navigation/blob/main/docs/media/compare.mp4">84 秒の動画 →</a></p>
+
+  <div class="bar">
+    <div class="group"><label for="scene">場面</label><select id="scene">
+      <option value="lobby">柱のあるロビー</option>
+      <option value="corridor">狭い廊下（人が止まる）</option>
+      <option value="door">狭いドア（人が止まる）</option>
+      <option value="passage">通路の人だかり（ドローン）</option>
+      <option value="counter">カウンターと人だかり（ドローン）</option>
+      <option value="crossing">横にドアのある廊下</option>
+    </select></div>
+    <div class="group"><label for="react">人の動き</label><select id="react">
+      <option value="0">構わず歩き続ける</option>
+      <option value="1.2">前にロボットがいると止まる</option>
+    </select></div>
+    <div class="group">
+      <label class="check"><input type="checkbox" id="st" checked> 時空間表示</label>
+      <label class="check"><input type="checkbox" id="cost" checked> コストマップのセル</label>
+      <label class="check"><input type="checkbox" id="sync" checked> 視点を揃える</label>
+    </div>
+    <div class="group">
+      <button data-tool="goal" aria-pressed="true" title="床をクリック: 両方に新しいゴール">ゴール</button>
+      <button data-tool="person" aria-pressed="false" title="A から B へドラッグ: 両方にその間を往復する人">人</button>
+    </div>
+    <div class="group"><button id="pause">一時停止</button><button id="restart">両方やり直し</button></div>
+    <div class="group"><button id="next">次のラウンド: ランダムなゴール</button>
+      <label class="check"><input type="checkbox" id="autoround"> ラウンドを続ける</label></div>
+  </div>
+  <p class="watch" id="watch"></p>
+  <div class="score" aria-live="polite">
+    <div class="side" id="score-forecast"><b>0</b><span>予測の勝ち</span></div>
+    <div class="mid"><b id="round-state">第1ラウンド</b><span id="ties">引き分け 0</span></div>
+    <div class="side right" id="score-now"><b>0</b><span>コストマップの勝ち</span></div>
+  </div>
+  <ul id="rounds"></ul>
+
+  <div class="panes">
+    <section class="pane" id="pane-forecast">
+      <header><b>人がこれから居る場所</b><span>予測: 今の速度のまま歩き続け、不確かさは毎秒 0.2 m ずつ広がる</span></header>
+      <iframe title="人がこれから居る場所で計画" src="ja.html?embed&amp;mode=forecast&amp;scene=lobby&amp;st=1&amp;cost=1"></iframe>
+      <div class="nums">
+        <div><b data-k="contacts">0</b><span>接触</span></div>
+        <div><b data-k="closest">–</b><span>最接近</span></div>
+        <div><b data-k="arrived">–</b><span>到着</span></div>
+        <div><b data-k="t">0.0 秒</b><span>シミュレーション時間</span></div>
+      </div>
+      <div class="status" data-k="status"></div>
+    </section>
+    <section class="pane" id="pane-now">
+      <header><b>人が今いる場所（コストマップ）</b><span>同じ人を、止まっていて不確かさのない物として</span></header>
+      <iframe title="人が今いる場所で計画" src="ja.html?embed&amp;mode=now&amp;scene=lobby&amp;st=1&amp;cost=1"></iframe>
+      <div class="nums">
+        <div><b data-k="contacts">0</b><span>接触</span></div>
+        <div><b data-k="closest">–</b><span>最接近</span></div>
+        <div><b data-k="arrived">–</b><span>到着</span></div>
+        <div><b data-k="t">0.0 秒</b><span>シミュレーション時間</span></div>
+      </div>
+      <div class="status" data-k="status"></div>
+    </section>
+  </div>
+  <p class="hint">各ラウンドは左右とも同じスタート・人・ゴールで始まります。接触の少ない方が勝ち、同じなら先に着いた方（0.5 秒より大きな差のとき）が勝ちです。手でゴールを置くと自由プレイになり、勝敗は数えません。左ボタンか指1本: 選んだ道具（両方に効きます）。右ドラッグか指2本: 視点を回す。ホイールかピンチ: 拡大縮小。左右は別々のワーカーで計画するので、遅いマシンでは時計が少しずれることがあります。</p>
+
+  <h2>時空間表示の見方</h2>
+  <p>高さが時間です。1秒先ごとに 0.6 m、4秒先まで（目盛りは奥の左隅）。人はプランナーに伝えた通りに描きます。左では、これから居る場所に沿ったチューブで、予測が不確かになるほど太くなります。右では、コストマップは人がそこに留まると見なすので、まっすぐ立った柱になります。青線は同じ空間での計画で、時間とともに上り、待つ所では真上に伸びます。時間の中で安全な計画はチューブを通り抜けません。右の計画は柱を避けるだけです。時間が進むと全体が沈むので、床は常に「今」です。この表示ではチューブが隠れないよう、壁は 0.6 m までしか描きません。コストマップのセルをオンにすると、右の床に、ロボットの中心が入れない所（人をロボットの半径だけ膨らませたもの）と薄い膨張帯が出ます。</p>
+
+  <h2>コストマップがプランナーに伝えられないこと</h2>
+  <div class="cards">
+    <div class="card"><h3>いつ人が道をふさぐか</h3><p>コストマップが持つのは人が今どこにいるかです。時空間の計画なら、遠ざかる人の後ろを横切ったり、隙間ができるのを少し待ったりできます。その時には道が空くと分かっているからです。</p><button data-scene="lobby">見る: ロビー</button></div>
+    <div class="card"><h3>人が止まってくれること</h3><p>人が前のロボットのために立ち止まると知っていれば、先に行くことも、脇に寄って人を通すこともできます。コストマップ側では、立ち止まった人は壁と同じで、お互いに待ち続けます。</p><button data-scene="corridor">見る: 狭い廊下</button></div>
+    <div class="card"><h3>回り込むだけでなく上へ</h3><p>ドローンは天井までのボクセル地図で計画し、下を歩く人に合わせて、テーブルや、空きがあれば人の頭上を越えます。Nav2 のコストマップは平面です。</p><button data-scene="passage">見る: 通路の人だかり</button></div>
+    <div class="card"><h3>コストマップでも十分な場面</h3><p>どの場面でも差が出るわけではありません。カウンターの横ではどちらも誰にも触れず、コストマップ側の方が早く着きます（こちらの試行で約13秒対15秒）。横にドアのある廊下でも、両方きれいに通り抜けます。</p><button data-scene="counter">見る: カウンター</button></div>
+  </div>
+
+  <h2 id="real-nav2">本物の Nav2 との比較</h2>
+  <p>このページの右側は、コストマップの見え方を与えた私たちのプランナーで、Nav2 ではありません。本物の Nav2（ROS 2 Jazzy）は <a href="https://github.com/rsasaki0109/robot-autonomy">robot-autonomy</a> で測っています。THÖR に記録された197の人混みの中で部屋を横切る試行では、DWB を使った本物の Nav2 は54回衝突しました。時空間プランナーは、自前のシミュレーションのレーザーとトラッカーだけで人を見て、3回でした。Nav2 自身の TurtleBot3 Gazebo シミュレーションで、決して道を譲らない人の中を走らせた結果はまちまちです。それぞれ6回の走行で、brain の方が多くのゴールに着き、人に触れていた時間も合計で短かったものの、接触した区間の数はほぼ同じでした（11対10）。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_people_compare.txt">ログ</a>には Nav2 の方が良かった所も載せています。</p>
+  <p class="hint">このページの限界: ロボットは計画を正確にたどり、全員の位置を知っています。人は直線を往復し、ロボットへの反応は（設定したときに）止まることだけです。計画時間はお使いのブラウザでの値です。</p>
+</main>
+<script type="module" src="compare.js"></script>
+</body>
+</html>
