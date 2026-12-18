@@ -188,21 +188,19 @@ const SCENES = {
   thor: {
     label: JA ? "THÖR の実験室（記録された人）" : "THÖR lab (recorded people)",
     build() {
-      border();
-      people = [];
-      if (!THOR) return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null] };
-      // Wall wherever nobody walked in the experiment (the lab's furniture
-      // is not in the tracks); the people are the recorded ones, on their
-      // own paths, not reacting to the robot.
-      const c = THOR.cell;
-      for (let j = 0; j < THOR.ny; j++)
-        for (let i = 0; i < THOR.nx; i++)
-          if (THOR.walls[j * THOR.nx + i] === "1") box(i * c, j * c, (i + 1) * c, (j + 1) * c);
-      people = THOR.people.map((q) => ({
-        rec: true, xy: q.xy, r: 0.25, v: 0, a: [0, 0], b: [0, 0], s: 0, s0: 0, dir: 1, wait: 0,
-        x: -100, y: -100, vx: 0, vy: 0, wx: 0, wy: 0,
-      }));
-      return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null], react: 0 };
+      // People walking between goals in a lab, recorded with no robot
+      // about: replayed as they walked, not reacting.
+      return recordedScene(REC.thor, { t0: REC.thor && busiest(REC.thor), aside: false });
+    },
+  },
+  crowdbot: {
+    label: JA ? "CrowdBot のクリスマス市（記録された人）" : "CrowdBot Christmas market (recorded people)",
+    build() {
+      // A market crowd that made room for the robot recorded in it (Qolo,
+      // not shown): they step aside, as fitted on these recordings. The
+      // robot starts where and when Qolo came in and goes where it left.
+      const d = REC.crowdbot;
+      return recordedScene(d, d ? { t0: d.t0, aside: true, start: [...d.start, 0], goal: [...d.goal, null] } : {});
     },
   },
   bays: {
@@ -247,7 +245,7 @@ function reset() {
   seen = null;
   buildSeen();
   for (const p of people) {
-    if (p.rec) { recorded(p); continue; }
+    if (p.rec) { p.ox = p.oy = p.ovx = p.ovy = 0; recorded(p); continue; }
     p.s = p.s0; p.dir = 1; p.wait = 0; place(p);
   }
   stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], lag: [], arrived: null };
@@ -264,38 +262,93 @@ function sendMap() {
 
 // ---------------------------------------------------------------- people
 
-// Recorded people (THÖR, www/thor.json, made by tools/thor_scene.py):
-// a position every dt seconds, null where they were not tracked or were
-// outside the room. Played from recT0, round again at the end.
-let THOR = null, recT0 = 0;
-function recorded(p) {
-  const n = p.xy.length / 2, dt = THOR.dt, dur = n * dt;
+// Recorded people (www/thor.json, www/crowdbot.json, made by
+// tools/scene_from_tracks.py): each track a position every dt seconds from
+// sample k, null where they were not tracked or were outside the room.
+// Played from recT0, round again at the end.
+const REC = {};
+let recT0 = 0;
+// How the CrowdBot people made room for a robot, as robot-autonomy fitted
+// it on these recordings (examples/crowdbot_crossing.rs, crowd_reaction):
+// a push away from the robot, weaker from behind, and a spring back to
+// where they were recorded.
+const ASIDE = { strength: 8.0, range: 0.3, behind: 0.35, spring: 2.0, maxSpeed: 1.0, maxOffset: 2.0 };
+function recordedScene(d, o) {
+  border();
+  people = [];
+  if (!d) return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null], react: 0 };
+  // Wall wherever nobody walked in the recordings (the furniture is not
+  // in the tracks).
+  const c = d.cell;
+  for (let j = 0; j < d.ny; j++)
+    for (let i = 0; i < d.nx; i++)
+      if (d.walls[j * d.nx + i] === "1") box(i * c, j * c, (i + 1) * c, (j + 1) * c);
+  recT0 = o.t0 || 0;
+  people = d.people.map((q) => ({
+    rec: d, k: q.k, xy: q.xy, aside: o.aside, r: 0.25, v: 0, a: [0, 0], b: [0, 0], s: 0, s0: 0, dir: 1, wait: 0,
+    x: -100, y: -100, vx: 0, vy: 0, wx: 0, wy: 0, ox: 0, oy: 0, ovx: 0, ovy: 0,
+  }));
+  return { shape: "round", start: o.start || [1.0, 4.0, 0], goal: o.goal || [13.0, 4.0, null], react: 0 };
+}
+function recorded(p, dt = 0) {
+  const d = p.rec, dur = d.n * d.dt;
   const tt = (((recT0 + t) % dur) + dur) % dur;
-  const f = tt / dt, i = Math.floor(f) % n, j = (i + 1) % n, u = f - Math.floor(f);
-  const ax = p.xy[2 * i], ay = p.xy[2 * i + 1], bx = p.xy[2 * j], by = p.xy[2 * j + 1];
-  if (ax == null || bx == null) {
+  const f = tt / d.dt, u = f - Math.floor(f);
+  const i = Math.floor(f) - p.k, j = i + 1, m = p.xy.length / 2;
+  const ok = i >= 0 && j < m && p.xy[2 * i] != null && p.xy[2 * j] != null;
+  if (!ok) {
     p.on = false;
     p.x = p.y = -100;
-    p.vx = p.vy = p.wx = p.wy = 0;
+    p.vx = p.vy = p.wx = p.wy = p.ox = p.oy = p.ovx = p.ovy = 0;
     return;
   }
+  const ax = p.xy[2 * i], ay = p.xy[2 * i + 1], bx = p.xy[2 * j], by = p.xy[2 * j + 1];
   p.on = true;
-  p.x = ax + u * (bx - ax);
-  p.y = ay + u * (by - ay);
-  // Their velocity over the last sample: what a tracker would give.
-  p.vx = p.wx = (bx - ax) / dt;
-  p.vy = p.wy = (by - ay) / dt;
-}
-// Where to start the recording: the 30 s with people in the room most.
-function busiest() {
-  const n = THOR.people[0].xy.length / 2, span = Math.round(30 / THOR.dt);
-  let best = 0, at = 0;
-  for (let k = 0; k + span < n; k += 5) {
-    let c = 0;
-    for (const q of THOR.people) for (let i = k; i < k + span; i++) if (q.xy[2 * i] != null) c++;
-    if (c > best) { best = c; at = k; }
+  // Their recorded velocity over the sample: what a tracker would give.
+  const rvx = (bx - ax) / d.dt, rvy = (by - ay) / d.dt;
+  if (p.aside && dt > 0) {
+    for (let left = dt; left > 1e-9; ) {
+      const h = Math.min(0.05, left);
+      left -= h;
+      stepAside(p, ax + u * (bx - ax), ay + u * (by - ay), rvx, rvy, h);
+    }
   }
-  return at * THOR.dt;
+  p.x = ax + u * (bx - ax) + p.ox;
+  p.y = ay + u * (by - ay) + p.oy;
+  p.vx = p.wx = rvx + p.ovx;
+  p.vy = p.wy = rvy + p.ovy;
+}
+// One step of stepping aside (robot-autonomy's Offsets::step).
+function stepAside(p, rx, ry, vx, vy, h) {
+  const A = ASIDE;
+  let ax = rx + p.ox - robot.x, ay = ry + p.oy - robot.y;
+  const d = Math.max(Math.hypot(ax, ay), 1e-6);
+  ax /= d; ay /= d;
+  const sp = Math.hypot(vx, vy);
+  // Facing the robot: cos = 1; with it behind: -1.
+  const cos = sp > 1e-6 ? -(vx * ax + vy * ay) / sp : 1;
+  const w = A.behind + (1 - A.behind) * 0.5 * (1 + cos);
+  const push = A.strength * Math.exp((shape.radius + p.r - d) / A.range) * w;
+  const damp = 2 * Math.sqrt(A.spring);
+  p.ovx += (ax * push - p.ox * A.spring - p.ovx * damp) * h;
+  p.ovy += (ay * push - p.oy * A.spring - p.ovy * damp) * h;
+  const v = Math.hypot(p.ovx, p.ovy);
+  if (v > A.maxSpeed) { p.ovx *= A.maxSpeed / v; p.ovy *= A.maxSpeed / v; }
+  p.ox += p.ovx * h; p.oy += p.ovy * h;
+  const o = Math.hypot(p.ox, p.oy);
+  if (o > A.maxOffset) { p.ox *= A.maxOffset / o; p.oy *= A.maxOffset / o; }
+}
+// Where to start a recording: the 30 s with people in the room most.
+function busiest(d) {
+  const span = Math.round(30 / d.dt), c = new Array(d.n).fill(0);
+  for (const q of d.people) for (let i = 0; i < q.xy.length / 2; i++) if (q.xy[2 * i] != null) c[q.k + i]++;
+  let best = -1, at = 0;
+  for (let k = 0; k + span < d.n; k += 5) {
+    let sum = 0;
+    for (let i = k; i < k + span; i++) sum += c[i];
+    if (sum > best) { best = sum; at = k; }
+  }
+  return at * d.dt;
 }
 
 function place(p) {
@@ -324,7 +377,7 @@ function standsFor(p, reach) {
 function stepPeople(dt) {
   const reach = Number($("react").value);
   for (const p of people) {
-    if (p.rec) { recorded(p); continue; }
+    if (p.rec) { recorded(p, dt); continue; }
     const len = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) || 1;
     p.standing = standsFor(p, reach);
     if (p.wait > 0) p.wait -= dt;
@@ -1166,7 +1219,7 @@ function arrived() {
   toast(L.reached(stats.arrived.toFixed(1), stats.contacts, "★".repeat(n) + "☆".repeat(3 - n)), n === 3 ? "good" : n === 0 ? "bad" : "");
   post({ ev: "arrived", time: stats.arrived, contacts: stats.contacts, closest });
   if (EMBED) return;
-  const run = { scene: $("scene").value, mode: $("mode").value, time: stats.arrived, contacts: stats.contacts, closest, stars: n, people: people.length };
+  const run = { scene: $("scene").value, mode: $("mode").value, time: stats.arrived, contacts: stats.contacts, closest, stars: n, people: people.filter((q) => q.on !== false).length };
   runs.unshift(run);
   const key = `nav-best-${run.scene}-${run.mode}`;
   const best = store.get(key);
@@ -1300,12 +1353,15 @@ if (Q.get("cost") === "1") $("cost").checked = true;
 // On a phone the second row of settings starts folded away.
 if ($("more") && window.innerWidth < 700) $("more").open = false;
 resize();
-try {
-  THOR = await (await fetch("thor.json")).json();
-  recT0 = busiest();
-} catch {
-  // Without the recording, the THÖR scene is an empty room.
-}
+await Promise.all(
+  ["thor", "crowdbot"].map((k) =>
+    fetch(`${k}.json`)
+      .then((r) => r.json())
+      .then((d) => { REC[k] = d; })
+      // Without its recording, a scene is an empty room.
+      .catch(() => {}),
+  ),
+);
 loadScene(SCENES[Q.get("scene")] ? Q.get("scene") : "counter");
 requestAnimationFrame(frame);
 post({ ev: "ready" });

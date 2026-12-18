@@ -9,6 +9,7 @@ const WATCH = {
   passage: "A crowd stands talking across the only way through, and two people walk through it. Both drones fly over heads. The right side brushes the people walking through.",
   counter: "A drone past a crowd at a counter. Here neither touches anyone and the right side gets there sooner: not every scene shows a difference.",
   crossing: "People cross a corridor at its side doors. Here both get through untouched.",
+  crowdbot: "A real market crowd from CrowdBot_v2 (CC BY 4.0), up to 36 people at once. The robot starts where the recorded robot Qolo came in and goes where it left; people step aside for it as fitted on these recordings. Tracks come from a detector, so some break or jump. Both sides touch people here, as in robot-autonomy's benchmark of this market; the forecast less often.",
   thor: "Real people: a lab recorded by motion capture in THÖR (CC BY 4.0), replayed on their own paths; walls are wherever nobody walked. They do not react to the robots. Try a few rounds: the forecast does not win them all.",
 };
 const WATCH_JA = {
@@ -18,6 +19,7 @@ const WATCH_JA = {
   passage: "唯一の通り道を、立ち話の人だかりがふさいでいます。その中を2人が歩いて抜けます。どちらのドローンも頭上を飛び越えますが、右は歩いて抜ける人をかすめます。",
   counter: "カウンター前の人だかりの横を、ドローンが抜けます。ここではどちらも誰にも触れず、右の方が早く着きます。どの場面でも差が出るわけではありません。",
   crossing: "廊下の横のドアから人が横切ります。ここではどちらも誰にも触れずに通り抜けます。",
+  crowdbot: "CrowdBot_v2（CC BY 4.0）の本物の市場の人混みで、同時に最大36人います。記録されたロボット Qolo が入ってきた所から出ていった所へ向かいます。人はこの記録から当てはめた避け方で道を譲ります。検出器による追跡なので、途切れたり跳んだりする軌跡があります。ここでは robot-autonomy のこの市場でのベンチマークと同じく、左右とも人に触れます。予測の方が回数は少なめです。",
   thor: "本物の人です。THÖR（CC BY 4.0）がモーションキャプチャで記録した実験室を、それぞれの実際の経路で再生します。誰も歩かなかった所は壁です。人はロボットに反応しません。何ラウンドか試してください。予測が毎回勝つわけではありません。",
 };
 const ready = new Set();

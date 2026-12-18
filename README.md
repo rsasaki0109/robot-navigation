@@ -15,10 +15,16 @@ leaves out.
 A 90 s tour of it: [docs/media/demo3d.mp4](docs/media/demo3d.mp4).
 One scene replays real people: a lab recorded by motion capture in
 [THÖR](https://zenodo.org/records/3382145) (CC BY 4.0), walls wherever nobody
-walked (`web/tools/thor_scene.py` makes `web/www/thor.json`). Over 11 rounds
-to random goals there, side by side, the forecast won 5 (the costmap view
-touched someone or did not arrive), the costmap view 1 (both clean, it
-sooner) and 5 were even.
+walked (`web/tools/scene_from_tracks.py` makes `web/www/thor.json`). Over 11
+rounds to random goals there, side by side, the forecast won 5 (the costmap
+view touched someone or did not arrive), the costmap view 1 (both clean, it
+sooner) and 5 were even. Another replays a market crowd from
+[CrowdBot_v2](https://doi.org/10.5281/zenodo.17694140) (CC BY 4.0), up to 36
+people at once, who step aside for the robot as fitted on those recordings
+(they made room for the robot recorded among them). Both sides touch people
+there, as in the benchmark of that market: over 12 rounds the forecast won 8
+and the costmap view 4; in the last 8, the forecast touched someone in 4 and
+the costmap view in 6.
 **Side by side against a costmap:** [compare.html](https://rsasaki0109.github.io/robot-navigation/compare.html) ([日本語](https://rsasaki0109.github.io/robot-navigation/compare.ja.html))
 runs the same planner twice in the same room, told where people will be
 (left) and given them where they are now, as a costmap holds them (right),
