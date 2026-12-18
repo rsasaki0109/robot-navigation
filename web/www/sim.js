@@ -851,6 +851,8 @@ function syncPeople() {
       if (!walking) u.phase += Math.abs(turn) * 1.5;
     }
     u.model.rotation.y = u.heading;
+    // Following, nobody stands between the eye and the robot.
+    u.model.visible = !follow || Math.hypot(g.position.x - camera.position.x, g.position.z - camera.position.z) > 0.6;
     if (moved < 0.5) u.phase += (moved / 0.65) * Math.PI;
     // Speed up and slow down over a few tenths of a second.
     u.amt += (Math.min(1, speed / 1.0) - u.amt) * ease(6);
@@ -1175,6 +1177,60 @@ function syncHud() {
   stage.classList.toggle("touching", stats.touching);
 }
 
+// Follow: a camera at eye height behind the robot that turns with it,
+// to see the people as someone walking beside the robot would. Drag to
+// look round; it swings back behind the robot 3 s after you let go.
+let follow = false, held = false, heldUntil = 0, chaseAt = 0, wantR = 3.2, wantY = 1.0;
+const _aim = new THREE.Vector3();
+function setFollow(on) {
+  follow = on;
+  if ($("follow")) $("follow").setAttribute("aria-pressed", on);
+  controls.minDistance = on ? 1.2 : 3;
+  resize();
+  if (!on) return;
+  controls.target.copy(V(robot.x, robot.y, robot.z + 0.6));
+  wantR = 3.2; wantY = 1.0;
+  camera.position.copy(controls.target).add(new THREE.Vector3(-Math.cos(robot.th) * wantR, wantY, Math.sin(robot.th) * wantR));
+  chaseAt = 0;
+}
+controls.addEventListener("start", () => { held = true; });
+controls.addEventListener("end", () => {
+  held = false;
+  heldUntil = performance.now() + 3000;
+  // Where you left it is where it stays, nearer or higher.
+  if (follow) {
+    wantR = Math.hypot(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
+    wantY = camera.position.y - controls.target.y;
+  }
+});
+function chase() {
+  const now = performance.now(), dt = chaseAt ? Math.min(0.1, (now - chaseAt) / 1000) : 0;
+  chaseAt = now;
+  // Carry the camera along with the robot.
+  _aim.copy(V(robot.x, robot.y, robot.z + 0.6));
+  camera.position.add(_aim).sub(controls.target);
+  controls.target.copy(_aim);
+  const ox = camera.position.x - _aim.x, oz = camera.position.z - _aim.z;
+  let a = Math.atan2(oz, ox);
+  if (held) return;
+  let r = wantR;
+  if (now > heldUntil) {
+    // Swing round behind the robot, smoothly.
+    const want = Math.atan2(Math.sin(robot.th), -Math.cos(robot.th));
+    a += Math.atan2(Math.sin(want - a), Math.cos(want - a)) * (1 - Math.exp(-1.8 * dt));
+  }
+  // Stay inside the room: by a wall, come nearer but rise, keeping the
+  // distance.
+  const lim = (v, h) => Math.max(-h + 0.25, Math.min(h - 0.25, v));
+  const cx = Math.cos(a), cz = Math.sin(a);
+  for (const [c, h, o] of [[cx, W / 2, _aim.x], [cz, H / 2, _aim.z]])
+    if (Math.abs(c) > 1e-6) r = Math.min(r, Math.abs((lim(o + c * r, h) - o) / c));
+  r = Math.max(0.3, r);
+  camera.position.y = _aim.y + Math.sqrt(Math.max(0, wantR * wantR + wantY * wantY - r * r));
+  camera.position.x = _aim.x + cx * r;
+  camera.position.z = _aim.z + cz * r;
+}
+
 function resize() {
   const w = stage.clientWidth;
   // A phone's view is as wide as the room drawn at 3/4, no taller.
@@ -1184,6 +1240,8 @@ function resize() {
   // Keep the room's width in view on a narrow (portrait) screen.
   const across = 2 * Math.atan(Math.tan((32 * Math.PI) / 360) * 1.6);
   camera.fov = camera.aspect >= 1.6 ? 32 : Math.min(75, (2 * Math.atan(Math.tan(across / 2) / camera.aspect) * 180) / Math.PI);
+  // Following, near the people: as wide as the eye takes in.
+  if (follow) camera.fov = camera.aspect >= 1 ? 62 : 80;
   camera.updateProjectionMatrix();
 }
 
@@ -1223,6 +1281,9 @@ function draw() {
     dragLine.visible = true;
     dragLine.geometry.setFromPoints([V(drag.x0, drag.y0, 0.05), V(drag.x, drag.y, 0.05)]);
   } else dragLine.visible = false;
+  if (follow) chase();
+  // Near the people, their forecasts would fill the view: fainter.
+  M.ghost.opacity = follow ? 0.05 : 0.12;
   controls.update();
   renderer.render(scene, camera);
   syncHud();
@@ -1470,7 +1531,8 @@ $("pause").addEventListener("click", () => {
   $("pause").textContent = paused ? L.play : L.pause;
 });
 for (const v of ["top", "angle"])
-  $(v).addEventListener("click", () => { camera.position.set(...VIEWS[v][0]); controls.target.set(...VIEWS[v][1]); });
+  $(v).addEventListener("click", () => { setFollow(false); camera.position.set(...VIEWS[v][0]); controls.target.set(...VIEWS[v][1]); });
+if ($("follow")) $("follow").addEventListener("click", () => setFollow(!follow));
 window.addEventListener("resize", resize);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   paletteMaterials(); layerMaterials(); setFloor(floorKind); mapDirty = true; goalKey = ""; buildRobot();
@@ -1528,6 +1590,7 @@ await Promise.all(
   ),
 );
 loadScene(SCENES[Q.get("scene")] ? Q.get("scene") : "counter");
+if (Q.get("view") === "follow") setFollow(true);
 requestAnimationFrame(frame);
 post({ ev: "ready" });
 // For tests: the state, read-only.
