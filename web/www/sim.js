@@ -4,6 +4,8 @@
 // they are now. A drone plans over people and furniture, under the ceiling.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { makePerson, makeTable, makeCounter, makePillar, makeShelf, makeStall, floorTexture, FLOOR_M, makeRoundRobot } from "./models.js";
 
 const W = 14, H = 8, TOP = 2.6, CELL = 0.1;
 const GW = Math.round(W / CELL), GH = Math.round(H / CELL), GD = Math.round(TOP / CELL);
@@ -94,6 +96,14 @@ function box(x0, y0, x1, y1, z1 = TOP, on = 1) {
   mapDirty = true;
 }
 
+// Furniture drawn as a model rather than as blocks: [kind, x0, y0, x1, y1,
+// height]. Its cells are in the map as any wall's.
+let props = [];
+function prop(kind, x0, y0, x1, y1, z1) {
+  box(x0, y0, x1, y1, z1);
+  props.push([kind, x0, y0, x1, y1, z1]);
+}
+
 function border() {
   box(0, 0, W, 0.1); box(0, H - 0.1, W, H); box(0, 0, 0.1, H); box(W - 0.1, 0, W, H);
 }
@@ -104,13 +114,14 @@ function person(ax, ay, bx, by, v = 1.0, phase = 0) {
 
 const SCENES = {
   counter: {
+    floor: "wood",
     label: JA ? "カウンターと人だかり（ドローン）" : "Counter and a crowd (drone)",
     build() {
       border();
       // A 1.1 m counter across the room, its one gap crowded.
-      box(6.9, 0.1, 7.1, 3.4, 1.1); box(6.9, 4.6, 7.1, H - 0.1, 1.1);
+      prop("counter", 6.9, 0.1, 7.1, 3.4, 1.1); prop("counter", 6.9, 4.6, 7.1, H - 0.1, 1.1);
       // Tables (0.75 m) to fly over.
-      for (const [x, y] of [[3, 2], [3, 6], [10.5, 2], [10.5, 6]]) box(x - 0.5, y - 0.4, x + 0.5, y + 0.4, 0.75);
+      for (const [x, y] of [[3, 2], [3, 6], [10.5, 2], [10.5, 6]]) prop("table", x - 0.5, y - 0.4, x + 0.5, y + 0.4, 0.75);
       people = [
         person(6.2, 3.7, 7.8, 3.7, 0.5, 0.0), person(7.8, 4.3, 6.2, 4.3, 0.5, 0.3),
         person(6.4, 4.0, 7.6, 4.0, 0.4, 0.6), person(2.0, 1.0, 2.0, 7.0, 0.9, 0.2),
@@ -120,6 +131,7 @@ const SCENES = {
     },
   },
   passage: {
+    floor: "tiles",
     label: JA ? "通路の人だかり（ドローン）" : "Crowd in a passage (drone)",
     build() {
       border();
@@ -136,6 +148,7 @@ const SCENES = {
     },
   },
   door: {
+    floor: "tiles",
     label: JA ? "狭いドア（人が止まる）" : "Narrow door (people stop)",
     build() {
       border();
@@ -148,6 +161,7 @@ const SCENES = {
     },
   },
   corridor: {
+    floor: "tiles",
     label: JA ? "狭い廊下（人が止まる）" : "Narrow corridor (people stop)",
     build() {
       border();
@@ -160,6 +174,7 @@ const SCENES = {
     },
   },
   crossing: {
+    floor: "tiles",
     label: JA ? "横にドアのある廊下" : "Corridor with side doors",
     build() {
       border();
@@ -173,10 +188,11 @@ const SCENES = {
     },
   },
   lobby: {
+    floor: "tiles",
     label: JA ? "柱のあるロビー" : "Lobby with pillars",
     build() {
       border();
-      for (const [x, y] of [[4, 2.5], [4, 5.5], [7, 4], [10, 2.5], [10, 5.5]]) box(x - 0.3, y - 0.3, x + 0.3, y + 0.3);
+      for (const [x, y] of [[4, 2.5], [4, 5.5], [7, 4], [10, 2.5], [10, 5.5]]) prop("pillar", x - 0.3, y - 0.3, x + 0.3, y + 0.3, TOP);
       people = [
         person(1.5, 1.6, 12.5, 1.6, 0.9, 0.3), person(12.5, 6.4, 1.5, 6.4, 1.0, 0.0),
         person(5.5, 0.8, 5.5, 7.2, 1.1, 0.5), person(8.5, 7.2, 8.5, 0.8, 0.8, 0.7),
@@ -186,6 +202,7 @@ const SCENES = {
     },
   },
   thor: {
+    floor: "vinyl",
     label: JA ? "THÖR の実験室（記録された人）" : "THÖR lab (recorded people)",
     build() {
       // People walking between goals in a lab, recorded with no robot
@@ -194,22 +211,24 @@ const SCENES = {
     },
   },
   crowdbot: {
+    floor: "cobbles",
     label: JA ? "CrowdBot のクリスマス市（記録された人）" : "CrowdBot Christmas market (recorded people)",
     build() {
       // A market crowd that made room for the robot recorded in it (Qolo,
       // not shown): they step aside, as fitted on these recordings. The
       // robot starts where and when Qolo came in and goes where it left.
       const d = REC.crowdbot;
-      return recordedScene(d, d ? { t0: d.t0, aside: true, start: [...d.start, 0], goal: [...d.goal, null] } : {});
+      return recordedScene(d, d ? { t0: d.t0, aside: true, stalls: true, start: [...d.start, 0], goal: [...d.goal, null] } : {});
     },
   },
   bays: {
+    floor: "vinyl",
     label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
     build() {
       border();
       // Bays 0.7 m wide, 1.2 m deep: too narrow for the 0.8 m robot to
       // turn in, so to face out it must back in.
-      for (let k = 0; k < 10; k++) box(3 + 0.9 * k, 0.1, 3.2 + 0.9 * k, 1.3, 1.0);
+      for (let k = 0; k < 10; k++) prop("shelf", 3 + 0.9 * k, 0.1, 3.2 + 0.9 * k, 1.3, 1.0);
       box(0.1, 3.6, 2.5, 3.8); box(11.5, 3.6, W - 0.1, 3.8);
       people = [person(1.5, 2.3, 12.5, 2.3, 0.6, 0.3), person(12.5, 5.5, 1.5, 5.5, 0.9, 0.0)];
       return { shape: "long", start: [1.2, 5.5, 0], goal: [7.15, 0.75, Math.PI / 2] };
@@ -220,7 +239,9 @@ const SCENES = {
 function loadScene(name) {
   $("scene").value = name;
   occ = new Uint8Array(GW * GH * GD);
+  props = [];
   const s = SCENES[name].build();
+  setFloor(SCENES[name].floor || "tiles");
   $("shape").value = s.shape;
   $("react").value = String(s.react ?? 0);
   start = s.start;
@@ -279,10 +300,25 @@ function recordedScene(d, o) {
   if (!d) return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null], react: 0 };
   // Wall wherever nobody walked in the recordings (the furniture is not
   // in the tracks).
-  const c = d.cell;
+  // In rectangles: a run along a row, as far down as the rows match.
+  const c = d.cell, used = new Uint8Array(d.nx * d.ny);
+  const wall = (i, j) => d.walls[j * d.nx + i] === "1" && !used[j * d.nx + i];
   for (let j = 0; j < d.ny; j++)
-    for (let i = 0; i < d.nx; i++)
-      if (d.walls[j * d.nx + i] === "1") box(i * c, j * c, (i + 1) * c, (j + 1) * c);
+    for (let i = 0; i < d.nx; i++) {
+      if (!wall(i, j)) continue;
+      let i1 = i;
+      while (i1 + 1 < d.nx && wall(i1 + 1, j) && i1 + 1 - i < 6) i1++;
+      let j1 = j;
+      while (j1 + 1 < d.ny && j1 + 1 - j < 6) {
+        let all = true;
+        for (let k = i; k <= i1; k++) all = all && wall(k, j1 + 1);
+        if (!all) break;
+        j1++;
+      }
+      for (let jj = j; jj <= j1; jj++) for (let ii = i; ii <= i1; ii++) used[jj * d.nx + ii] = 1;
+      if (o.stalls) prop("stall", i * c, j * c, (i1 + 1) * c, (j1 + 1) * c, TOP);
+      else box(i * c, j * c, (i1 + 1) * c, (j1 + 1) * c);
+    }
   recT0 = o.t0 || 0;
   people = d.people.map((q) => ({
     rec: d, k: q.k, xy: q.xy, aside: o.aside, r: 0.25, v: 0, a: [0, 0], b: [0, 0], s: 0, s0: 0, dir: 1, wait: 0,
@@ -549,10 +585,15 @@ try {
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
 stage.appendChild(renderer.domElement);
 renderer.domElement.setAttribute("aria-label", L.view);
 
 const scene = new THREE.Scene();
+// Soft light from all round, as indoors, for the shiny parts.
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.35;
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
 const VIEWS = { angle: [[0, 15, 12], [0, 0.4, 0.4]], top: [[0, 24, 0.01], [0, 0, 0]] };
 // Side by side the panes are narrower: a little nearer, aimed higher (the
@@ -590,6 +631,7 @@ function paletteMaterials() {
     blob: new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false }),
     arrow: new THREE.MeshBasicMaterial({ color: css("--person"), transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }),
     head: mat("--head"),
+    personRing: new THREE.MeshBasicMaterial({ color: css("--person"), transparent: true, opacity: 0.7, depthWrite: false }),
     // People in a few shades of the one colour, so they tell apart.
     shades: [0, -0.07, 0.06, -0.12, 0.1].map((dl) => {
       const m = mat("--person");
@@ -619,8 +661,8 @@ function blob(size) {
 }
 paletteMaterials();
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6));
-const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.2));
+const sun = new THREE.DirectionalLight(0xfff4e6, 1.9);
 sun.position.set(-4, 12, 6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -628,10 +670,21 @@ Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 6, bottom: -6, near:
 scene.add(sun);
 
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, H), M.floor);
+let floorKind = "tiles";
+function setFloor(kind) {
+  floorKind = kind;
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const map = floorTexture(kind, dark);
+  map.repeat.set(W / FLOOR_M[kind], H / FLOOR_M[kind]);
+  if (floor.material.map) floor.material.map.dispose();
+  floor.material = new THREE.MeshStandardMaterial({ map, roughness: kind === "wood" ? 0.55 : 0.8 });
+}
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
 const grid = new THREE.GridHelper(W, W, css("--route"), css("--route"));
+grid.material.transparent = true;
+grid.material.opacity = 0.35;
 grid.scale.z = H / W;
 grid.position.y = 0.002;
 scene.add(grid);
@@ -641,11 +694,32 @@ scene.add(grid);
 // room; what is lower (tables, counters) is solid.
 const SOLID_K = Math.round(0.6 / CELL);
 let walls = null, glass = null;
+const propGroup = new THREE.Group();
+scene.add(propGroup);
 function buildWalls() {
   for (const o of [walls, glass]) if (o) { scene.remove(o); o.geometry.dispose(); }
+  // Furniture as models; its cells are not drawn as blocks.
+  propGroup.clear();
+  const mask = new Uint8Array(GW * GH);
+  props.forEach(([kind, x0, y0, x1, y1, z1], n) => {
+    for (let j = Math.round(y0 / CELL); j < Math.round(y1 / CELL); j++)
+      for (let i = Math.round(x0 / CELL); i < Math.round(x1 / CELL); i++) if (i >= 0 && j >= 0 && i < GW && j < GH) mask[j * GW + i] = 1;
+    const w = x1 - x0, d = y1 - y0;
+    const o =
+      kind === "table" ? makeTable(w, d, z1)
+      : kind === "counter" ? makeCounter(w, d, z1)
+      : kind === "pillar" ? makePillar(w, d, z1)
+      : kind === "shelf" ? makeShelf(w, d, z1, n)
+      : makeStall(w, d, 1.0, Math.floor(x0 * 1.3) + Math.floor(y0 * 0.7));
+    // Models are w along x and d along the view's z (the sim's y).
+    o.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2));
+    o.traverse((m) => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
+    propGroup.add(o);
+  });
   const runs = [];
   for (let j = 0; j < GH; j++)
     for (let i = 0; i < GW; i++) {
+      if (mask[j * GW + i]) continue;
       let k = 0;
       while (k < GD) {
         if (!occ[(k * GH + j) * GW + i]) { k++; continue; }
@@ -686,8 +760,7 @@ function buildWalls() {
 // where the forecast has them in 1-3 s.
 const peopleGroup = new THREE.Group();
 scene.add(peopleGroup);
-const bodyGeo = new THREE.CapsuleGeometry(0.2, PERSON_TALL - 0.65, 4, 12);
-const headGeo = new THREE.SphereGeometry(0.12, 16, 12);
+const personRingGeo = new THREE.RingGeometry(0.26, 0.31, 32).rotateX(-Math.PI / 2).translate(0, 0.006, 0);
 const ghostGeo = new THREE.CylinderGeometry(1, 1, PERSON_TALL, 24);
 const arrowGeo = new THREE.BufferGeometry().setFromPoints([
   new THREE.Vector3(0.5, 0.006, 0), new THREE.Vector3(0.32, 0.006, -0.11), new THREE.Vector3(0.32, 0.006, 0.11),
@@ -713,14 +786,10 @@ function syncPeople() {
   const forecastOn = $("mode").value === "forecast";
   while (peopleGroup.children.length > people.length) peopleGroup.remove(peopleGroup.children[peopleGroup.children.length - 1]);
   while (peopleGroup.children.length < people.length) {
-    const n = peopleGroup.children.length;
     const g = new THREE.Group();
-    const shade = M.shades[n % M.shades.length];
-    const body = new THREE.Mesh(bodyGeo, shade);
-    body.position.y = (PERSON_TALL - 0.25) / 2;
-    const head = new THREE.Mesh(headGeo, M.head);
-    head.position.y = PERSON_TALL - 0.13;
-    body.castShadow = head.castShadow = true;
+    // A ring on the floor in the people's colour: who is a person, at a
+    // glance, whatever they wear.
+    const ring = new THREE.Mesh(personRingGeo, M.personRing);
     const arrow = new THREE.Mesh(arrowGeo, M.arrow);
     const wait = waitSign();
     const ghosts = [1, 2, 3].map((k) => {
@@ -728,18 +797,34 @@ function syncPeople() {
       ghost.userData.k = k;
       return ghost;
     });
-    g.add(body, head, blob(0.9), arrow, wait, ...ghosts);
-    g.userData = { arrow, wait, ghosts };
+    g.add(ring, blob(0.9), arrow, wait, ...ghosts);
+    g.userData = { arrow, wait, ghosts, model: null, phase: 0, heading: 0, last: null };
     peopleGroup.add(g);
   }
   people.forEach((p, n) => {
     const g = peopleGroup.children[n];
-    const { arrow, wait, ghosts } = g.userData;
+    const u = g.userData;
+    const { arrow, wait, ghosts } = u;
     g.visible = p.on !== false;
+    if (!g.visible) { u.last = null; return; }
+    // The body, made when first seen; it walks as far as they moved.
+    if (!u.model) { u.model = makePerson(n); g.add(u.model); }
+    const moved = u.last ? Math.hypot(p.x - u.last[0], p.y - u.last[1]) : 0;
+    u.last = [p.x, p.y];
     g.position.copy(V(p.x, p.y));
-    const walking = Math.hypot(p.vx, p.vy) > 0.05;
+    const speed = Math.hypot(p.vx, p.vy);
+    const walking = speed > 0.05;
     arrow.visible = walking;
-    if (walking) arrow.rotation.y = Math.atan2(p.vy, p.vx);
+    if (walking) {
+      arrow.rotation.y = Math.atan2(p.vy, p.vx);
+      // Turn towards the way they walk, smoothly.
+      let d = arrow.rotation.y - u.heading;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      u.heading += d * 0.2;
+    }
+    u.model.rotation.y = u.heading;
+    if (moved < 0.5) u.phase += (moved / 0.65) * Math.PI;
+    u.model.userData.pose(u.phase, Math.min(1, speed / 1.0));
     wait.visible = !!p.standing;
     ghosts.forEach((ghost) => {
       const k = ghost.userData.k, rr = p.r + 0.1 * k;
@@ -773,11 +858,7 @@ function robotMesh(material) {
     base.position.y = 0.025;
     g.add(body, base, lidar(0.15, 0.3));
   } else {
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(shape.radius * 0.92, shape.radius, 0.26, 32), material);
-    body.position.y = 0.17;
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(shape.radius + 0.01, shape.radius + 0.01, 0.05, 32), M.dark);
-    base.position.y = 0.025;
-    g.add(body, base, lidar(0, 0.3));
+    g.add(makeRoundRobot(shape.radius, material, M.dark), lidar(0, 0.3));
   }
   if (material !== M.planGhost) g.add(blob(shape.climb ? 0.7 : shape.outline ? 1.2 : 0.9));
   // A nose, to see which way it faces.
@@ -1283,6 +1364,8 @@ function setGoal(g) {
 }
 
 function paint(x, y, erase) {
+  // Erasing into furniture: it is blocks from then on.
+  if (erase) props = props.filter(([, x0, y0, x1, y1]) => x < x0 - 0.15 || x > x1 + 0.15 || y < y0 - 0.15 || y > y1 + 0.15);
   const z1 = erase ? TOP : Number($("wallh").value);
   box(x - 0.15, y - 0.15, x + 0.15, y + 0.15, z1, erase ? 0 : 1);
 }
@@ -1308,7 +1391,7 @@ for (const v of ["top", "angle"])
   $(v).addEventListener("click", () => { camera.position.set(...VIEWS[v][0]); controls.target.set(...VIEWS[v][1]); });
 window.addEventListener("resize", resize);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-  paletteMaterials(); layerMaterials(); floor.material = M.floor; mapDirty = true; goalKey = ""; buildRobot();
+  paletteMaterials(); layerMaterials(); setFloor(floorKind); mapDirty = true; goalKey = ""; buildRobot();
   peopleGroup.clear(); buildSeen(); buildAxis(); trailLine.material = M.trail; waitSprite = null;
 });
 
