@@ -796,6 +796,9 @@ function waitSign() {
   sp.position.y = PERSON_TALL + 0.3;
   return sp;
 }
+// What each person does with their hands when they stop (see gesture in
+// models.js): 0 nothing, 1 phone, 2 arms crossed, 3 hands in pockets.
+const HABITS = [0, 1, 2, 3, 1, 0, 3, 2, 0];
 function syncPeople() {
   const forecastOn = $("mode").value === "forecast";
   while (peopleGroup.children.length > people.length) peopleGroup.remove(peopleGroup.children[peopleGroup.children.length - 1]);
@@ -812,7 +815,7 @@ function syncPeople() {
       return ghost;
     });
     g.add(ring, blob(0.9), arrow, wait, ...ghosts);
-    g.userData = { arrow, wait, ghosts, model: null, phase: 0, heading: 0, last: null };
+    g.userData = { arrow, wait, ghosts, model: null, phase: 0, heading: 0, last: null, amt: 0, yaw: 0, pitch: 0, kind: 0, gw: 0, waveUntil: 0, wasStanding: false, clock: 0 };
     peopleGroup.add(g);
   }
   people.forEach((p, n) => {
@@ -829,16 +832,52 @@ function syncPeople() {
     const speed = Math.hypot(p.vx, p.vy);
     const walking = speed > 0.05;
     arrow.visible = walking;
-    if (walking) {
-      arrow.rotation.y = Math.atan2(p.vy, p.vx);
-      // Turn towards the way they walk, smoothly.
-      let d = arrow.rotation.y - u.heading;
+    const now = performance.now() / 1000, dt = Math.min(0.1, u.clock ? now - u.clock : 0);
+    u.clock = now;
+    const ease = (k) => 1 - Math.exp(-k * dt);
+    // Where the robot is: how far, and which way from where they face.
+    const rx = robot.x - p.x, ry = robot.y - p.y, near = Math.hypot(rx, ry);
+    const toRobot = Math.atan2(ry, rx);
+    if (walking) arrow.rotation.y = Math.atan2(p.vy, p.vx);
+    // Turn towards the way they walk, smoothly; someone standing for the
+    // robot turns half towards it.
+    const want = walking ? arrow.rotation.y : p.standing ? toRobot : null;
+    if (want !== null) {
+      let d = want - u.heading;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      u.heading += d * 0.2;
+      const turn = d * (walking ? 0.2 : ease(2.5) * 0.5);
+      u.heading += turn;
+      // Small steps on the spot while turning.
+      if (!walking) u.phase += Math.abs(turn) * 1.5;
     }
     u.model.rotation.y = u.heading;
     if (moved < 0.5) u.phase += (moved / 0.65) * Math.PI;
-    u.model.userData.pose(u.phase, Math.min(1, speed / 1.0));
+    // Speed up and slow down over a few tenths of a second.
+    u.amt += (Math.min(1, speed / 1.0) - u.amt) * ease(6);
+    const body = u.model.userData;
+    body.pose(u.phase, u.amt);
+    // What they do with their hands. Some read a phone (also walking
+    // slowly), some cross their arms or put hands in pockets when they
+    // stop. Someone who stops for the robot waves it through first.
+    if (p.standing && !u.wasStanding) u.waveUntil = now + 2.0;
+    u.wasStanding = !!p.standing;
+    const habit = HABITS[n % HABITS.length];
+    const kind = now < u.waveUntil ? 4 : habit === 1 && u.amt < 0.5 ? 1 : u.amt < 0.15 ? habit : 0;
+    if (kind !== u.kind) {
+      u.gw -= ease(5);
+      if (u.gw <= 0) { u.gw = 0; u.kind = kind; }
+    } else u.gw = Math.min(1, u.gw + ease(5));
+    body.gesture?.(u.kind, u.gw, now + n);
+    // They look at a robot that comes near and in front of them, and
+    // look up from the phone to do it.
+    let yaw = 0, pitch = 0;
+    if (near < 3) {
+      const rel = Math.atan2(Math.sin(toRobot - u.heading), Math.cos(toRobot - u.heading));
+      if (Math.abs(rel) < 2.2) { yaw = Math.max(-1.4, Math.min(1.4, rel)); pitch = Math.max(-0.45, -Math.atan2(1.2, Math.max(0.3, near))); }
+    }
+    u.yaw += (yaw - u.yaw) * ease(4);
+    u.pitch += (pitch - u.pitch) * ease(4);
+    body.look?.(u.yaw, u.pitch);
     wait.visible = !!p.standing;
     ghosts.forEach((ghost) => {
       const k = ghost.userData.k, rr = p.r + 0.1 * k;

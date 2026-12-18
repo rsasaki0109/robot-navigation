@@ -86,6 +86,8 @@ function block(parent, material, x, y, z, w, h, d, shadow = false) {
 const G = {
   thigh: profile([[-.45,.046,.044],[-.41,.061,.058],[-.30,.066,.064],
     [-.13,.089,.078],[0,.092,.077],[.05,.065,.061]]),
+  // Only the section from just inside the hem to the knee is visible.
+  skirtThigh: profile([[-.45,.046,.044],[-.41,.061,.058],[-.27,.063,.054]]),
   shin: profile([[-.405,.054,.052],[-.38,.059,.055],[-.32,.052,.05],
     [-.16,.068,.059,-.009],[-.05,.057,.055],[0,.06,.058],[.04,.043,.043]]),
   sole: profile([[0,.106,.049,.024],[.008,.112,.052,.024],[.023,.111,.052,.024]],16),
@@ -107,7 +109,7 @@ const G = {
   hand: profile([[-.406,.015,.011,.004],[-.39,.034,.017,.006],[-.334,.042,.024],
     [-.30,.039,.025],[-.255,.029,.024],[-.24,.026,.023]],10),
   shorts: profile([[-.32,.077,.071],[-.306,.078,.072],[-.12,.094,.08],[.035,.091,.077]]),
-  skirt: profile([[-.302,.198,.196,.023],[-.27,.191,.19,.02],[-.09,.145,.175],
+  skirt: profile([[-.302,.212,.213,.031],[-.27,.203,.206,.028],[-.09,.145,.175],
     [.025,.123,.165],[.11,.11,.147]],20),
   coat: profile([[-.16,.16,.189],[-.14,.159,.188],[.02,.133,.175],[.17,.113,.146]]),
   hood: profile([[.327,.032,.045,-.112],[.41,.06,.124,-.102],
@@ -149,6 +151,14 @@ function personHead(chest, skin, hair, style) {
   return head;
 }
 
+// Shoulder and forearm angles are in radians. Length and reach scale the
+// upper arm and forearm to keep the hands close during each gesture.
+const phoneArm = { shoulder:.14, spread:.03, length:1, lift:2.55, inward:.49, reach:.84, arc:.14 };
+const crossedLeft = { shoulder:.38, spread:.19, length:.94, lift:2.12, inward:1.33, reach:.65, stagger:-.24 };
+const crossedRight = { shoulder:.41, spread:.19, length:.79, lift:2.84, inward:.94, reach:.74, stagger:.27 };
+const wavingArm = { shoulder:.42, spread:.16, length:.73, lift:3.065, inward:.075, reach:1,
+  arc:-.19, stagger:.055, roll:1.4 };
+
 export function makePerson(n) {
   const g = new THREE.Group();
   const build = [.91,1,1.07,.97,1.04,.94][n % 6];
@@ -182,11 +192,12 @@ export function makePerson(n) {
   }
   part(chest,G.neck,skin,0,0,0);
   const head = personHead(chest,skin,hair,(n + Math.floor(n/6)) % 6);
+  const shoulderZ = .158+.085*(build-1);
   const limbs = [-1,1].map(side => {
-    const arm = joint(chest,0,.436,side*(.158+.085*(build-1)));
+    const arm = joint(chest,0,.436,side*shoulderZ);
     const elbow = joint(arm,0,-.3,0);
-    part(arm,G.upper,tee ? skin : shirt,0,0,0);
-    if (tee) part(arm,G.short,shirt,0,0,0);
+    const upper = part(arm,G.upper,tee ? skin : shirt,0,0,0);
+    const sleeve = tee && part(arm,G.short,shirt,0,0,0);
     part(elbow,G.forearm,tee ? skin : shirt,0,0,0);
     if (!tee) part(elbow,G.cuff,trim,0,0,0);
     part(elbow,G.hand,skin,0,0,0);
@@ -197,13 +208,16 @@ export function makePerson(n) {
     const knee = joint(hip,0,-.42,0);
     const foot = joint(knee,0,-.42,0);
     const fabric = shorts || skirt ? skin : pants;
-    part(hip,G.thigh,fabric,0,0,0,true).scale.set(shorts || skirt ? .84 : 1,1,.94);
+    part(hip,skirt ? G.skirtThigh : G.thigh,fabric,0,0,0,true).scale.set(shorts || skirt ? .84 : 1,1,.94);
     if (shorts) part(hip,G.shorts,pants,0,0,0);
     part(knee,G.shin,fabric,0,0,0,true).scale.set(shorts || skirt ? .79 : 1,1,.9);
     part(foot,G.shoe,shoe,0,-.08,0);
     part(foot,G.sole,sole,0,-.08,0).name = "sole";
-    return { side, arm, elbow, hip, knee, foot };
+    return { side, arm, upper, sleeve, elbow, thumb, hip, knee, foot };
   });
+  const right = limbs[1];
+  const phone = block(right.elbow,cached("#19212b"),.019,-.36,-.018,.012,.135,.067);
+  let nod = 0;
   const weight = n % 2 ? 1 : -1;
   g.userData.pose = (phase, amount) => {
     const c = Math.cos(phase), s = Math.sin(phase), rest = 1-amount;
@@ -223,13 +237,22 @@ export function makePerson(n) {
     chest.rotation.set(0,-twist,-lean);
     head.quaternion.copy(chest.quaternion).invert();
 
-    for (const {side,arm,elbow,hip,knee,foot} of limbs) {
+    nod = 0;
+    phone.visible = false;
+    right.thumb.position.y = -.323;
+    for (const {side,arm,upper,sleeve,elbow,hip,knee,foot} of limbs) {
+      arm.position.y = .436;
+      arm.position.z = side*shoulderZ;
+      upper.scale.y = 1;
+      if (sleeve) sleeve.scale.y = 1;
+      elbow.position.y = -.3;
+      elbow.scale.y = 1;
+      elbow.rotation.set(0,0,0,"XYZ");
       const reach = side*c, swing = Math.max(0,-side*s);
       const drive = -reach*amount;
       elbow.rotation.z = .25+.24*amount+.06*drive;
       // Bias the upper arm back to balance the bent forearm.
-      arm.rotation.x = side*.035*drive*drive;
-      arm.rotation.z = -.065*rest-.20*amount+.185*drive;
+      arm.rotation.set(side*.035*drive*drive,0,-.065*rest-.20*amount+.185*drive,"XYZ");
 
       // Keep the feet in separate tracks even as weight transfers.
       hip.position.set(.073*side*twist,0,side*(.086+.023*rest)-sway);
@@ -248,6 +271,82 @@ export function makePerson(n) {
       knee.rotation.z = -2*half;
       foot.rotation.z = roll-angle+half;
     }
+  };
+  // Aim the forearm in chest space, independently of the shoulder.
+  // Fold inward through the middle of the lift to clear the torso.
+  const rotation = head.rotation.clone();
+  const target = new THREE.Quaternion();
+  function bend({side,arm,upper,elbow}, w, pose) {
+    const {shoulder,spread,length,lift,inward,reach,arc=0,stagger=0,roll=0} = pose;
+    const start = arm.rotation.z + elbow.rotation.z;
+    const fold = 4*w*(1-w);
+    arm.rotation.set(arm.rotation.x*(1-w)+side*spread*w,0,
+      arm.rotation.z*(1-w)+shoulder*w+arc*fold);
+    upper.scale.y = 1+(length-1)*w;
+    elbow.position.y = -.3*upper.scale.y;
+    elbow.scale.y = 1+(reach-1)*w-.29*fold;
+    // Undo the shoulder bend while retaining the residual walking sway.
+    elbow.rotation.set(-side*spread*w,0,-arm.rotation.z,"ZXY");
+    rotation.set(side*(inward*w+(1.08-.5*inward)*fold),roll*w,
+      start*(1-w)**3+lift*w+stagger*fold,"ZXY");
+    elbow.quaternion.multiply(target.setFromEuler(rotation));
+  }
+
+  g.userData.gesture = (kind,w,t) => {
+    if (!w || !kind) return;
+    if (kind === 1) {
+      bend(right,w,phoneArm);
+      const scroll = Math.sin(5*t);
+      right.thumb.position.y -= .012*w*scroll;
+      phone.visible = true;
+      phone.scale.set(.012*w,.135*w,.067*w);
+      nod = -.4*w;
+      head.rotateZ(nod);
+    } else if (kind === 2) {
+      bend(limbs[0],w,crossedLeft);
+      bend(right,w,crossedRight);
+    } else if (kind === 3) {
+      for (let i=0; i<2; i++) {
+        const {arm,elbow,side} = limbs[i];
+        arm.rotation.set(arm.rotation.x*(1-w)+side*.05*w,0,arm.rotation.z*(1-w)-.32*w);
+        elbow.rotation.set(side*.22*w,0,elbow.rotation.z*(1-w)+1.33*w);
+        elbow.scale.y = 1-.38*w;
+      }
+    } else if (kind === 4) {
+      // Fold the forearm first, then lift the elbow beside the head.
+      const raise = Math.max(0,2*w-1);
+      bend(right,Math.min(1,2*w),wavingArm);
+      if (raise) {
+        const {arm,upper,elbow} = right;
+        const swing = -Math.sin(4*Math.PI*t);
+        const fold = 4*raise*(1-raise);
+        arm.position.y += .055*raise;
+        arm.rotation.set(wavingArm.spread*(1-raise),(.30-.015*swing)*raise+.13*fold,
+          wavingArm.shoulder+2.06*raise,"YXZ");
+        upper.scale.y -= .09*raise+.34*fold;
+        if (right.sleeve) right.sleeve.scale.y = 1-.4*raise-.33*fold;
+        elbow.position.y = -.3*upper.scale.y;
+        elbow.quaternion.copy(arm.quaternion).invert();
+        // Swing on a diagonal around the head, keeping the palm forward.
+        rotation.set(wavingArm.inward+(.25*swing+.035)*raise,wavingArm.roll,
+          wavingArm.lift+(.155-.245*swing)*raise+.08*fold,"ZXY");
+        elbow.quaternion.multiply(target.setFromEuler(rotation));
+      }
+    }
+  };
+
+  g.userData.look = (yaw,pitch) => {
+    if (!yaw && !pitch) return;
+    yaw = Math.max(-1.4,Math.min(1.4,yaw));
+    pitch = pitch ? Math.max(-.5,Math.min(.5,pitch)) : nod;
+    const turn = yaw-Math.max(-.9,Math.min(.9,yaw));
+    chest.rotation.y += turn;
+    // Tuck the shoulders slightly as the torso turns.
+    limbs[0].arm.position.z += .01*Math.abs(turn);
+    right.arm.position.z -= .01*Math.abs(turn);
+    rotation.set(0,yaw,pitch,"YXZ");
+    target.setFromEuler(rotation);
+    head.quaternion.copy(chest.quaternion).invert().multiply(target);
   };
   g.userData.pose(0,0);
   return g;
