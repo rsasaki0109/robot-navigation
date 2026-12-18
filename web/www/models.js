@@ -7,7 +7,7 @@ const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, rough
 
 // ---------------------------------------------------------------- people
 
-const CLOTHES = ["#2d3a55", "#5b6472", "#8a7660", "#3f5a44", "#6e2f38", "#2a2a2e", "#46607e", "#9a8f7c", "#704f2f", "#c7c1b4", "#3b4b6b", "#7a4a63"];
+const CLOTHES = ["#b55439", "#96734d", "#477775", "#40557b", "#d2a04c", "#744862", "#68849a", "#495e48", "#c18c81", "#893d48", "#558780", "#cbc1a9"];
 const TROUSERS = ["#23262d", "#2e3a52", "#4a4f57", "#5a5146", "#1d1f24", "#3a4250"];
 const SKIN = ["#f1c9a5", "#e0ac83", "#c68c62", "#8d5a3b", "#f5d6bd", "#b07650"];
 const HAIR = ["#2b211c", "#4a3424", "#7a5a3a", "#151515", "#a9865b", "#8c8c8c"];
@@ -94,78 +94,159 @@ const G = {
   hips: profile([[-.065,.075,.117],[-.026,.104,.15],[.046,.109,.154],[.095,.099,.142]]),
   belt: profile([[.068,.108,.152],[.102,.106,.15]]),
   torso: profile([[.101,.107,.151],[.12,.115,.16],[.15,.106,.148],
-    [.23,.109,.147],[.375,.123,.174,.006],[.455,.113,.19],
-    [.492,.088,.174],[.527,.072,.09],[.532,.059,.069]],16),
+    [.215,.098,.132],[.352,.126,.167,.009],[.441,.112,.192],
+    [.487,.091,.177],[.527,.072,.09],[.532,.059,.069]],16),
   collar: profile([[.505,.084,.099],[.523,.081,.091],[.548,.068,.073,0,-.014]]),
-  sleeve: profile([[-.565,.04,.039,.038],[-.52,.047,.044,.031],
-    [-.39,.052,.048,.012],[-.296,.049,.048,-.008],[-.26,.055,.051,-.007],
-    [-.09,.062,.055],[.005,.063,.054],[.044,.048,.042],[.06,.018,.018]],10),
-  cuff: profile([[-.59,.041,.04,.042],[-.555,.043,.042,.037]],10),
-  hand: profile([[-.71,.014,.012,.06],[-.686,.036,.022,.056],
-    [-.63,.045,.028,.047],[-.595,.033,.026,.043],[-.578,.032,.026,.042]],10),
-  neck: profile([[.50,.058,.055],[.61,.055,.052,.012]]),
-  head: profile([[-.117,.036,.041,.048],[-.095,.07,.064,.026],
-    [-.041,.094,.083,.009],[.009,.103,.087],[.066,.093,.082,-.006],
-    [.103,.064,.058,-.008],[.118,.027,.028]],16),
-  hair: [0,1].map(style => {
-    const lift = style === 1 ? .023 : 0;
-    return profile([[-.038,.099,.085,-.01,.078],[0,.112,.094,-.006,.055],
-      [.073,.105,.095,-.008,.014],[.112+lift,.076,.071,lift],
-      [.132+lift,.031,.032,lift]],16);
-  }),
-  nose: profile([[-.008,.013,.013],[0,.018,.012],[.03,.005,.006,-.009]],8),
+  upper: profile([[-.33,.025,.026],[-.30,.044,.041],[-.24,.046,.043],
+    [-.13,.057,.048],[-.055,.061,.056],[.01,.062,.057],[.05,.043,.042],[.062,.018,.02]]),
+  short: profile([[-.16,.064,.055],[-.15,.065,.056],[-.04,.068,.062],
+    [.018,.064,.058],[.057,.043,.04],[.068,.018,.02]]),
+  forearm: profile([[-.265,.032,.028],[-.225,.034,.031],[-.11,.047,.042,.005],
+    [-.06,.05,.044],[0,.043,.041],[.027,.029,.028]]),
+  cuff: profile([[-.27,.036,.032],[-.232,.038,.035]],10),
+  hand: profile([[-.406,.015,.011,.004],[-.39,.034,.017,.006],[-.334,.042,.024],
+    [-.30,.039,.025],[-.255,.029,.024],[-.24,.026,.023]],10),
+  shorts: profile([[-.32,.077,.071],[-.306,.078,.072],[-.12,.094,.08],[.035,.091,.077]]),
+  skirt: profile([[-.302,.198,.196,.023],[-.27,.191,.19,.02],[-.09,.145,.175],
+    [.025,.123,.165],[.11,.11,.147]],20),
+  coat: profile([[-.16,.16,.189],[-.14,.159,.188],[.02,.133,.175],[.17,.113,.146]]),
+  hood: profile([[.327,.032,.045,-.112],[.41,.06,.124,-.102],
+    [.508,.078,.142,-.082],[.56,.067,.105,-.064]]),
+  neck: profile([[.49,.064,.06],[.54,.052,.049],[.636,.054,.05,.016]]),
+  head: profile([[-.112,.031,.033,.049],[-.096,.058,.056,.032],
+    [-.071,.078,.068,.016],[-.032,.096,.081,.005],[.012,.101,.083],
+    [.06,.096,.081,-.005],[.097,.068,.06,-.009],[.114,.029,.029]],16),
+  hair: profile([[-.027,.102,.085,-.012,.083],[.021,.111,.092,-.008,.045],
+    [.076,.098,.09,-.01,.012],[.113,.072,.066,-.008],[.13,.033,.032]],16),
+  locks: profile([[-.212,.046,.082,-.083],[-.158,.074,.105,-.069],
+    [-.05,.078,.099,-.053],[.048,.065,.089,-.049]]),
+  detail: profile([[-1,.08,.08],[-.81,.59,.59],[-.31,.95,.95],
+    [.31,.95,.95],[.81,.59,.59],[1,.08,.08]],10),
+  nose: profile([[-.012,.012,.013],[0,.02,.014],[.04,.005,.006,-.012]],8),
 };
 const pick = (list, n, salt) => list[Math.abs(Math.floor(Math.sin(n * 12.9898 + salt * 78.233) * 43758.5453)) % list.length];
 
+function personHead(chest, skin, hair, style) {
+  const head = joint(chest,.026,.698,0);
+  const ink = cached("#302324");
+  part(head,G.head,skin,0,0,0,true);
+  part(head,G.nose,skin,.1,-.029,0);
+  part(head,G.detail,cached("#854e45"),.094,-.064,0).scale.set(.005,.004,.024);
+  for (const side of [-1,1]) {
+    part(head,G.detail,skin,-.008,-.024,side*.081).scale.set(.018,.034,.014);
+    part(head,G.detail,ink,.093,.001,side*.034).scale.set(.007,.007,.01);
+    part(head,G.detail,hair,.092,.021,side*.036).scale.set(.006,.005,.021);
+  }
+  if (style !== 5) part(head,G.hair,hair,0,0,0);
+  if (style === 1) {
+    const fringe = part(head,G.detail,hair,.063,.087,.018);
+    fringe.scale.set(.052,.042,.078);
+    fringe.rotation.x = .38;
+  }
+  if (style === 2) part(head,G.locks,hair,0,0,0);
+  if (style === 3) part(head,G.detail,hair,-.132,-.06,0).scale.set(.043,.135,.043);
+  if (style === 4) part(head,G.detail,hair,-.092,.089,0).scale.set(.062,.06,.062);
+  return head;
+}
+
 export function makePerson(n) {
   const g = new THREE.Group();
-  g.scale.y = .97 + .015 * ((n * 7) % 5);
-  const shirt = cached(pick(CLOTHES,n,1)), pants = cached(pick(TROUSERS,n,2));
-  const skin = cached(pick(SKIN,n,3)), hair = cached(pick(HAIR,n,4), { roughness: .9 });
-  const trim = cached(new THREE.Color(shirt.color).multiplyScalar(.66).getHex());
-  const leather = cached("#272324", { roughness: .52 });
-  const body = joint(g,0,.92,0);
-  part(body,G.hips,pants,0,0,0,true);
-  part(body,G.belt,leather,0,0,0);
-  block(body,cached("#978879",{metalness:.55}),.108,.085,0,.008,.028,.046);
+  const build = [.91,1,1.07,.97,1.04,.94][n % 6];
+  g.scale.y = .94 + .01 * ((7*n) % 13);
+  const outfit = n % 6;
+  const tee = outfit === 0 || outfit === 4, shorts = outfit === 4;
+  const coat = outfit === 1, skirt = outfit === 2, hoodie = outfit === 3;
+  const shirt = cached(CLOTHES[n % CLOTHES.length]), pants = cached(TROUSERS[(5*n) % 6]);
+  const skin = cached(SKIN[(n*5 + Math.floor(n/4)) % 6]);
+  const hair = cached(pick(HAIR,n,4), { roughness: .9 });
+  const trim = cached(shirt.color.clone().multiplyScalar(.57).getHex());
+  const sneakers = tee || hoodie;
+  const shoe = cached(sneakers ? "#364153" : "#392d29");
+  const sole = cached(sneakers ? "#e1dccf" : "#211e20");
+  const body = joint(g,0,.91,0);
+  const pelvis = joint(body,0,0,0);
+  part(pelvis,skirt ? G.skirt : G.hips,pants,0,0,0);
+  if (coat) part(pelvis,G.coat,shirt,0,0,0);
+  else part(pelvis,G.belt,hoodie ? trim : shoe,0,0,0);
   const chest = joint(body,0,0,0);
-  part(chest,G.torso,shirt,0,0,0,true);
+  part(chest,G.torso,shirt,0,0,0,true).scale.set(build,1,build);
   part(chest,G.collar,trim,0,0,0);
+  if (hoodie) {
+    part(chest,G.hood,shirt,0,0,0);
+    for (const side of [-1,1])
+      block(chest,cached("#d9ccb4"),.115,.436,side*.036,.008,.155,.008).rotation.z = .23;
+  }
+  if (coat) {
+    for (let i = 0; i < 4; i++)
+      part(chest,G.detail,shoe,[.115,.109,.119,.129][i],.123+.083*i,0).scale.set(.007,.013,.013);
+  }
   part(chest,G.neck,skin,0,0,0);
-  const head = joint(body,.013,.704,0);
-  part(head,G.head,skin,0,0,0,true);
-  const style = pick([0,1,2],n,5);
-  part(head,G.hair[style % 2],hair,0,0,0);
-  if (style === 2) part(head,ball,hair,-.105,.043,0).scale.set(.062,.066,.061);
-  part(head,G.nose,skin,.102,-.033,0);
+  const head = personHead(chest,skin,hair,(n + Math.floor(n/6)) % 6);
   const limbs = [-1,1].map(side => {
-    part(head,ball,leather,.098,.001,side*.035).scale.set(.005,.006,.009);
-    const arm = joint(chest,0,.446,side*.177);
-    part(arm,G.sleeve,shirt,0,0,0,true);
-    part(arm,G.cuff,trim,0,0,0);
-    part(arm,G.hand,skin,0,0,0);
-    const hip = joint(body,-.024,0,side*.078);
+    const arm = joint(chest,0,.436,side*(.158+.085*(build-1)));
+    const elbow = joint(arm,0,-.3,0);
+    part(arm,G.upper,tee ? skin : shirt,0,0,0);
+    if (tee) part(arm,G.short,shirt,0,0,0);
+    part(elbow,G.forearm,tee ? skin : shirt,0,0,0);
+    if (!tee) part(elbow,G.cuff,trim,0,0,0);
+    part(elbow,G.hand,skin,0,0,0);
+    const thumb = part(elbow,G.detail,skin,.038,-.323,-side*.014);
+    thumb.scale.set(.015,.038,.015);
+    thumb.rotation.z = .38;
+    const hip = joint(body,0,0,side*.073);
     const knee = joint(hip,0,-.42,0);
     const foot = joint(knee,0,-.42,0);
-    part(hip,G.thigh,pants,0,0,0,true);
-    part(knee,G.shin,pants,0,0,0,true);
-    part(foot,G.shoe,leather,0,-.08,0);
-    part(foot,G.sole,cached("#464447"),0,-.08,0);
-    return { side, arm, hip, knee, foot };
+    const fabric = shorts || skirt ? skin : pants;
+    part(hip,G.thigh,fabric,0,0,0,true).scale.set(shorts || skirt ? .84 : 1,1,.94);
+    if (shorts) part(hip,G.shorts,pants,0,0,0);
+    part(knee,G.shin,fabric,0,0,0,true).scale.set(shorts || skirt ? .79 : 1,1,.9);
+    part(foot,G.shoe,shoe,0,-.08,0);
+    part(foot,G.sole,sole,0,-.08,0).name = "sole";
+    return { side, arm, elbow, hip, knee, foot };
   });
+  const weight = n % 2 ? 1 : -1;
   g.userData.pose = (phase, amount) => {
-    const swing = Math.sin(phase) * amount, velocity = Math.cos(phase) * amount;
-    const stride = .115 * swing;
-    // Equal half-legs let the planted sole stay level at y=0. Flex only
-    // the advancing knee, easing in and out at each change of support.
-    body.position.y = .08 + .84 * Math.cos(stride);
-    chest.rotation.y = .065 * swing;
-    for (const { side, arm, hip, knee, foot } of limbs) {
-      const bend = .34 * Math.max(0,side * velocity) ** 2;
-      hip.rotation.z = side * stride + bend;
-      knee.rotation.z = -2 * bend;
-      foot.rotation.z = bend - side * stride;
-      arm.rotation.z = -.055 - side * .15 * swing;
+    const c = Math.cos(phase), s = Math.sin(phase), rest = 1-amount;
+    const twist = .075*c*amount + .035*weight*rest;
+    const sway = .012*s*amount + .018*weight*rest;
+    const lean = .065*amount;
+    // The support ankle travels nearly linearly through mid-stance.
+    // Set pelvis height from that leg's length and loading response.
+    const stride = amount*c*(.226+.004*s*s);
+    const supportX = stride-.073*.075*c*amount;
+    const loading = Math.max(0,c*s)*Math.abs(c)**3;
+    const length = .84*Math.cos(.045+.15*amount*loading);
+    const heel = .065*amount*c**8;
+    const height = .08*Math.cos(heel)+.082*Math.sin(heel);
+    body.position.set(-.024,height+Math.sqrt(length*length-supportX*supportX),sway);
+    pelvis.rotation.set(0,twist,0);
+    chest.rotation.set(0,-twist,-lean);
+    head.quaternion.copy(chest.quaternion).invert();
+
+    for (const {side,arm,elbow,hip,knee,foot} of limbs) {
+      const reach = side*c, swing = Math.max(0,-side*s);
+      const drive = -reach*amount;
+      elbow.rotation.z = .25+.24*amount+.06*drive;
+      // Bias the upper arm back to balance the bent forearm.
+      arm.rotation.x = side*.035*drive*drive;
+      arm.rotation.z = -.065*rest-.20*amount+.185*drive;
+
+      // Keep the feet in separate tracks even as weight transfers.
+      hip.position.set(.073*side*twist,0,side*(.086+.023*rest)-sway);
+      // Let the heel trail the knee through the first half of swing.
+      const trail = amount*swing*swing;
+      const dx = side*supportX-.104*trail*(1+.45*reach);
+      const roll = (reach > 0 ? heel : -(.082/.130)*heel)-.45*trail*(1-reach);
+      // Measure from the lowest rim of the sole, then solve the two
+      // equal leg segments using half the knee angle.
+      const sin = Math.sin(roll);
+      const ankle = .08*Math.cos(roll)-.024*sin+.106*Math.abs(sin);
+      const dy = body.position.y-ankle-.052*amount*trail;
+      const half = Math.acos(Math.min(1,Math.hypot(dx,dy)/.84));
+      const angle = Math.atan2(dx,dy);
+      hip.rotation.z = angle+half;
+      knee.rotation.z = -2*half;
+      foot.rotation.z = roll-angle+half;
     }
   };
   g.userData.pose(0,0);
