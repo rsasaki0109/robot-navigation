@@ -17,255 +17,392 @@ const cached = (color, extra) => {
   if (!matCache.has(key)) matCache.set(key, std(color, extra));
   return matCache.get(key);
 };
+
+const geometries = new Map();
+function shared(key, build) {
+  if (!geometries.has(key)) geometries.set(key, build());
+  return geometries.get(key);
+}
+
+function part(parent, geo, material, x, y, z, shadow = false) {
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = shadow;
+  parent.add(mesh);
+  return mesh;
+}
+
+function joint(parent, x, y, z) {
+  const group = new THREE.Group();
+  group.position.set(x, y, z);
+  parent.add(group);
+  return group;
+}
+
+// Join horizontal rings, bottom to top. Separate cap vertices keep rims crisp.
+function surface(rings, smooth = true) {
+  const points = rings.flat(2), indices = [];
+  const count = rings[0].length;
+  for (let row = 1; row < rings.length; row++) {
+    for (let j = 0; j < count; j++) {
+      const a = (row - 1) * count + j, b = a + 1 - (j === count - 1 ? count : 0);
+      indices.push(a, a + count, b, b, a + count, b + count);
+    }
+  }
+  for (const top of [false, true]) {
+    const start = points.length / 3;
+    points.push(...rings[top ? rings.length - 1 : 0].flat());
+    for (let i = 1; i < count - 1; i++) {
+      const a = start + i;
+      indices.push(start, top ? a + 1 : a, top ? a : a + 1);
+    }
+  }
+  let geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+  geo.setIndex(indices);
+  if (!smooth) geo = geo.toNonIndexed();
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Each section gives height, fore-aft and lateral radii, forward offset
+// and optional slope (e.g. the hairline rises towards the forehead).
+function profile(rows, count = 12) {
+  return surface(rows.map(([y, rx, rz, offset = 0, slope = 0]) =>
+    Array.from({ length: count }, (_, j) => {
+      const angle = j * 2 * Math.PI / count;
+      return [offset + rx * Math.cos(angle), y + slope * Math.cos(angle), rz * Math.sin(angle)];
+    })));
+}
+
+const box = new THREE.BoxGeometry();
+const ball = new THREE.SphereGeometry(1, 10, 7);
+function block(parent, material, x, y, z, w, h, d, shadow = false) {
+  const mesh = part(parent, box, material, x, y, z, shadow);
+  mesh.scale.set(w, h, d);
+  return mesh;
+}
+
 const G = {
-  leg: new THREE.CapsuleGeometry(0.068, 0.7, 4, 10).translate(0, -0.42, 0),
-  shoe: new THREE.BoxGeometry(0.22, 0.07, 0.1).translate(0.04, -0.81, 0),
-  hips: new THREE.CapsuleGeometry(0.15, 0.06, 4, 12).rotateX(Math.PI / 2).scale(0.75, 1, 1),
-  torso: new THREE.CapsuleGeometry(0.165, 0.34, 6, 14).scale(0.68, 1, 1),
-  arm: new THREE.CapsuleGeometry(0.05, 0.5, 4, 8).translate(0, -0.29, 0),
-  hand: new THREE.SphereGeometry(0.05, 10, 8).translate(0, -0.58, 0),
-  neck: new THREE.CylinderGeometry(0.05, 0.055, 0.09, 10),
-  head: new THREE.SphereGeometry(0.105, 18, 14).scale(1.05, 1.12, 0.95),
-  hair: new THREE.SphereGeometry(0.112, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.55).scale(1.08, 1.1, 1.0).translate(-0.012, 0.012, 0),
-  nose: new THREE.ConeGeometry(0.018, 0.04, 6).rotateZ(-Math.PI / 2),
+  thigh: profile([[-.45,.046,.044],[-.41,.061,.058],[-.30,.066,.064],
+    [-.13,.089,.078],[0,.092,.077],[.05,.065,.061]]),
+  shin: profile([[-.405,.054,.052],[-.38,.059,.055],[-.32,.052,.05],
+    [-.16,.068,.059,-.009],[-.05,.057,.055],[0,.06,.058],[.04,.043,.043]]),
+  sole: profile([[0,.106,.049,.024],[.008,.112,.052,.024],[.023,.111,.052,.024]],16),
+  shoe: profile([[.022,.11,.051,.024],[.044,.108,.051,.024],[.062,.092,.048,.011],
+    [.085,.065,.046,-.009],[.112,.052,.044,-.008]],16),
+  hips: profile([[-.065,.075,.117],[-.026,.104,.15],[.046,.109,.154],[.095,.099,.142]]),
+  belt: profile([[.068,.108,.152],[.102,.106,.15]]),
+  torso: profile([[.101,.107,.151],[.12,.115,.16],[.15,.106,.148],
+    [.23,.109,.147],[.375,.123,.174,.006],[.455,.113,.19],
+    [.492,.088,.174],[.527,.072,.09],[.532,.059,.069]],16),
+  collar: profile([[.505,.084,.099],[.523,.081,.091],[.548,.068,.073,0,-.014]]),
+  sleeve: profile([[-.565,.04,.039,.038],[-.52,.047,.044,.031],
+    [-.39,.052,.048,.012],[-.296,.049,.048,-.008],[-.26,.055,.051,-.007],
+    [-.09,.062,.055],[.005,.063,.054],[.044,.048,.042],[.06,.018,.018]],10),
+  cuff: profile([[-.59,.041,.04,.042],[-.555,.043,.042,.037]],10),
+  hand: profile([[-.71,.014,.012,.06],[-.686,.036,.022,.056],
+    [-.63,.045,.028,.047],[-.595,.033,.026,.043],[-.578,.032,.026,.042]],10),
+  neck: profile([[.50,.058,.055],[.61,.055,.052,.012]]),
+  head: profile([[-.117,.036,.041,.048],[-.095,.07,.064,.026],
+    [-.041,.094,.083,.009],[.009,.103,.087],[.066,.093,.082,-.006],
+    [.103,.064,.058,-.008],[.118,.027,.028]],16),
+  hair: [0,1].map(style => {
+    const lift = style === 1 ? .023 : 0;
+    return profile([[-.038,.099,.085,-.01,.078],[0,.112,.094,-.006,.055],
+      [.073,.105,.095,-.008,.014],[.112+lift,.076,.071,lift],
+      [.132+lift,.031,.032,lift]],16);
+  }),
+  nose: profile([[-.008,.013,.013],[0,.018,.012],[.03,.005,.006,-.009]],8),
 };
-// A cheap repeatable "random" for person n.
 const pick = (list, n, salt) => list[Math.abs(Math.floor(Math.sin(n * 12.9898 + salt * 78.233) * 43758.5453)) % list.length];
 
-/** A person 1.75 m tall (scaled a little per person), standing at the
- * origin facing +x. `userData.pose(phase, amount)` swings arms and legs. */
 export function makePerson(n) {
   const g = new THREE.Group();
-  const shirt = cached(pick(CLOTHES, n, 1)), legs = cached(pick(TROUSERS, n, 2));
-  const skin = cached(pick(SKIN, n, 3)), hair = cached(pick(HAIR, n, 4), { roughness: 0.9 });
-  const shoe = cached("#1b1b1f", { roughness: 0.6 });
-  const limb = (geo, m, x, y, z) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, y, z);
-    pivot.add(new THREE.Mesh(geo, m));
-    return pivot;
-  };
-  const legL = limb(G.leg, legs, 0, 0.9, 0.095), legR = limb(G.leg, legs, 0, 0.9, -0.095);
-  legL.add(new THREE.Mesh(G.shoe, shoe));
-  legR.add(new THREE.Mesh(G.shoe, shoe));
-  const hips = new THREE.Mesh(G.hips, legs);
-  hips.position.y = 0.93;
-  const torso = new THREE.Mesh(G.torso, shirt);
-  torso.position.y = 1.2;
-  const armL = limb(G.arm, shirt, 0, 1.42, 0.215), armR = limb(G.arm, shirt, 0, 1.42, -0.215);
-  armL.add(new THREE.Mesh(G.hand, skin));
-  armR.add(new THREE.Mesh(G.hand, skin));
-  armL.rotation.x = -0.08;
-  armR.rotation.x = 0.08;
-  const neck = new THREE.Mesh(G.neck, skin);
-  neck.position.y = 1.53;
-  const head = new THREE.Group();
-  head.position.y = 1.63;
-  head.add(new THREE.Mesh(G.head, skin), new THREE.Mesh(G.hair, hair));
-  const nose = new THREE.Mesh(G.nose, skin);
-  nose.position.set(0.11, -0.005, 0);
-  head.add(nose);
-  g.add(legL, legR, hips, torso, armL, armR, neck, head);
-  const s = 0.94 + 0.08 * ((n * 7) % 5) / 4;
-  g.scale.setScalar(s);
-  // Only the big parts cast shadows: cheaper, and the same to the eye.
-  for (const o of [legL.children[0], legR.children[0], torso, head.children[0]]) o.castShadow = true;
+  g.scale.y = .97 + .015 * ((n * 7) % 5);
+  const shirt = cached(pick(CLOTHES,n,1)), pants = cached(pick(TROUSERS,n,2));
+  const skin = cached(pick(SKIN,n,3)), hair = cached(pick(HAIR,n,4), { roughness: .9 });
+  const trim = cached(new THREE.Color(shirt.color).multiplyScalar(.66).getHex());
+  const leather = cached("#272324", { roughness: .52 });
+  const body = joint(g,0,.92,0);
+  part(body,G.hips,pants,0,0,0,true);
+  part(body,G.belt,leather,0,0,0);
+  block(body,cached("#978879",{metalness:.55}),.108,.085,0,.008,.028,.046);
+  const chest = joint(body,0,0,0);
+  part(chest,G.torso,shirt,0,0,0,true);
+  part(chest,G.collar,trim,0,0,0);
+  part(chest,G.neck,skin,0,0,0);
+  const head = joint(body,.013,.704,0);
+  part(head,G.head,skin,0,0,0,true);
+  const style = pick([0,1,2],n,5);
+  part(head,G.hair[style % 2],hair,0,0,0);
+  if (style === 2) part(head,ball,hair,-.105,.043,0).scale.set(.062,.066,.061);
+  part(head,G.nose,skin,.102,-.033,0);
+  const limbs = [-1,1].map(side => {
+    part(head,ball,leather,.098,.001,side*.035).scale.set(.005,.006,.009);
+    const arm = joint(chest,0,.446,side*.177);
+    part(arm,G.sleeve,shirt,0,0,0,true);
+    part(arm,G.cuff,trim,0,0,0);
+    part(arm,G.hand,skin,0,0,0);
+    const hip = joint(body,-.024,0,side*.078);
+    const knee = joint(hip,0,-.42,0);
+    const foot = joint(knee,0,-.42,0);
+    part(hip,G.thigh,pants,0,0,0,true);
+    part(knee,G.shin,pants,0,0,0,true);
+    part(foot,G.shoe,leather,0,-.08,0);
+    part(foot,G.sole,cached("#464447"),0,-.08,0);
+    return { side, arm, hip, knee, foot };
+  });
   g.userData.pose = (phase, amount) => {
-    const a = Math.sin(phase) * amount;
-    legL.rotation.z = 0.5 * a;
-    legR.rotation.z = -0.5 * a;
-    armL.rotation.z = -0.4 * a;
-    armR.rotation.z = 0.4 * a;
-    // A little bob, twice a stride.
-    g.position.y = Math.abs(Math.cos(phase)) * 0.025 * amount;
-    torso.rotation.y = 0.08 * a;
+    const swing = Math.sin(phase) * amount, velocity = Math.cos(phase) * amount;
+    const stride = .115 * swing;
+    // Equal half-legs let the planted sole stay level at y=0. Flex only
+    // the advancing knee, easing in and out at each change of support.
+    body.position.y = .08 + .84 * Math.cos(stride);
+    chest.rotation.y = .065 * swing;
+    for (const { side, arm, hip, knee, foot } of limbs) {
+      const bend = .34 * Math.max(0,side * velocity) ** 2;
+      hip.rotation.z = side * stride + bend;
+      knee.rotation.z = -2 * bend;
+      foot.rotation.z = bend - side * stride;
+      arm.rotation.z = -.055 - side * .15 * swing;
+    }
   };
-  g.userData.pose(0, 0);
+  g.userData.pose(0,0);
   return g;
 }
 
 // ---------------------------------------------------------------- furniture
 
-const WOOD = "#9b7651", WOOD_DARK = "#6e5137", METAL = "#a7adb5", STONE = "#d8d4cc";
+const oak = cached("#ad8055",{roughness:.53}), walnut = cached("#795339");
+const steel = cached("#aeb5bc",{metalness:.72,roughness:.32});
+const frame = cached("#59616a",{metalness:.46,roughness:.48});
+const stone = cached("#dedad1",{roughness:.42});
 
-/** A table, x0..x1 by y0..y1 in the view's plane (already centred), h high. */
+// Chamfered corners and a narrow bevel on both faces.
+function slab(g, mat, w, h, d, y, x = 0, z = 0, shadow = true) {
+  const geo = shared(`slab/${w}/${h}/${d}`, () => {
+    const bevel = Math.min(.009,h*.22,w*.06,d*.06);
+    const ring = (height, inset) => {
+      const a = w/2-inset, b = d/2-inset, r = 2*bevel-inset*.6;
+      return [[a,-b+r],[a,b-r],[a-r,b],[-a+r,b],[-a,b-r],[-a,-b+r],[-a+r,-b],[a-r,-b]]
+        .map(([u,v]) => [u,height,v]);
+    };
+    return surface([ring(-h/2,bevel),ring(-h/2+bevel,0),ring(h/2-bevel,0),ring(h/2,bevel)], false);
+  });
+  return part(g,geo,mat,x,y,z,shadow);
+}
+
+function drum(g, mat, x, y, z, r, h, shadow = false, segments = 24) {
+  const geo = shared("drum"+segments, () => new THREE.CylinderGeometry(1,1,1,segments));
+  const mesh = part(g,geo,mat,x,y,z,shadow);
+  mesh.scale.set(r,h,r);
+  return mesh;
+}
+
 export function makeTable(w, d, h) {
   const g = new THREE.Group();
-  const top = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, d), cached(WOOD, { roughness: 0.55 }));
-  top.position.y = h - 0.025;
-  g.add(top);
-  const legGeo = new THREE.CylinderGeometry(0.03, 0.03, h - 0.05, 8);
-  for (const sx of [-1, 1])
-    for (const sz of [-1, 1]) {
-      const leg = new THREE.Mesh(legGeo, cached(METAL, { metalness: 0.6, roughness: 0.35 }));
-      leg.position.set(sx * (w / 2 - 0.07), (h - 0.05) / 2, sz * (d / 2 - 0.07));
-      g.add(leg);
-    }
+  const t = Math.min(.052,h*.1), r = Math.min(.031,w*.075,d*.075);
+  slab(g,oak,w,t,d,h-t/2);
+  slab(g,walnut,w-3*r,t*.55,d-3*r,h-1.275*t);
+  const height = h-1.55*t;
+  for (const x of [3*r-w/2,w/2-3*r]) for (const z of [3*r-d/2,d/2-3*r]) {
+    drum(g,steel,x,height*.52,z,r,height*.96,true,12);
+    drum(g,frame,x,height*.02,z,r*1.1,height*.04,false,12);
+  }
   return g;
 }
 
-/** A counter: a wooden front and a pale top. */
-export function makeCounter(w, d, h) {
+// Work along the longest edge of a fixture.
+function fixture(w,d) {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h - 0.04, d), cached(WOOD_DARK, { roughness: 0.7 }));
-  body.position.y = (h - 0.04) / 2;
-  const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.04, d + 0.06), cached(STONE, { roughness: 0.35 }));
-  top.position.y = h - 0.02;
-  g.add(body, top);
+  if (w < d) g.rotation.y = Math.PI/2;
+  return [g,Math.max(w,d),Math.min(w,d)];
+}
+
+export function makeCounter(w, d, h) {
+  const [g,L,D] = fixture(w,d);
+  slab(g,frame,L*.91,h*.085,D*.79,h*.0425);
+  slab(g,walnut,L*.96,h*.865,D*.89,h*.5175);
+  const count = Math.min(8,Math.ceil(L/.52)), pitch = L*.94/count;
+  for (let i=0; i<count; i++) for (const side of [-1,1]) {
+    slab(g,oak,pitch*.975,h*.81,D*.025,h*.51,(i+.5-count/2)*pitch,side*D*.455,false);
+  }
+  slab(g,stone,L,h*.05,D,h*.975);
   return g;
 }
 
-/** A square pillar with a base and a capital, to the ceiling. */
 export function makePillar(w, d, h) {
   const g = new THREE.Group();
-  const m = cached(STONE, { roughness: 0.6 });
-  const shaft = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, h, d * 0.86), m);
-  shaft.position.y = h / 2;
-  const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), cached("#bdb8ae", { roughness: 0.6 }));
-  base.position.y = 0.06;
-  const cap = base.clone();
-  cap.position.y = h - 0.06;
-  g.add(shaft, base, cap);
+  slab(g,stone,w*.86,h*.9,d*.86,h*.5);
+  for (const side of [-1,1]) {
+    slab(g,cached("#bbb6ac"),w,h*.05,d,h*(.5+side*.475));
+    slab(g,steel,w*.91,h*.012,d*.91,h*(.5+side*.444),0,0,false);
+  }
   return g;
 }
 
-/** Shelving: two uprights and three shelves with boxes on them. */
 export function makeShelf(w, d, h, n = 0) {
-  const g = new THREE.Group();
-  const frame = cached("#5f6873", { metalness: 0.4, roughness: 0.45 });
-  const along = w >= d;
-  const L = along ? w : d, D = along ? d : w;
-  const inner = new THREE.Group();
-  for (const s of [-1, 1]) {
-    const up = new THREE.Mesh(new THREE.BoxGeometry(0.04, h, D), frame);
-    up.position.set(s * (L / 2 - 0.02), h / 2, 0);
-    inner.add(up);
-  }
-  const boxes = ["#c49a6c", "#b5885a", "#d2b48c", "#8f6f4e"];
-  for (let k = 0; k < 3; k++) {
-    const y = 0.08 + k * ((h - 0.12) / 2);
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(L, 0.03, D), frame);
-    shelf.position.y = y;
-    inner.add(shelf);
-    if (k < 2) {
-      const bw = Math.min(0.3, L / 3);
-      for (let b = 0; b < Math.floor((L - 0.1) / (bw + 0.05)); b++) {
-        if ((b + k + n) % 3 === 2) continue;
-        const bh = 0.15 + 0.1 * ((b + k + n) % 2);
-        const bx = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, D * 0.8), cached(boxes[(b + k + n) % 4], { roughness: 0.9 }));
-        bx.position.set(-L / 2 + 0.07 + bw / 2 + b * (bw + 0.05), y + 0.015 + bh / 2, 0);
-        inner.add(bx);
-      }
+  const [g,L,D] = fixture(w,d);
+  const post = Math.min(.044,D*.12);
+  for (const x of [-1,1]) for (const z of [-1,1])
+    block(g,frame,x*(L-post)/2,h/2,z*(D-post)/2,post,h,post,true);
+  const pitch = (L-2*post)/Math.max(2,Math.min(6,Math.floor(L/.35)));
+  const cartons = ["#c49a6c","#b5885a","#d2b48c","#90745a"];
+  for (let k=0; k<4; k++) {
+    const y = h*(.07+.31*k);
+    slab(g,frame,L,h*.02,D,y-h*.01);
+    if (k===3) break;
+    for (let i=0; (i+.5)*pitch<L-2*post; i++) {
+      const seed = Math.abs(n+i+2*k);
+      if (seed%4===2) continue;
+      const x = post-L/2+(i+.5)*pitch, bh = Math.min(h*.24,pitch*(.52+.17*(seed%3)));
+      block(g,cached(cartons[seed%4]),x,y+bh/2,0,pitch*.89,bh,D*.8,true);
+      block(g,cached("#e4c395"),x,y+bh,0,pitch*.15,bh*.016,D*.805);
+      block(g,stone,x+pitch*.2,y+bh*.6,D*.4,pitch*.24,bh*.26,D*.01);
     }
   }
-  if (!along) inner.rotation.y = Math.PI / 2;
-  g.add(inner);
   return g;
 }
 
-/** A market stall's block, cut away at counter height so the crowd shows:
- * a wooden booth with a cloth over its counter and goods on it. */
 export function makeStall(w, d, h, n = 0) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cached(n % 2 ? WOOD : "#86684a", { roughness: 0.85 }));
-  body.position.y = h / 2;
-  const cloth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.03, d + 0.04), cached(["#7d3a35", "#3d5a4c", "#b9a888", "#4b4f6b"][n % 4], { roughness: 0.95 }));
-  cloth.position.y = h + 0.015;
-  g.add(body, cloth);
-  const goods = ["#c8553d", "#e0a458", "#6a994e", "#f2e8cf", "#8d6e63"];
-  const k = Math.floor((w * d) / 0.25);
-  for (let i = 0; i < Math.min(k, 6); i++) {
-    const s = 0.08 + 0.05 * ((n + i) % 3);
-    const item = new THREE.Mesh(new THREE.BoxGeometry(s, s * 0.8, s), cached(goods[(n + i) % goods.length], { roughness: 0.8 }));
-    item.position.set(-w / 2 + 0.1 + ((i * 0.37 + n * 0.13) % 1) * (w - 0.2), h + 0.03 + s * 0.4, -d / 2 + 0.1 + ((i * 0.61 + n * 0.29) % 1) * (d - 0.2));
-    g.add(item);
+  const [g,L,D] = fixture(w,d);
+  const cloth = cached(pick(["#91463d","#426652","#bba379","#505678"],n,7),{roughness:.97});
+  slab(g,walnut,L*.96,h*.8,D*.92,h*.4);
+  for (const s of [-1,1]) {
+    for (const y of [.1,.36,.62])
+      block(g,oak,0,h*y,s*D*.47,L*.94,h*.19,D*.025);
+    block(g,cloth,0,h*.767,s*D*.486,L*.99,h*.12,D*.02);
+  }
+  slab(g,cloth,L,h*.04,D,h*.82);
+  const goods = ["#bc4331","#e5a33e","#89a457","#d8b16d","#784450"];
+  const r = Math.min(h*.068,L*.044,D*.115);
+  for (let i=0; i<3; i++) {
+    const x = (i-1)*L*.31;
+    slab(g,oak,L*.295,h*.024,D*.72,h*.852,x,0,false);
+    const fruit = new THREE.InstancedMesh(ball,cached(goods[Math.abs(n+i)%goods.length]),9);
+    const transform = new THREE.Matrix4().makeScale(r,r*.91,r);
+    let index = 0;
+    for (const row of [-1,0,1]) for (const col of [-1,0,1])
+      fruit.setMatrixAt(index++,transform.setPosition(x+col*r*2,.864*h+r*.91,row*r*2));
+    g.add(fruit);
   }
   return g;
 }
 
 // ---------------------------------------------------------------- floors
 
-/** A floor texture, `metres` across one repeat: "tiles", "vinyl",
- * "cobbles", "wood", in light or dark. */
 export function floorTexture(kind, dark) {
   const c = document.createElement("canvas");
   c.width = c.height = 512;
-  const x = c.getContext("2d");
-  const shade = (l, a = 0) => `hsl(${a ? 30 : 220}, ${a ? 25 : 8}%, ${dark ? l * 0.32 : l}%)`;
-  let rnd = 1;
-  const r = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
-  if (kind === "cobbles") {
-    x.fillStyle = shade(52, 1);
-    x.fillRect(0, 0, 512, 512);
-    for (let row = 0; row < 16; row++)
-      for (let col = 0; col < 12; col++) {
-        const off = row % 2 ? 21 : 0;
-        x.fillStyle = shade(66 + r() * 14, 1);
-        const px = col * 43 + off + 3, py = row * 32 + 3;
-        x.beginPath();
-        x.roundRect(px, py, 37, 26, 8);
-        x.fill();
-        if (px + 37 > 512) { x.beginPath(); x.roundRect(px - 512, py, 37, 26, 8); x.fill(); }
+  const ctx = c.getContext("2d");
+  let seed = 1;
+  const random = () => ((seed = seed * 16807 % 2147483647) / 2147483647);
+  const shade = (light, hue = 215, saturation = 7) =>
+    `hsl(${hue},${saturation}%,${dark ? light*.32 : light}%)`;
+  const rect = (color,x,y,w,h) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x,y,w,h);
+  };
+  if (kind === "wood") {
+    rect(shade(47,28,26),0,0,512,512);
+    for (let y=0; y<512; y+=32) {
+      const cut = Math.floor(random()*256);
+      for (let i=0; i<2; i++) {
+        const x = cut+i*256, light = 68+random()*11, hue = 26+random()*9;
+        const knot = random()*256;
+        for (const start of [x,x-512]) {
+          rect(shade(light,hue,31),start,y,255,31);
+          rect(shade(light+6,hue,27),start,y,255,1);
+          for (let j=2; j<30; j+=2) {
+            ctx.beginPath();
+            ctx.moveTo(start,y+j);
+            ctx.bezierCurveTo(start+knot,y+j-4*Math.sin(j/5),
+              start+knot+18,y+j+3*Math.cos(j/5),start+255,y+j);
+            ctx.strokeStyle = shade(light-3+4*Math.sin(j*17),hue,32);
+            ctx.lineWidth = .7;
+            ctx.stroke();
+          }
+        }
       }
-  } else if (kind === "wood") {
-    for (let row = 0; row < 8; row++) {
-      x.fillStyle = shade(70 + r() * 10, 1);
-      x.fillRect(0, row * 64, 512, 64);
-      x.fillStyle = shade(55, 1);
-      x.fillRect(0, row * 64, 512, 2);
-      const cut = r() * 512;
-      x.fillRect(cut, row * 64, 2, 64);
     }
+  } else if (kind === "vinyl") {
+    rect(shade(85),0,0,512,512);
+    for (let i=0; i<5800; i++)
+      rect(shade(65+random()*33,random()<.3 ? 37 : 210,13),random()*512,random()*512,1+random()*2,1+random());
   } else {
-    // Tiles (0.6 m) or vinyl sheets with speckles.
-    x.fillStyle = shade(kind === "vinyl" ? 86 : 90);
-    x.fillRect(0, 0, 512, 512);
-    for (let k = 0; k < (kind === "vinyl" ? 2500 : 600); k++) {
-      x.fillStyle = shade(70 + r() * 25);
-      x.fillRect(r() * 512, r() * 512, 2, 2);
-    }
-    if (kind === "tiles") {
-      x.fillStyle = shade(78);
-      for (let k = 0; k <= 4; k++) { x.fillRect(k * 128 - 1, 0, 3, 512); x.fillRect(0, k * 128 - 1, 512, 3); }
+    const stone = kind === "cobbles";
+    const w = stone ? 512/12 : 128, h = stone ? 32 : 128;
+    rect(stone ? shade(47,32,11) : shade(74),0,0,512,512);
+    for (let y=0; y<512; y+=h) for (let i=0; i<(stone ? 12 : 4); i++) {
+      const x = (i+(stone && y%64 ? .5 : 0))*w;
+      const l = stone ? 61+random()*17 : 87+random()*4;
+      const hue = stone ? 26+random()*14 : 210;
+      const radius = stone ? 5+random()*5 : 1;
+      for (const left of [x,x-512]) {
+        const gradient = ctx.createLinearGradient(0,y,0,y+h);
+        for (const [at,delta] of [[0,10],[.11,2],[.85,-1],[1,-13]])
+          gradient.addColorStop(at,shade(l+delta,hue,stone ? 13 : 6));
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.roundRect(left+1,y+1,w-2,h-2,radius);
+        ctx.fill();
+      }
     }
   }
+  // Fine grain over broader periodic patches of wear, continuous at repeats.
+  const pixels = ctx.getImageData(0,0,512,512);
+  const strength = (kind === "cobbles" ? 24 : 8)*(dark ? .48 : 1);
+  for (let y=0; y<512; y++) for (let x=0; x<512; x++) {
+    const u = x*Math.PI/256, v = y*Math.PI/256;
+    const noise = strength*(random()-.5+.12*Math.sin(3*u+Math.sin(5*v))+.09*Math.cos(7*v-2*u));
+    const p = (512*y+x)*4;
+    for (let j=0; j<3; j++) pixels.data[p+j] += noise;
+  }
+  ctx.putImageData(pixels,0,0);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   return t;
 }
-// Metres one floor texture covers.
+
 export const FLOOR_M = { tiles: 2.4, vinyl: 3.0, cobbles: 2.0, wood: 2.4 };
 
 // ---------------------------------------------------------------- robots
 
-/** A round robot like a TurtleBot: plates on standoffs, two wheels, a
- * lidar on top. `paint` is the material that shows its state. */
 export function makeRoundRobot(radius, paint, dark) {
   const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.06, 40), dark);
-  base.position.y = 0.06;
-  const deck = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.98, radius * 0.98, 0.025, 40), paint);
-  deck.position.y = 0.2;
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.9, radius * 0.9, 0.02, 40), paint);
-  top.position.y = 0.29;
-  const post = new THREE.CylinderGeometry(0.008, 0.008, 0.23, 6);
-  for (let k = 0; k < 6; k++) {
-    const a = (k / 6) * Math.PI * 2;
-    const p = new THREE.Mesh(post, cached(METAL, { metalness: 0.7, roughness: 0.3 }));
-    p.position.set(Math.cos(a) * radius * 0.8, 0.18, Math.sin(a) * radius * 0.8);
-    g.add(p);
+  const rubber = cached("#202125",{roughness:.92});
+  const glass = cached("#192c39",{metalness:.32,roughness:.17});
+  drum(g,dark,0,.065,0,radius*.74,.052,true,36);
+  drum(g,rubber,0,.106,0,radius,.024,true,40);
+  for (const [y,size] of [[.124,.99],[.206,.94],[.279,.89]])
+    drum(g,paint,0,y,0,radius*size,.012,true,40);
+  for (let k=0; k<6; k++) {
+    const a = k*Math.PI/3;
+    const x = Math.cos(a)*radius*.8, z = Math.sin(a)*radius*.8;
+    drum(g,steel,x,.196,z,.007,.204,false,8);
+    drum(g,frame,x,.288,z,.011,.006,false,6);
   }
-  // A board between the plates.
-  const board = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.12), cached("#2f7d4f", { roughness: 0.6 }));
-  board.position.y = 0.235;
-  const tire = cached("#1a1a1a", { roughness: 0.9 });
-  for (const s of [-1, 1]) {
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 20).rotateX(Math.PI / 2), tire);
-    wheel.position.set(0, 0.045, s * (radius - 0.03));
-    g.add(wheel);
+  block(g,dark,0,.165,0,radius*.98,.07,radius*.92,true);
+  slab(g,cached("#286956"),radius*.89,.008,radius*.63,.216);
+  block(g,frame,0,.236,0,.071,.032,.064);
+  block(g,steel,.077,.232,0,.036,.024,.052);
+  drum(g,steel,0,.046,0,.011,radius*1.68,false,10).rotation.x = Math.PI/2;
+  for (const side of [-1,1]) {
+    const axle = side*radius*.84;
+    drum(g,rubber,0,.046,axle,.046,.044,true).rotation.x = Math.PI/2;
+    drum(g,frame,0,.046,axle+side*.022,.031,.006).rotation.x = Math.PI/2;
+    drum(g,steel,0,.046,axle+side*.026,.012,.008,false,8).rotation.x = Math.PI/2;
   }
-  g.add(base, deck, top, board);
+  const rear = -radius*.65;
+  drum(g,steel,rear,.037,0,.026,.022);
+  part(g,ball,rubber,rear,.018,0).scale.setScalar(.018);
+  // sim.js seats the spinning scanner at y=.30. Surround its drum with
+  // a reflective window and a retaining ring below the rotating head.
+  drum(g,steel,0,.2925,0,.079,.015);
+  drum(g,glass,0,.3195,0,.071,.039);
+  drum(g,paint,0,.342,0,.073,.006);
   return g;
 }
