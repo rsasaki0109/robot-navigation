@@ -36,7 +36,7 @@ An 84 s video of it: [docs/media/compare.mp4](docs/media/compare.mp4).
 <p align="center"><img src="docs/media/compare.jpg" width="100%" alt="Two views of the same lobby at 11.8 s. Left, planning on where people will be: each person's forecast is a red tube leaning along their way and widening, the blue plan rises between them; 0 contacts. Right, planning on where people are now: each person is an upright pillar with costmap discs on the floor, the plan goes past where they stand; 4 contacts."></p>
 
 **From behind the robot, at eye height:** the demo's *Follow robot* button
-(or `?view=follow`). A 62 s video of the same comparison from there:
+(or `?view=follow`). An 82 s video of the same comparison from there:
 [docs/media/follow.mp4](docs/media/follow.mp4). In the lobby the forecast
 arrives in 16.6 s with 0 contacts, the costmap view in 24.5 s with 3; in the
 corridor the costmap view meets a person head-on and is still waiting at
@@ -47,7 +47,8 @@ on THÖR neither touches anyone, and in the CrowdBot market, where the
 forecast planner knows how people step aside, it arrives in 15.5 s with 0
 contacts and the costmap view in 18.4 s with 2 (over 10 rounds to random
 goals: the forecast 0 contacts and 12.6 s on average, the costmap view
-contacts in 1 round and 16.2 s). The video is recorded with `?record`, which steps the sim 1/30 s at a time and waits
+contacts in 1 round and 16.2 s). The video is recorded with `?record`,
+which steps the sim 1/30 s at a time and waits
 for each plan, so planning time does not show in it.
 
 <p align="center"><img src="docs/media/follow.jpg" width="100%" alt="The lobby at 15 s from behind each robot at eye height. Left, planning on where people will be: the robot nears the goal past a person, 0 contacts. Right, planning on where people are now: the robot is between pillars behind a person, 2 contacts."></p>

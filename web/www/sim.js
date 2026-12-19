@@ -952,6 +952,11 @@ function syncPeople() {
     g.userData = { arrow, wait, ghosts, model: null, phase: 0, heading: 0, last: null, amt: 0, yaw: 0, pitch: 0, kind: 0, gw: 0, waveUntil: 0, wasStanding: false, clock: 0 };
     peopleGroup.add(g);
   }
+  // From behind the robot, a crowd's ghosts stack into a wall: only the
+  // six nearest keep theirs.
+  const ghosted = follow && people.length > 6
+    ? new Set(people.filter((p) => p.on !== false).sort((a, b) => Math.hypot(a.x - robot.x, a.y - robot.y) - Math.hypot(b.x - robot.x, b.y - robot.y)).slice(0, 6))
+    : null;
   people.forEach((p, n) => {
     const g = peopleGroup.children[n];
     const u = g.userData;
@@ -1017,7 +1022,7 @@ function syncPeople() {
     wait.visible = !!p.standing;
     ghosts.forEach((ghost) => {
       const k = ghost.userData.k, rr = p.r + 0.1 * k;
-      ghost.visible = forecastOn && !layers.st;
+      ghost.visible = forecastOn && !layers.st && (!ghosted || ghosted.has(p));
       ghost.position.set(p.vx * k, PERSON_TALL / 2, -p.vy * k);
       ghost.scale.set(rr, 1, rr);
     });
