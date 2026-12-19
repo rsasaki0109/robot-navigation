@@ -250,6 +250,7 @@ function loadScene(name) {
   setFloor(SCENES[name].floor || "tiles");
   $("shape").value = s.shape;
   $("react").value = String(s.react ?? 0);
+  $("knows").disabled = !s.aside;
   start = s.start;
   goal = s.goal;
   sendMap();
@@ -385,7 +386,7 @@ function recordedScene(d, o) {
     rec: d, k: q.k, xy: q.xy, aside: o.aside, r: 0.25, v: 0, a: [0, 0], b: [0, 0], s: 0, s0: 0, dir: 1, wait: 0,
     x: -100, y: -100, vx: 0, vy: 0, wx: 0, wy: 0, ox: 0, oy: 0, ovx: 0, ovy: 0,
   }));
-  return { shape: "round", start: o.start || [1.0, 4.0, 0], goal: o.goal || [13.0, 4.0, null], react: 0 };
+  return { shape: "round", start: o.start || [1.0, 4.0, 0], goal: o.goal || [13.0, 4.0, null], react: 0, aside: !!o.aside };
 }
 function recorded(p, dt = 0) {
   const d = p.rec, dur = d.n * d.dt;
@@ -557,7 +558,7 @@ function requestPlan() {
   });
   // People who step aside (CrowdBot's), with the forecast planner told
   // how: forecast along their path, from where they are pushed off it.
-  const aside = forecastOn && on.some((p) => p.aside);
+  const aside = forecastOn && $("knows").checked && on.some((p) => p.aside);
   const shown = sent.map((s) => s.slice());
   const offsets = aside ? on.map((p) => [p.ox + p.ovx * lead, p.oy + p.ovy * lead, p.ovx, p.ovy]) : [];
   if (aside) on.forEach((p, i) => {
@@ -1681,6 +1682,7 @@ $("scene").addEventListener("change", () => loadScene($("scene").value));
 $("shape").addEventListener("change", reset);
 $("mode").addEventListener("change", reset);
 $("react").addEventListener("change", reset);
+$("knows").addEventListener("change", reset);
 $("fly").addEventListener("change", () => { if (goal && shape.climb) goal[3] = flyZ(); if (shape.climb) reset(); });
 $("reset").addEventListener("click", reset);
 if ($("random")) $("random").addEventListener("click", randomGoal);
@@ -1737,6 +1739,7 @@ for (const [k, s] of Object.entries(SCENES)) {
 if (Q.get("mode")) $("mode").value = Q.get("mode");
 if (Q.get("st") === "1") $("st").checked = true;
 if (Q.get("cost") === "1") $("cost").checked = true;
+if (Q.get("aside") === "0") $("knows").checked = false;
 // On a phone the second row of settings starts folded away.
 if ($("more") && window.innerWidth < 700) $("more").open = false;
 resize();

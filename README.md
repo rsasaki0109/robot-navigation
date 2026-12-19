@@ -56,6 +56,12 @@ told how (`SpaceTimeAstar::step_aside`: each branch of its search carries
 how far it has pushed the nearest eight people off their way). Over 10
 rounds to random goals the forecast touched nobody and took 12.6 s on
 average; the costmap view touched someone in 1 and took 16.2 s.
+Unchecking *Planner knows people step aside* (`?aside=0`) plans on the
+same people seen only where they are, walking on: over the same 10 rounds it
+touched nobody either but took 14.8 s on average, longer in all 10. In the
+demo people step aside exactly as the planner assumes; on the recordings
+themselves, with a forecast that widens faster, robot-autonomy's
+`crowdbot_crossing` (`aside`) found no gain from it.
 **Side by side against a costmap:** [compare.html](https://rsasaki0109.github.io/robot-navigation/compare.html) ([日本語](https://rsasaki0109.github.io/robot-navigation/compare.ja.html))
 runs the same planner twice in the same room, told where people will be
 (left) and given them where they are now, as a costmap holds them (right),
