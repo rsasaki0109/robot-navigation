@@ -173,6 +173,18 @@ fn answer(q: &PlanIn) -> Value {
         [q.goal[0], q.goal[1]],
         (clear_m, tall),
     );
+    let reply = plan_via(q, &map, aim);
+    // A waypoint on the route's edge can be a cell the planner, inflating
+    // by a little more, calls blocked: then plan to the goal itself.
+    match reply.get("error").and_then(Value::as_str) {
+        Some(e) if aim.is_some() && e.contains("goal is blocked") => plan_via(q, &map, None),
+        _ => reply,
+    }
+}
+
+/// Plans to `aim` on the way, or to the goal itself.
+fn plan_via(q: &PlanIn, map: &Arc<VoxelGrid>, aim: Option<[f64; 2]>) -> Value {
+    let map = map.clone();
     let goal = aim.unwrap_or([q.goal[0], q.goal[1]]);
     let problem = NavProblem {
         map,

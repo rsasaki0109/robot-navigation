@@ -43,7 +43,10 @@ corridor the costmap view meets a person head-on and is still waiting at
 run each, chosen because they differ: in the same setting the crossing and
 door scenes are about even (12.2 vs 12.5 s, 12.9 vs 13.4 s, no contacts),
 on THÖR both have no contacts and the costmap view keeps farther from
-people, and in the CrowdBot market both touch people 3 times. The video is
+people, and in the CrowdBot market the forecast arrives in 30.7 s with 0
+contacts and the costmap view in 31.0 s with 2 (over 10 rounds to random
+goals: the forecast 0 contacts and 28.3 s on average, the costmap view
+contacts in 6 rounds and 15.3 s; the forecast is the slower). The video is
 recorded with `?record`, which steps the sim 1/30 s at a time and waits
 for each plan, so planning time does not show in it.
 
