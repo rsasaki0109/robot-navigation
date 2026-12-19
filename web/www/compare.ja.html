@@ -25,6 +25,7 @@
       <option value="crossing">横にドアのある廊下</option>
       <option value="thor">THÖR の実験室（記録された人）</option>
       <option value="crowdbot">CrowdBot のクリスマス市（記録された人）</option>
+      <option value="crowdbot-aside">CrowdBot の市場: 人がよけると知っているか</option>
     </select></div>
     <div class="group"><label for="react">人の動き</label><select id="react">
       <option value="0">構わず歩き続ける</option>
@@ -89,6 +90,7 @@
     <div class="card"><h3>コストマップでも十分な場面</h3><p>どの場面でも差が出るわけではありません。カウンターの横ではどちらも誰にも触れず、コストマップ側の方が早く着きます（こちらの試行で約13秒対15秒）。横にドアのある廊下でも、両方きれいに通り抜けます。</p><button data-scene="counter">見る: カウンター</button></div>
     <div class="card"><h3>記録された本物の人</h3><p>THÖR（Rudenko ら、CC BY 4.0）でモーションキャプチャが記録した、実験室を歩く人たちを、それぞれの実際の経路で再生します。台本のある人はおらず、このロボットに反応する人もいません。コストマップ側が勝つラウンドもあります。</p><button data-scene="thor">見る: THÖR の実験室</button></div>
     <div class="card"><h3>本物の市場の人混み</h3><p>ローザンヌのクリスマス市で、ロボット Qolo の周りを CrowdBot_v2（CC BY 4.0）が追跡した人たちです。同時に最大36人います。この人たちは Qolo のために道を空けていたので、ここでは robot-autonomy がこの記録から当てはめた避け方で、このロボットにも道を譲ります。左のプランナーはその避け方を知っています。検出器による追跡なので、途切れる軌跡や、人と誤認した柱が混じることがあります。ランダムなゴールへの10ラウンドで、左は一度も人に触れず平均12.6秒、右は1ラウンドで人に触れ、平均16.2秒でした。</p><button data-scene="crowdbot">見る: CrowdBot の市場</button></div>
+    <div class="card"><h3>人が道を空けてくれると知っていること</h3><p>左右とも同じ市場の人混みを予測します。左だけが、人がよけてくれることと、それぞれをどれだけ押しのけたかを知っています。ランダムなゴールへの10ラウンドで、どちらも誰にも触れず、左は10回すべてで早く着きました（平均12.6秒対14.8秒）。ここでは人は左の想定どおりによけます。記録そのものを使った robot-autonomy の評価では、この効果は見られませんでした。また左は人の近くを通るので、計画が遅れると弱くなります。遅いヘッドレスのブラウザでここをそのまま動かすと、既定のゴールへの3回のうち2回、左が人に触れ、右は一度も触れませんでした。</p><button data-scene="crowdbot-aside">見る: 知る／知らない</button></div>
   </div>
 
   <h2 id="real-nav2">本物の Nav2 との比較</h2>

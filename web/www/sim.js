@@ -1715,6 +1715,7 @@ window.addEventListener("message", (e) => {
   } else if (m.cmd === "reset") reset();
   else if (m.cmd === "pause") paused = !!m.value;
   else if (m.cmd === "react") { $("react").value = String(m.value); reset(); }
+  else if (m.cmd === "mode") { $("mode").value = m.value; $("knows").checked = m.knows !== false; reset(); }
   else if (m.cmd === "layers") { $("st").checked = !!m.st; $("cost").checked = !!m.cost; }
   else if (m.cmd === "tool") tool = m.value;
   else if (m.cmd === "goal") setGoal(m.goal);

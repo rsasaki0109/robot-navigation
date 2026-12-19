@@ -10,6 +10,7 @@ const WATCH = {
   counter: "A drone past a crowd at a counter. Here neither touches anyone and the right side gets there sooner: not every scene shows a difference.",
   crossing: "People cross a corridor at its side doors. Here both get through untouched.",
   crowdbot: "A real market crowd from CrowdBot_v2 (CC BY 4.0), up to 36 people at once. The robot starts where the recorded robot Qolo came in and goes where it left; people step aside for it as fitted on these recordings. Tracks come from a detector, so some break or jump. Both sides touch people here, as in robot-autonomy's benchmark of this market; the forecast less often.",
+  "crowdbot-aside": "The same market crowd, both sides on a forecast. The left is told people step aside for it and how far it has pushed each; the right sees them only where they are, walking on. Neither usually touches anyone; watch the right hang back for room the people would have made.",
   thor: "Real people: a lab recorded by motion capture in THÖR (CC BY 4.0), replayed on their own paths; walls are wherever nobody walked. They do not react to the robots. Try a few rounds: the forecast does not win them all.",
 };
 const WATCH_JA = {
@@ -20,6 +21,7 @@ const WATCH_JA = {
   counter: "カウンター前の人だかりの横を、ドローンが抜けます。ここではどちらも誰にも触れず、右の方が早く着きます。どの場面でも差が出るわけではありません。",
   crossing: "廊下の横のドアから人が横切ります。ここではどちらも誰にも触れずに通り抜けます。",
   crowdbot: "CrowdBot_v2（CC BY 4.0）の本物の市場の人混みで、同時に最大36人います。記録されたロボット Qolo が入ってきた所から出ていった所へ向かいます。人はこの記録から当てはめた避け方で道を譲ります。検出器による追跡なので、途切れたり跳んだりする軌跡があります。ここでは robot-autonomy のこの市場でのベンチマークと同じく、左右とも人に触れます。予測の方が回数は少なめです。",
+  "crowdbot-aside": "同じ市場の人混みで、左右とも予測で計画します。左は人がよけてくれることと、どれだけ押しのけたかを知っています。右は人を今の位置からそのまま歩き続けるとだけ見ます。どちらもたいてい誰にも触れません。右が、人が空けてくれるはずの道を待ってしまう所を見てください。",
   thor: "本物の人です。THÖR（CC BY 4.0）がモーションキャプチャで記録した実験室を、それぞれの実際の経路で再生します。誰も歩かなかった所は壁です。人はロボットに反応しません。何ラウンドか試してください。予測が毎回勝つわけではありません。",
 };
 const ready = new Set();
@@ -29,7 +31,39 @@ const wins = { forecast: 0, now: 0, tie: 0 };
 let round = null, roundNo = 0, roundTimer = 0;
 const JA = document.documentElement.lang === "ja";
 const W = JA ? WATCH_JA : WATCH;
-const NAME = JA ? { forecast: "予測", now: "コストマップ" } : { forecast: "forecast", now: "costmap view" };
+const NAMES = {
+  costmap: JA ? { forecast: "予測", now: "コストマップ" } : { forecast: "forecast", now: "costmap view" },
+  aside: JA ? { forecast: "知っている側", now: "知らない側" } : { forecast: "knowing", now: "not knowing" },
+};
+let NAME = NAMES.costmap;
+// What each pane and score says it is, per comparison.
+const HEAD = {
+  forecast: $("pane-forecast").querySelector("header").innerHTML,
+  now: $("pane-now").querySelector("header").innerHTML,
+  winsF: $("score-forecast").querySelector("span").textContent,
+  winsN: $("score-now").querySelector("span").textContent,
+};
+const HEAD_ASIDE = JA
+  ? {
+      forecast: "<b>人がよけると知っている</b><span>探索が、近くの8人をどれだけ押しのけたかを持ち運ぶ</span>",
+      now: "<b>知らない</b><span>同じ予測。人は今の位置からそのまま歩き続けると見る</span>",
+      winsF: "知っている側の勝ち",
+      winsN: "知らない側の勝ち",
+    }
+  : {
+      forecast: "<b>Knows people step aside</b><span>its search carries how far it pushes the nearest eight people off their way</span>",
+      now: "<b>Does not know</b><span>the same forecast, people seen where they are, walking on</span>",
+      winsF: "rounds won knowing",
+      winsN: "rounds won not knowing",
+    };
+function setPair(aside) {
+  const h = aside ? HEAD_ASIDE : HEAD;
+  NAME = aside ? NAMES.aside : NAMES.costmap;
+  $("pane-forecast").querySelector("header").innerHTML = h.forecast;
+  $("pane-now").querySelector("header").innerHTML = h.now;
+  $("score-forecast").querySelector("span").textContent = h.winsF;
+  $("score-now").querySelector("span").textContent = h.winsN;
+}
 const L = JA
   ? {
       round: (n) => `第${n}ラウンド`,
@@ -38,7 +72,7 @@ const L = JA
       tie: "引き分け",
       wins: (w) => `${NAME[w]}の勝ち`,
       say: (r) => (r ? `${r.time.toFixed(1)} 秒・接触 ${r.contacts} 回` : "着かず"),
-      line: (n, scene, f, c, res) => `第${n}ラウンド（${scene}）: 予測 ${f}／コストマップ ${c} — ${res}`,
+      line: (n, scene, f, c, res) => `第${n}ラウンド（${scene}）: ${NAME.forecast} ${f}／${NAME.now} ${c} — ${res}`,
       play: "再生",
       pause: "一時停止",
       sec: " 秒",
@@ -50,7 +84,7 @@ const L = JA
       tie: "tie",
       wins: (w) => NAME[w] + " wins",
       say: (r) => (r ? `${r.time.toFixed(1)} s, ${r.contacts} contact${r.contacts === 1 ? "" : "s"}` : "did not get there"),
-      line: (n, scene, f, c, res) => `Round ${n} (${scene}): forecast ${f}; costmap view ${c} — ${res}`,
+      line: (n, scene, f, c, res) => `Round ${n} (${scene}): ${NAME.forecast} ${f}; ${NAME.now} ${c} — ${res}`,
       play: "Play",
       pause: "Pause",
       sec: " s",
@@ -114,7 +148,12 @@ function loadScene(name) {
   $("scene").value = name;
   $("react").value = REACT[name] ?? "0";
   $("watch").textContent = W[name] ?? "";
-  both({ cmd: "scene", name, react: Number($("react").value) });
+  // One option compares knowing people step aside with not, both on a
+  // forecast; every other, the forecast with a costmap's view.
+  const aside = name === "crowdbot-aside";
+  both({ cmd: "scene", name: aside ? "crowdbot" : name, react: Number($("react").value) });
+  send("now", { cmd: "mode", value: aside ? "forecast" : "now", knows: !aside });
+  setPair(aside);
   layers();
   if (paused) both({ cmd: "pause", value: true });
 }
