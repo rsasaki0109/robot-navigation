@@ -301,6 +301,7 @@ fn simulate(map: &Arc<VoxelGrid>, walkers: &[Walker], model: MlpModel, planar: b
         clearance_weight: 1.0,
         give_way_m: 0.0,
         fallback_max_risk: 1.0,
+        step_aside: None,
     };
     let goals = waypoints();
     let mut leg = 1;

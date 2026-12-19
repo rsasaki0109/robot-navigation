@@ -9,7 +9,7 @@ use robot_foresight::{
 };
 use robot_navigation::{
     check_trajectory, default_pipeline, CostField, Footprint, ForecastCertifier, KinematicLimits,
-    LearnedVelocityProposer, NavProblem, SpaceTimeAstar, VoxelGrid,
+    LearnedVelocityProposer, NavProblem, SpaceTimeAstar, StepAside, VoxelGrid,
 };
 
 fn room() -> VoxelGrid {
@@ -1042,4 +1042,87 @@ fn a_long_robot_that_follows_its_plan_exactly_backs_the_whole_way_in() {
             facing[i]
         );
     }
+}
+
+/// How the CrowdBot people stepped aside for Qolo, as robot-autonomy fits
+/// it.
+const ASIDE: StepAside = StepAside {
+    strength_mps2: 8.0,
+    range_m: 0.3,
+    behind: 0.35,
+    spring_per_s2: 2.0,
+    max_speed_mps: 1.0,
+    max_offset_m: 2.0,
+};
+
+/// Where a person who steps aside (`ASIDE`) for a robot on `traj` is,
+/// every 0.01 s to the plan's end: (robot, person).
+fn aside_walk(p: &NavProblem, traj: &robot_navigation::Trajectory3) -> Vec<(DVec3, DVec3)> {
+    let a = ASIDE;
+    let agent = &p.forecast.agents[0];
+    let mode = &agent.modes[0];
+    let (mut o, mut v) = (glam::DVec2::ZERO, glam::DVec2::ZERO);
+    let (mut t, h) = (0.0, 0.01);
+    let mut out = Vec::new();
+    while t <= traj.end_t_s() {
+        let robot = traj.position_at(t).unwrap();
+        let at = mode.position_at(t).unwrap();
+        let walk = (mode.position_at(t + 0.1).unwrap() - at).truncate() / 0.1;
+        out.push((robot, at + o.extend(0.0)));
+        let mut away = at.truncate() + o - robot.truncate();
+        let d = away.length().max(1e-6);
+        away /= d;
+        let cos = if walk.length() > 1e-6 {
+            -walk.dot(away) / walk.length()
+        } else {
+            1.0
+        };
+        let w = a.behind + (1.0 - a.behind) * 0.5 * (1.0 + cos);
+        let push =
+            a.strength_mps2 * ((p.robot_radius_m + agent.radius_m - d) / a.range_m).exp() * w;
+        v += (away * push - o * a.spring_per_s2 - v * 2.0 * a.spring_per_s2.sqrt()) * h;
+        v = v.clamp_length_max(a.max_speed_mps);
+        o = (o + v * h).clamp_length_max(a.max_offset_m);
+        t += h;
+    }
+    out
+}
+
+#[test]
+fn a_robot_that_knows_people_step_aside_swerves_less_and_keeps_clear() {
+    // In the open, a person walks head-on down the robot's line.
+    let mut f = walker(0.0, 0.0);
+    f.agents[0].modes[0].states[0].position_m = DVec3::new(9.0, 3.0, 1.0);
+    f.agents[0].modes[0].states[0].velocity_mps = DVec3::new(-1.0, 0.0, 0.0);
+    let mut p = problem(room(), f);
+    p.limits.max_speed_mps = 1.0;
+    p.limits.max_vertical_speed_mps = 0.0;
+    let swerve = |traj: &robot_navigation::Trajectory3| {
+        traj.waypoints
+            .iter()
+            .map(|w| (w.position_m.y - 3.0).abs())
+            .fold(0.0, f64::max)
+    };
+    let plain = SpaceTimeAstar::default().plan(&p).unwrap();
+    let aware = SpaceTimeAstar {
+        step_aside: Some(ASIDE),
+        ..SpaceTimeAstar::default()
+    }
+    .plan(&p)
+    .unwrap();
+    // Among people who do step aside, it never comes nearer than the two
+    // radii.
+    let nearest = aside_walk(&p, &aware)
+        .iter()
+        .map(|(r, a)| r.truncate().distance(a.truncate()))
+        .fold(f64::INFINITY, f64::min);
+    assert!(nearest > 0.4, "nearest {nearest}");
+    // It leaves the person less of the way to make than one that takes
+    // them to walk on regardless.
+    assert!(
+        swerve(&aware) < swerve(&plain) - 0.1,
+        "{} vs {}",
+        swerve(&aware),
+        swerve(&plain)
+    );
 }

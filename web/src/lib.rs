@@ -11,7 +11,12 @@
 //!   "people": [[x, y, vx, vy, radius, height]], "sigma_growth",
 //!   "footprint": [[x, y], ...] or null, "limits": [forward, sideways,
 //!   backward m/s, turn rad/s] or absent (a body that moves any way),
-//!   "expansions"}`; returns `(ptr << 32) | len` of `{"plan": [[t, x, y,
+//!   "expansions", "give_way" (m), "aside": [push m/s², range m, share
+//!   from behind, spring 1/s², max speed m/s, max offset m] or absent (people
+//!   who step aside for the robot), "offsets": [[x, y, vx, vy]] (each
+//!   person's offset off the path they are forecast on, with "aside"),
+//!   "max_risk" (the highest collision probability the least-risk plan
+//!   may go through when there is no safe one; 0.5 if absent)}`; returns `(ptr << 32) | len` of `{"plan": [[t, x, y,
 //!   z]], "facing": [rad], "aim": [x, y]}` or `{"error": "..."}`, which the
 //!   page reads and then frees with `dealloc`.
 
@@ -21,7 +26,7 @@ use std::sync::Arc;
 use glam::DVec3;
 use robot_foresight::{AgentForecast, ForecastSet, TimedState, TrajectoryMode};
 use robot_navigation::{
-    BodyLimits, Footprint, KinematicLimits, NavProblem, SpaceTimeAstar, VoxelGrid,
+    BodyLimits, Footprint, KinematicLimits, NavProblem, SpaceTimeAstar, StepAside, VoxelGrid,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -70,6 +75,18 @@ struct PlanIn {
     /// they walk on regardless.
     #[serde(default)]
     give_way: f64,
+    /// How people step aside for the robot, if they do; see the module
+    /// docs.
+    #[serde(default)]
+    aside: Option<[f64; 6]>,
+    #[serde(default)]
+    offsets: Vec<[f64; 4]>,
+    #[serde(default = "half")]
+    max_risk: f64,
+}
+
+fn half() -> f64 {
+    0.5
 }
 
 /// A buffer of `len` bytes for the page to fill.
@@ -218,7 +235,7 @@ fn plan_via(q: &PlanIn, map: &Arc<VoxelGrid>, aim: Option<[f64; 2]>) -> Value {
         fallback_risk_weight_s: 50.0,
         // The least-risk plan, when there is no safe one, may get away from
         // someone but not go through them: past this it stops and waits.
-        fallback_max_risk: 0.5,
+        fallback_max_risk: q.max_risk,
         partial_on_budget: true,
         clearance_m: 0.1,
         body_limits: q.limits.map(|[f, s, b, turn]| BodyLimits {
@@ -231,13 +248,24 @@ fn plan_via(q: &PlanIn, map: &Arc<VoxelGrid>, aim: Option<[f64; 2]>) -> Value {
         // so a plan turns as the body can.
         response_s: if q.limits.is_some() { 0.2 } else { 0.0 },
         give_way_m: q.give_way,
+        step_aside: q
+            .aside
+            .map(|[push, range, behind, spring, speed, offset]| StepAside {
+                strength_mps2: push,
+                range_m: range,
+                behind,
+                spring_per_s2: spring,
+                max_speed_mps: speed,
+                max_offset_m: offset,
+            }),
         ..SpaceTimeAstar::default()
     };
     let outline = q.footprint.clone().map(|points_m| Footprint { points_m });
     // The goal's heading only when planning to the goal itself.
     let heading = q.goal.get(2).copied().filter(|_| aim.is_none());
     let footprint = outline.as_ref().map(|f| (f, heading));
-    match planner.plan_to_pose_facing(&problem, (DVec3::ZERO, q.start[2]), None, footprint) {
+    let start = (DVec3::ZERO, q.start[2]);
+    match planner.plan_to_pose_facing_pushed(&problem, start, None, footprint, &q.offsets) {
         Ok((tr, facing)) => json!({
             "plan": tr
                 .waypoints

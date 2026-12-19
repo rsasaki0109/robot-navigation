@@ -62,6 +62,15 @@ use crate::{Footprint, NavProblem, Trajectory3, VoxelGrid, Waypoint3};
 /// make a person wait and cross in front of them, or step out of their
 /// way to let them pass, instead of waiting in front of a person who
 /// waits for it.
+///
+/// With `step_aside` the nearest people (up to eight) step aside for the
+/// robot instead, and the search knows how: each is pushed away from where
+/// the robot is in each state, more from the front than from behind, and
+/// pulled back to their forecast by a spring (see [`StepAside`]). Each
+/// branch carries their offsets from the forecast, and is checked against
+/// them where that leaves them; the people further away keep the offsets
+/// they start with ([`Self::plan_to_pose_facing_pushed`]). Branches that
+/// pushed people differently are not told apart in the closed set.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SpaceTimeAstar {
     /// Duration (s) of the wait action.
@@ -128,6 +137,30 @@ pub struct SpaceTimeAstar {
     /// (see the type docs); 1 for no limit.
     #[serde(default = "no_limit")]
     pub fallback_max_risk: f64,
+    /// How people step aside for the robot (see the type docs); `None`
+    /// takes the forecast as it is.
+    #[serde(default)]
+    pub step_aside: Option<StepAside>,
+}
+
+/// How a person steps aside for a robot: a push away from it that grows
+/// as it nears, weaker from behind, and a spring back to their path, as
+/// robot-autonomy fits it on recorded crowds (its `Offsets::step`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StepAside {
+    /// Push (m/s²) where the person touches the robot, facing it.
+    pub strength_mps2: f64,
+    /// Distance (m) over which the push falls by a factor e.
+    pub range_m: f64,
+    /// Share of the push with the robot right behind them.
+    pub behind: f64,
+    /// Stiffness (1/s²) of the spring back to their path (critically
+    /// damped).
+    pub spring_per_s2: f64,
+    /// Fastest (m/s) they move off or back to their path.
+    pub max_speed_mps: f64,
+    /// Farthest (m) they go off it.
+    pub max_offset_m: f64,
 }
 
 fn no_limit() -> f64 {
@@ -218,6 +251,7 @@ impl Default for SpaceTimeAstar {
             clearance_weight: 1.0,
             give_way_m: 0.0,
             fallback_max_risk: 1.0,
+            step_aside: None,
         }
     }
 }
@@ -263,6 +297,9 @@ struct Node {
     /// How long (s) each person followed as giving way has stood for the
     /// robot (see `give_way_m`).
     held: Held,
+    /// Each such person's offset from their forecast and its velocity
+    /// (x, y, vx, vy), with `step_aside`.
+    pushed: Pushed,
 }
 
 /// Most people a search follows as giving way.
@@ -271,7 +308,19 @@ const YIELDERS: usize = 4;
 /// as in their way.
 const CONE_DEG: f64 = 70.0;
 
+/// Most people a search follows as stepping aside.
+const PUSHED: usize = 8;
+
 type Held = [f32; YIELDERS];
+type Pushed = [[f32; 4]; PUSHED];
+/// A body's position, velocity and heading.
+type Body = (DVec3, DVec3, f64);
+/// A search's cost field, footprint and the people's offsets at the start.
+type Extras<'a> = (
+    Option<&'a CostField>,
+    Option<(&'a Footprint, Option<f64>)>,
+    &'a [[f64; 4]],
+);
 
 /// The people a search follows as giving way: each stands while the robot
 /// is near in front of them, so is where its forecast put it `held`
@@ -282,13 +331,23 @@ struct Yielders<'a> {
     slot: Vec<Option<usize>>,
     reach_m: f64,
     cos_cone: f64,
+    /// How they step aside, if they do, and each agent's offset from its
+    /// forecast at the start (x, y, vx, vy).
+    aside: Option<StepAside>,
+    offsets: &'a [[f64; 4]],
+    robot_radius_m: f64,
 }
 
 impl<'a> Yielders<'a> {
-    fn new(problem: &'a NavProblem, reach_m: f64) -> Self {
+    fn new(
+        problem: &'a NavProblem,
+        reach_m: f64,
+        aside: Option<StepAside>,
+        offsets: &'a [[f64; 4]],
+    ) -> Self {
         let forecast: &ForecastSet = &problem.forecast;
         let mut slot = vec![None; forecast.agents.len()];
-        if reach_m > 0.0 {
+        if reach_m > 0.0 || aside.is_some() {
             let mut near: Vec<(f64, usize)> = forecast
                 .agents
                 .iter()
@@ -299,7 +358,8 @@ impl<'a> Yielders<'a> {
                 })
                 .collect();
             near.sort_by(|a, b| a.0.total_cmp(&b.0));
-            for (k, (_, i)) in near.into_iter().take(YIELDERS).enumerate() {
+            let most = if aside.is_some() { PUSHED } else { YIELDERS };
+            for (k, (_, i)) in near.into_iter().take(most).enumerate() {
                 slot[i] = Some(k);
             }
         }
@@ -308,20 +368,136 @@ impl<'a> Yielders<'a> {
             slot,
             reach_m,
             cos_cone: CONE_DEG.to_radians().cos(),
+            aside,
+            offsets,
+            robot_radius_m: problem.robot_radius_m,
         }
     }
 
+    /// Each followed person's offset at the start.
+    fn pushed_at_start(&self) -> Pushed {
+        let mut out = [[0.0; 4]; PUSHED];
+        for (i, s) in self.slot.iter().enumerate() {
+            if let (Some(k), Some(o)) = (s, self.offsets.get(i)) {
+                out[*k] = o.map(|v| v as f32);
+            }
+        }
+        out
+    }
+
+    /// An agent's offset: followed, as `pushed` has it; else as it starts.
+    fn offset(&self, i: usize, pushed: &Pushed) -> DVec3 {
+        match (self.slot[i], self.offsets.get(i)) {
+            (Some(k), _) => DVec3::new(f64::from(pushed[k][0]), f64::from(pushed[k][1]), 0.0),
+            (None, Some(o)) => DVec3::new(o[0], o[1], 0.0),
+            (None, None) => DVec3::ZERO,
+        }
+    }
+
+    /// `pushed` after `dt` seconds of a robot going from `from_m` to
+    /// `to_m`, from `t_s`, with the people `held` as they are.
+    fn pushed_after(
+        &self,
+        pushed: &Pushed,
+        (from_m, to_m): (DVec3, DVec3),
+        t_s: f64,
+        dt: f64,
+        held: &Held,
+    ) -> Pushed {
+        let Some(a) = self.aside else {
+            return *pushed;
+        };
+        let mut out = *pushed;
+        let steps = (dt / 0.05).ceil().max(1.0);
+        let h = dt / steps;
+        let damp = 2.0 * a.spring_per_s2.sqrt();
+        for (agent, s) in self.forecast.agents.iter().zip(&self.slot) {
+            let (Some(k), Some(mode)) = (*s, likeliest(agent)) else {
+                continue;
+            };
+            let [mut ox, mut oy, mut vx, mut vy] = out[k].map(f64::from);
+            for n in 0..steps as usize {
+                let u = (n as f64 + 0.5) / steps;
+                let t = t_s + u * dt - stood(held, k);
+                let (Some(at), Some(ahead)) = (mode.position_at(t), mode.position_at(t + 0.1))
+                else {
+                    break;
+                };
+                let robot = from_m.lerp(to_m, u);
+                let walk = (ahead - at).truncate() / 0.1;
+                let mut away = (at.truncate() + glam::DVec2::new(ox, oy)) - robot.truncate();
+                let d = away.length().max(1e-6);
+                away /= d;
+                let sp = walk.length();
+                // Facing the robot: 1; with it behind: -1.
+                let cos = if sp > 1e-6 { -walk.dot(away) / sp } else { 1.0 };
+                let w = a.behind + (1.0 - a.behind) * 0.5 * (1.0 + cos);
+                let push = a.strength_mps2
+                    * ((self.robot_radius_m + agent.radius_m - d) / a.range_m).exp()
+                    * w;
+                vx += (away.x * push - ox * a.spring_per_s2 - vx * damp) * h;
+                vy += (away.y * push - oy * a.spring_per_s2 - vy * damp) * h;
+                let v = vx.hypot(vy);
+                if v > a.max_speed_mps {
+                    vx *= a.max_speed_mps / v;
+                    vy *= a.max_speed_mps / v;
+                }
+                ox += vx * h;
+                oy += vy * h;
+                let o = ox.hypot(oy);
+                if o > a.max_offset_m {
+                    ox *= a.max_offset_m / o;
+                    oy *= a.max_offset_m / o;
+                }
+            }
+            out[k] = [ox, oy, vx, vy].map(|v| v as f32);
+        }
+        out
+    }
+
+    /// Where the people stepping aside are halfway through and at the end
+    /// of a `dt`-second move from `node` with the body halfway at `mid_m`
+    /// and at the end at `end_m` (`half`: who has stood how long halfway).
+    fn through(
+        &self,
+        node: &Node,
+        (mid_m, end_m): (DVec3, DVec3),
+        dt: f64,
+        half: &Held,
+    ) -> (Pushed, Pushed) {
+        if self.aside.is_none() {
+            return (node.pushed, node.pushed);
+        }
+        let h = dt * 0.5;
+        let a = self.pushed_after(&node.pushed, (node.body, mid_m), node.t_s, h, &node.held);
+        let b = self.pushed_after(&a, (mid_m, end_m), node.t_s + h, h, half);
+        (a, b)
+    }
+
     /// Collision probability at `t_s` with each person `held` behind
-    /// their forecast.
-    fn risk(&self, center_m: DVec3, radius_m: f64, t_s: f64, held: &Held) -> f64 {
+    /// their forecast and `pushed` off it.
+    fn risk(
+        &self,
+        center_m: DVec3,
+        radius_m: f64,
+        t_s: f64,
+        (held, pushed): (&Held, &Pushed),
+    ) -> f64 {
+        if self.slot.iter().all(Option::is_none) && self.offsets.is_empty() {
+            return self.forecast.collision_probability(center_m, radius_m, t_s);
+        }
         let free: f64 = self
             .forecast
             .agents
             .iter()
             .zip(&self.slot)
-            .map(|(a, s)| {
-                let t = s.map_or(t_s, |k| t_s - f64::from(held[k]));
-                1.0 - a.collision_probability(self.forecast.created_at_s, center_m, radius_m, t)
+            .enumerate()
+            .map(|(i, (a, s))| {
+                let t = s.map_or(t_s, |k| t_s - stood(held, k));
+                // A person pushed by o meets a robot at c where they would
+                // meet one at c - o unpushed.
+                let c = center_m - self.offset(i, pushed);
+                1.0 - a.collision_probability(self.forecast.created_at_s, c, radius_m, t)
             })
             .product();
         (1.0 - free).clamp(0.0, 1.0)
@@ -334,7 +510,7 @@ impl<'a> Yielders<'a> {
             return out;
         }
         for (a, s) in self.forecast.agents.iter().zip(&self.slot) {
-            let (Some(k), Some(mode)) = (*s, likeliest(a)) else {
+            let (Some(k), Some(mode)) = (s.filter(|k| *k < YIELDERS), likeliest(a)) else {
                 continue;
             };
             let t = t_s - f64::from(held[k]);
@@ -357,6 +533,12 @@ fn likeliest(a: &AgentForecast) -> Option<&robot_foresight::TrajectoryMode> {
     a.modes
         .iter()
         .max_by(|x, y| x.probability.total_cmp(&y.probability))
+}
+
+/// How long (s) the person in slot `k` has stood (0 past the ones followed
+/// as giving way).
+fn stood(held: &Held, k: usize) -> f64 {
+    held.get(k).copied().map_or(0.0, f64::from)
 }
 
 /// `held` after `dt` seconds of the people in `standing` standing.
@@ -506,6 +688,24 @@ impl SpaceTimeAstar {
         field: Option<&CostField>,
         footprint: Option<(&Footprint, Option<f64>)>,
     ) -> Result<(Trajectory3, Vec<f64>), ForesightError> {
+        self.plan_to_pose_facing_pushed(problem, start, field, footprint, &[])
+    }
+
+    /// [`Self::plan_to_pose_facing`] with each agent of the forecast
+    /// already `offsets` off it at the start (x, y, vx, vy; by index, none
+    /// for the rest): where people stepping aside (`step_aside`) are.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::plan`].
+    pub fn plan_to_pose_facing_pushed(
+        &self,
+        problem: &NavProblem,
+        start: (DVec3, f64),
+        field: Option<&CostField>,
+        footprint: Option<(&Footprint, Option<f64>)>,
+        offsets: &[[f64; 4]],
+    ) -> Result<(Trajectory3, Vec<f64>), ForesightError> {
         let fallback = self.fallback_risk_weight_s > 0.0;
         let started = Stopwatch::start();
         // With the fallback, the search that rejects risk gets half the
@@ -518,7 +718,7 @@ impl SpaceTimeAstar {
             },
             partial: self.partial_on_budget && !fallback,
         };
-        match self.search(problem, None, start, first, (field, footprint)) {
+        match self.search(problem, None, start, first, (field, footprint, offsets)) {
             Err(ForesightError::NoSolution(_)) if fallback => {
                 let rest = Budget {
                     search_s: if self.max_search_s > 0.0 {
@@ -533,7 +733,7 @@ impl SpaceTimeAstar {
                     Some(self.fallback_risk_weight_s),
                     start,
                     rest,
-                    (field, footprint),
+                    (field, footprint, offsets),
                 )
             }
             r => r,
@@ -554,7 +754,7 @@ impl SpaceTimeAstar {
                 search_s: self.max_search_s,
                 partial: self.partial_on_budget,
             },
-            (None, None),
+            (None, None, &[]),
         )
         .map(|(plan, _)| plan)
     }
@@ -567,7 +767,7 @@ impl SpaceTimeAstar {
         soft: Option<f64>,
         (velocity_mps, heading_rad): (DVec3, f64),
         budget: Budget,
-        (field, footprint): (Option<&CostField>, Option<(&Footprint, Option<f64>)>),
+        (field, footprint, offsets): Extras<'_>,
     ) -> Result<(Trajectory3, Vec<f64>), ForesightError> {
         problem.validate()?;
         // Inflate by the robot radius plus half a cell diagonal: a free cell
@@ -586,16 +786,9 @@ impl SpaceTimeAstar {
         let headed = footprint.is_some_and(|(_, to)| to.is_some());
         let start_cell = free_cell(&map, problem.start_m, "start")?;
         let goal_cell = free_cell(&map, problem.goal_m, "goal")?;
-        let yielders = Yielders::new(problem, self.give_way_m);
-        let reacting = yielders.slot.iter().any(Option::is_some);
-        let risk_at = |p: DVec3, t: f64, held: &Held| {
-            if reacting {
-                yielders.risk(p, problem.robot_radius_m, t, held)
-            } else {
-                problem
-                    .forecast
-                    .collision_probability(p, problem.robot_radius_m, t)
-            }
+        let yielders = Yielders::new(problem, self.give_way_m, self.step_aside, offsets);
+        let risk_at = |p: DVec3, t: f64, now: (&Held, &Pushed)| {
+            yielders.risk(p, problem.robot_radius_m, t, now)
         };
         let w = self.heuristic_weight.max(1.0);
         let h = |p: DVec3| w * problem.min_travel_time_s(problem.goal_m - p);
@@ -618,6 +811,7 @@ impl SpaceTimeAstar {
             heading: heading_rad,
             facing: heading_rad,
             held: [0.0; YIELDERS],
+            pushed: yielders.pushed_at_start(),
         }];
         let mut open = BinaryHeap::new();
         open.push(Reverse((key(h(problem.start_m)), Reverse(0u64), 0usize)));
@@ -664,8 +858,8 @@ impl SpaceTimeAstar {
             // each move from it.
             let standing = yielders.standing(node.body, node.t_s, &node.held);
             let risk_here = if soft.is_some() && self.fallback_max_risk < 1.0 {
-                risk_at(node.pos, node.t_s, &node.held)
-                    .max(risk_at(node.body, node.t_s, &node.held))
+                let now = (&node.held, &node.pushed);
+                risk_at(node.pos, node.t_s, now).max(risk_at(node.body, node.t_s, now))
             } else {
                 0.0
             };
@@ -676,15 +870,22 @@ impl SpaceTimeAstar {
                     continue;
                 }
                 let half = held_after(&node.held, &standing, dt * 0.5);
-                let mut mid = risk_at(node.pos.lerp(pos, 0.5), node.t_s + dt * 0.5, &half);
-                let mut end = risk_at(pos, t, &held);
-                let (body, vel, heading) = if self.response_s > 0.0 {
-                    let u = (pos - node.pos) / dt;
-                    let mid_body = self.body_after(&node, u, dt * 0.5);
-                    let end_body = self.body_after(&node, u, dt);
-                    mid = mid.max(risk_at(mid_body.0, node.t_s + dt * 0.5, &half));
-                    end = end.max(risk_at(end_body.0, t, &held));
-                    end_body
+                let bodies = self.bodies(&node, pos, dt);
+                // The people stepping aside, pushed by the body (the plan's
+                // position without one) through each half of the move.
+                let (mid_at, end_at) =
+                    bodies.map_or((node.pos.lerp(pos, 0.5), pos), |b| (b.0 .0, b.1 .0));
+                let (half_pushed, pushed) = yielders.through(&node, (mid_at, end_at), dt, &half);
+                let mut mid = risk_at(
+                    node.pos.lerp(pos, 0.5),
+                    node.t_s + dt * 0.5,
+                    (&half, &half_pushed),
+                );
+                let mut end = risk_at(pos, t, (&held, &pushed));
+                let (body, vel, heading) = if let Some((mb, eb)) = bodies {
+                    mid = mid.max(risk_at(mb.0, node.t_s + dt * 0.5, (&half, &half_pushed)));
+                    end = end.max(risk_at(eb.0, t, (&held, &pushed)));
+                    eb
                 } else if pos != node.pos {
                     let d = pos - node.pos;
                     (pos, DVec3::ZERO, d.y.atan2(d.x))
@@ -721,6 +922,7 @@ impl SpaceTimeAstar {
                         heading,
                         facing,
                         held,
+                        pushed,
                     });
                     // Ties go to the larger g (deeper), then to insertion order.
                     open.push(Reverse((key(g + h(pos)), Reverse(key(g)), nodes.len() - 1)));
@@ -838,7 +1040,19 @@ impl SpaceTimeAstar {
     /// `node`: (position, velocity, heading). It reaches the velocity it
     /// can with time constant `response_s`; with `body_limits`, that is
     /// `u` clamped to the limits around a heading that turns toward `u`.
-    fn body_after(&self, node: &Node, u: DVec3, s: f64) -> (DVec3, DVec3, f64) {
+    /// The body halfway through and at the end of a `dt`-second move from
+    /// `node` to `pos`, with `response_s > 0`.
+    fn bodies(&self, node: &Node, pos: DVec3, dt: f64) -> Option<(Body, Body)> {
+        (self.response_s > 0.0).then(|| {
+            let u = (pos - node.pos) / dt;
+            (
+                self.body_after(node, u, dt * 0.5),
+                self.body_after(node, u, dt),
+            )
+        })
+    }
+
+    fn body_after(&self, node: &Node, u: DVec3, s: f64) -> Body {
         let tau = self.response_s;
         let Some(lim) = self.body_limits else {
             let decay = (-s / tau).exp();
@@ -1267,6 +1481,7 @@ mod tests {
             heading,
             facing: heading,
             held: [0.0; YIELDERS],
+            pushed: [[0.0; 4]; PUSHED],
         }
     }
 

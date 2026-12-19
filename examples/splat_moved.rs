@@ -431,6 +431,7 @@ fn plan_on(map: VoxelGrid, from: DVec2, t: f64, now: f64) -> Option<Trajectory3>
         clearance_weight: 1.0,
         give_way_m: 0.0,
         fallback_max_risk: 1.0,
+        step_aside: None,
     };
     planner
         .plan(&NavProblem {

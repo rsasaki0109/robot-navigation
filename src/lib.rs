@@ -59,7 +59,7 @@ pub use proposers::{
     LEARNED_VELOCITY_INPUTS,
 };
 pub use refine::ShortcutRefiner;
-pub use spacetime::{BodyLimits, CostField, SpaceTimeAstar};
+pub use spacetime::{BodyLimits, CostField, SpaceTimeAstar, StepAside};
 pub use splat::{Splat, SplatOccupancy, SplatScene};
 pub use terrain::{
     airspace_from_heightfield, terrain_profile, HeightField, TerrainAstar, TerrainCertifier,

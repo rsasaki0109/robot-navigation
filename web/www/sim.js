@@ -271,6 +271,7 @@ function reset() {
   lastReplan = -1;
   seen = null;
   calmUntil = -1;
+  escape = false;
   buildSeen();
   for (const p of people) {
     if (p.rec) { p.ox = p.oy = p.ovx = p.ovy = 0; recorded(p); continue; }
@@ -395,7 +396,16 @@ function recorded(p, dt = 0) {
   if (!ok) {
     p.on = false;
     p.x = p.y = -100;
-    p.vx = p.vy = p.wx = p.wy = p.ox = p.oy = p.ovx = p.ovy = 0;
+    p.vx = p.vy = p.wx = p.wy = 0;
+    // Someone about to come into the room is there already, out of the
+    // recording's sight, and makes room as the others do.
+    const u = p.aside && dt > 0 ? upcoming(p, t) : null;
+    if (!u) { p.ox = p.oy = p.ovx = p.ovy = 0; return; }
+    for (let left = dt; left > 1e-9; ) {
+      const h = Math.min(0.05, left);
+      left -= h;
+      stepAside(p, u[0], u[1], u[2], u[3], h);
+    }
     return;
   }
   const ax = p.xy[2 * i], ay = p.xy[2 * i + 1], bx = p.xy[2 * j], by = p.xy[2 * j + 1];
@@ -413,6 +423,21 @@ function recorded(p, dt = 0) {
   p.y = ay + u * (by - ay) + p.oy;
   p.vx = p.wx = rvx + p.ovx;
   p.vy = p.wy = rvy + p.ovy;
+}
+// Where a recorded person not yet in the room will be at `tq` if they come
+// in within 1.2 s (walking on along their first step), and how fast.
+function upcoming(p, tq, ahead = 1.2) {
+  const d = p.rec, dur = d.n * d.dt;
+  const tt = (((recT0 + tq) % dur) + dur) % dur;
+  const i0 = Math.floor(tt / d.dt) - p.k, m = p.xy.length / 2;
+  for (let j = Math.max(0, i0 + 1); j + 1 < m && j <= i0 + Math.ceil(ahead / d.dt) + 1; j++) {
+    if (p.xy[2 * j] == null || p.xy[2 * j + 2] == null) continue;
+    const vx = (p.xy[2 * j + 2] - p.xy[2 * j]) / d.dt, vy = (p.xy[2 * j + 3] - p.xy[2 * j + 1]) / d.dt;
+    const until = (p.k + j) * d.dt - tt;
+    if (until > ahead) return null;
+    return [p.xy[2 * j] - vx * until, p.xy[2 * j + 1] - vy * until, vx, vy];
+  }
+  return null;
 }
 // One step of stepping aside (robot-autonomy's Offsets::step).
 function stepAside(p, rx, ry, vx, vy, h) {
@@ -503,7 +528,7 @@ function at(pl, tt) {
   return [e[1], e[2], e[3], pts.length - 1];
 }
 
-let calmUntil = -1;
+let calmUntil = -1, escape = false;
 
 function requestPlan() {
   if (pending || !goal) return;
@@ -525,16 +550,40 @@ function requestPlan() {
   const gz = shape.climb ? goal[3] ?? flyZ() : shape.z;
   // Someone standing for the robot is forecast walking on, and the
   // planner (told they give way) holds them while it is in front.
-  const sent = people.filter((p) => p.on !== false).map((p) => {
+  const on = people.filter((p) => p.on !== false);
+  const sent = on.map((p) => {
     const [vx, vy] = giveWay && p.standing ? [p.wx, p.wy] : [p.vx, p.vy];
     return [p.x + p.vx * lead, p.y + p.vy * lead, forecastOn ? vx : 0, forecastOn ? vy : 0, p.r, PERSON_TALL];
   });
+  // People who step aside (CrowdBot's), with the forecast planner told
+  // how: forecast along their path, from where they are pushed off it.
+  const aside = forecastOn && on.some((p) => p.aside);
+  const shown = sent.map((s) => s.slice());
+  const offsets = aside ? on.map((p) => [p.ox + p.ovx * lead, p.oy + p.ovy * lead, p.ovx, p.ovy]) : [];
+  if (aside) on.forEach((p, i) => {
+    const s = sent[i];
+    s[0] -= offsets[i][0]; s[1] -= offsets[i][1]; s[2] -= p.ovx; s[3] -= p.ovy;
+  });
+  // Recorded people about to come into the room: a robot's sensors see
+  // past the floor shown.
+  for (const p of people) {
+    const u = p.on === false && p.rec ? upcoming(p, tq) : null;
+    if (!u) continue;
+    sent.push([u[0], u[1], forecastOn ? u[2] : 0, forecastOn ? u[3] : 0, p.r, PERSON_TALL]);
+    shown.push(sent[sent.length - 1].slice());
+    if (aside) offsets.push([0, 0, 0, 0]);
+  }
   // People stop and turn round, which walking on at their velocity
   // misses: let the uncertainty grow 0.2 m each second.
   // When no plan keeps that wide a berth (a dense crowd), plan for a
   // while on a narrower forecast rather than freeze in place.
   const sigma = forecastOn ? (t < calmUntil ? 0.05 : 0.2) : 0.0;
-  seen = { t: tq, people: sent, sigma, now: !forecastOn };
+  // And when there is none even then, the least risky move, however
+  // risky: someone pushed as far off their way as they go walks back into
+  // a robot that waits for them.
+  const maxRisk = escape ? 1.0 : 0.5;
+  escape = false;
+  seen = { t: tq, people: shown, maxRisk, sigma, now: !forecastOn };
   buildSeen();
   pending = true;
   worker.postMessage({
@@ -550,6 +599,9 @@ function requestPlan() {
       speed,
       people: sent,
       give_way: giveWay,
+      aside: aside ? [ASIDE.strength, ASIDE.range, ASIDE.behind, ASIDE.spring, ASIDE.maxSpeed, ASIDE.maxOffset] : undefined,
+      offsets,
+      max_risk: maxRisk,
       sigma_growth: sigma,
       footprint: shape.outline || null,
       limits: shape.outline ? [speed, 0, speed, shape.turn] : undefined,
@@ -570,6 +622,11 @@ worker.onmessage = (e) => {
   stats.lag.push(t - askedAt);
   if (r.error && seen.sigma > 0.05) {
     calmUntil = t + 3;
+    requestPlan();
+    return;
+  }
+  if (r.error && seen.sigma > 0 && seen.maxRisk < 1) {
+    escape = true;
     requestPlan();
     return;
   }

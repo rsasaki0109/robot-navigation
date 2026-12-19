@@ -21,10 +21,11 @@ view touched someone or did not arrive), the costmap view 1 (both clean, it
 sooner) and 5 were even. Another replays a market crowd from
 [CrowdBot_v2](https://doi.org/10.5281/zenodo.17694140) (CC BY 4.0), up to 36
 people at once, who step aside for the robot as fitted on those recordings
-(they made room for the robot recorded among them). Both sides touch people
-there, as in the benchmark of that market: over 12 rounds the forecast won 8
-and the costmap view 4; in the last 8, the forecast touched someone in 4 and
-the costmap view in 6.
+(they made room for the robot recorded among them). The forecast planner is
+told how (`SpaceTimeAstar::step_aside`: each branch of its search carries
+how far it has pushed the nearest eight people off their way). Over 10
+rounds to random goals the forecast touched nobody and took 12.6 s on
+average; the costmap view touched someone in 1 and took 16.2 s.
 **Side by side against a costmap:** [compare.html](https://rsasaki0109.github.io/robot-navigation/compare.html) ([日本語](https://rsasaki0109.github.io/robot-navigation/compare.ja.html))
 runs the same planner twice in the same room, told where people will be
 (left) and given them where they are now, as a costmap holds them (right),
@@ -42,12 +43,11 @@ corridor the costmap view meets a person head-on and is still waiting at
 30 s, while the forecast takes the side passage and arrives in 20.2 s. One
 run each, chosen because they differ: in the same setting the crossing and
 door scenes are about even (12.2 vs 12.5 s, 12.9 vs 13.4 s, no contacts),
-on THÖR both have no contacts and the costmap view keeps farther from
-people, and in the CrowdBot market the forecast arrives in 30.7 s with 0
-contacts and the costmap view in 31.0 s with 2 (over 10 rounds to random
-goals: the forecast 0 contacts and 28.3 s on average, the costmap view
-contacts in 6 rounds and 15.3 s; the forecast is the slower). The video is
-recorded with `?record`, which steps the sim 1/30 s at a time and waits
+on THÖR neither touches anyone, and in the CrowdBot market, where the
+forecast planner knows how people step aside, it arrives in 15.5 s with 0
+contacts and the costmap view in 18.4 s with 2 (over 10 rounds to random
+goals: the forecast 0 contacts and 12.6 s on average, the costmap view
+contacts in 1 round and 16.2 s). The video is recorded with `?record`, which steps the sim 1/30 s at a time and waits
 for each plan, so planning time does not show in it.
 
 <p align="center"><img src="docs/media/follow.jpg" width="100%" alt="The lobby at 15 s from behind each robot at eye height. Left, planning on where people will be: the robot nears the goal past a person, 0 contacts. Right, planning on where people are now: the robot is between pillars behind a person, 2 contacts."></p>
