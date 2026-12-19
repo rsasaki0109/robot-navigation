@@ -71,6 +71,19 @@
     <div class="stat"><b id="clock">0.0 s</b><span>sim time</span></div>
   </div>
 
+  <section class="game why">
+    <h2>Why not Nav2?</h2>
+    <ul>
+      <li><b>3 collisions where real Nav2 has 54.</b> Across 197 recorded crowd crossings (THÖR), real Nav2 (ROS 2 Jazzy, DWB) hits someone in 54; this planner, seeing only through its own laser and tracker, in 3.</li>
+      <li><b>People where they will be, not where they stand.</b> Nav2's costmap keeps each person as an obstacle where they are now. Given people that way, this same planner collides in 26 % of those crossings; given their forecast, in 0.5 %, and arrives just as soon (7.6 s on average).</li>
+      <li><b>Goes first or waits, on purpose.</b> It can plan on people who stop for it or step aside, and choose to make them wait or to wait itself. A costmap has no notion of either. Every plan also comes with its chance of touching someone along the way.</li>
+      <li><b>A drop-in for Nav2 on ROS 2.</b> It answers <code>NavigateToPose</code>, <code>NavigateThroughPoses</code>, <code>ComputePathToPose</code>, <code>FollowPath</code>, <code>Spin</code> and <code>BackUp</code>: <code>BasicNavigator</code>, RViz's Nav2 panel and behaviour trees drive it unchanged.</li>
+      <li><b>Quicker with nobody around too.</b> In Nav2's own TurtleBot3 sandbox, five goals in 49.6 s against Nav2's 85.9 s, keeping as far from the walls.</li>
+      <li><b>Beyond one flat map.</b> A drone over heads and furniture, stairs and floors, goals in words, scanned 3D ground.</li>
+    </ul>
+    <p class="hint">Where it is not ahead: nothing has run on a real robot yet; every number is simulation on recorded people. In CrowdBot's dense market it is not significantly better than a Nav2-style navigator (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and with people walking in Nav2's own Gazebo world, Nav2 did better. Details and every number: <a href="https://github.com/rsasaki0109/robot-autonomy#readme">robot-autonomy</a>.</p>
+  </section>
+
   <section class="game">
     <h2>Play: get in its way</h2>
     <div class="row">

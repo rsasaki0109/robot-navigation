@@ -72,6 +72,19 @@
     <div class="stat"><b id="clock">0.0 秒</b><span>シミュレーション時間</span></div>
   </div>
 
+  <section class="game why">
+    <h2>Nav2 と何が違うのか</h2>
+    <ul>
+      <li><b>本物の Nav2 が 54 回ぶつかる場面で 3 回。</b>実際に記録された人の流れを 197 回横切るテスト（THÖR）で、本物の Nav2（ROS 2 Jazzy、DWB）は 54 回人に当たりました。このプランナーは自分のレーザーとトラッカーだけで見て 3 回です。</li>
+      <li><b>人の「今」ではなく「これから」を見る。</b>Nav2 のコストマップは人を今いる場所の障害物として持ちます。同じプランナーに人をそう渡すと衝突は 26 %、予測を渡すと 0.5 % で、到着時間は同じです（平均 7.6 秒）。</li>
+      <li><b>先に行くか、待つかを選べる。</b>止まってくれる人、横へよける人を前提に計画し、相手を待たせるか自分が待つかを決められます。コストマップにはどちらの考えもありません。計画ごとに、道中で人と接触する確率も示します。</li>
+      <li><b>ROS 2 で Nav2 と差し替えられる。</b><code>NavigateToPose</code>・<code>NavigateThroughPoses</code>・<code>ComputePathToPose</code>・<code>FollowPath</code>・<code>Spin</code>・<code>BackUp</code> に応えます。<code>BasicNavigator</code>、RViz の Nav2 パネル、Behavior Tree がそのまま動きます。</li>
+      <li><b>人がいなくても速い。</b>Nav2 公式の TurtleBot3 サンドボックスで、5 つのゴールを 49.6 秒（Nav2 は 85.9 秒）。壁からの距離は同じです。</li>
+      <li><b>1 枚の平面地図の外へ。</b>人や家具の上を飛ぶドローン、階段と複数階、言葉でのゴール、3D スキャンの地形。</li>
+    </ul>
+    <p class="hint">まだ勝っていない所：実機ではまだ動かしていません。数字はすべて記録された人を使ったシミュレーションです。CrowdBot の混んだ市場では Nav2 風ナビゲータとの差は有意ではなく（0.5 m/s で接触のあった横断 31.5 % 対 35.9 %）、Nav2 公式の Gazebo で人が歩き回る場面では Nav2 のほうが良い結果でした。詳細とすべての数字：<a href="https://github.com/rsasaki0109/robot-autonomy#readme">robot-autonomy</a>。</p>
+  </section>
+
   <section class="game">
     <h2>遊ぶ: 邪魔してみよう</h2>
     <div class="row">

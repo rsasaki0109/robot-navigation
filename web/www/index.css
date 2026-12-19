@@ -59,6 +59,10 @@ a { color: var(--accent); }
 .toast.bad { color: var(--contact); border-color: var(--contact); }
 body.embed .hud { display: none; }
 .game { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+.why ul { margin: 4px 0 6px; padding-left: 1.2em; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 6px 22px; }
+.why li { font-size: 0.9rem; line-height: 1.45; }
+.why li b { color: var(--accent); }
+@media (max-width: 700px) { .why ul { grid-template-columns: 1fr; } }
 .clip video { display: block; width: 100%; border-radius: 8px; background: #000; }
 .game h2 { font-size: 1rem; margin: 0 0 6px; }
 .game .row { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; }
