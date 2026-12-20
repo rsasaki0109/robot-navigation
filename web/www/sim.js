@@ -189,6 +189,20 @@ function border() {
 function person(ax, ay, bx, by, v = 1.0, phase = 0) {
   return { a: [ax, ay], b: [bx, by], v, r: 0.25, s: phase, s0: phase, dir: 1, wait: 0, x: ax, y: ay, vx: 0, vy: 0 };
 }
+// Someone who walks to a junction at c and turns there for b; `ways` are
+// the ways they might go from c (unit vectors), the one they take among them.
+function turner(ax, ay, cx, cy, bx, by, v, ways) {
+  return { ...person(ax, ay, bx, by, v, 0), poly: [[ax, ay], [cx, cy], [bx, by]], ways };
+}
+// Along a turner's two legs: the position at s (0 to 1) and the leg's
+// direction.
+function polyAt(p, s) {
+  const [a, c, b] = p.poly, l1 = Math.hypot(c[0] - a[0], c[1] - a[1]), l2 = Math.hypot(b[0] - c[0], b[1] - c[1]);
+  const d = s * (l1 + l2);
+  if (d <= l1) return [a[0] + ((c[0] - a[0]) * d) / l1, a[1] + ((c[1] - a[1]) * d) / l1, (c[0] - a[0]) / l1, (c[1] - a[1]) / l1, l1 - d];
+  const e = d - l1;
+  return [c[0] + ((b[0] - c[0]) * e) / l2, c[1] + ((b[1] - c[1]) * e) / l2, (b[0] - c[0]) / l2, (b[1] - c[1]) / l2, -1];
+}
 
 const SCENES = {
   counter: {
@@ -393,6 +407,23 @@ const SCENES = {
       box(6.9, 0.1, 7.1, 3.0); box(6.9, 5.0, 7.1, 6.7);
       people = [person(1.5, 1.5, 5.8, 1.5, 0.8, 0.3), person(12.5, 6.0, 8.2, 6.0, 0.9, 0.6), person(10.5, 0.8, 10.5, 2.6, 0.5, 0.1)];
       return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null], door: true };
+    },
+  },
+  turn: {
+    floor: "tiles",
+    label: JA ? "どちらへ曲がるか分からない人" : "Which way will they turn?",
+    build() {
+      border();
+      // A crossroads: corridors 2 m wide across the room and up and down
+      // its middle.
+      for (const [x0, x1] of [[0.1, 6.0], [8.0, W - 0.1]]) {
+        box(x0, 2.9, x1, 3.0); box(x0, 5.0, x1, 5.1);
+      }
+      box(5.9, 0.1, 6.0, 2.9); box(8.0, 0.1, 8.1, 2.9); box(5.9, 5.1, 6.0, H - 0.1); box(8.0, 5.1, 8.1, H - 0.1);
+      // Up from the bottom, then left at the crossroads, towards the robot.
+      const ways = [[0, 1], [-1, 0], [1, 0]];
+      people = [turner(7.0, 0.6, 7.0, 3.6, 1.2, 3.6, 0.7, ways), person(7.4, 7.6, 7.4, 5.4, 0.6, 0.0), person(12.6, 4.4, 9.0, 4.4, 0.6, 0.5)];
+      return { shape: "round", start: [1.0, 4.2, 0], goal: [13.0, 4.2, null] };
     },
   },
   bays: {
@@ -727,6 +758,15 @@ function busiest(d) {
 }
 
 function place(p) {
+  if (p.poly) {
+    const [x, y, ux, uy, left] = polyAt(p, p.s);
+    const moving = p.wait <= 0 && !p.standing;
+    p.x = x; p.y = y; p.wx = p.dir * p.v * ux; p.wy = p.dir * p.v * uy;
+    p.vx = moving ? p.wx : 0; p.vy = moving ? p.wy : 0;
+    // Short of the junction, on the way to it: the time till they turn.
+    p.turnIn = p.dir > 0 && left >= 0 && moving ? left / p.v : null;
+    return;
+  }
   const dx = p.b[0] - p.a[0], dy = p.b[1] - p.a[1];
   p.x = p.a[0] + dx * p.s;
   p.y = p.a[1] + dy * p.s;
@@ -753,7 +793,9 @@ function stepPeople(dt) {
   const reach = Number($("react").value);
   for (const p of people) {
     if (p.rec) { recorded(p, dt); continue; }
-    const len = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) || 1;
+    const len = p.poly
+      ? Math.hypot(p.poly[1][0] - p.poly[0][0], p.poly[1][1] - p.poly[0][1]) + Math.hypot(p.poly[2][0] - p.poly[1][0], p.poly[2][1] - p.poly[1][1])
+      : Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) || 1;
     p.standing = standsFor(p, reach);
     if (p.wait > 0) p.wait -= dt;
     else if (!p.standing) {
@@ -902,6 +944,10 @@ function requestPlan() {
       }) : undefined,
       team_static: !forecastOn,
       paths: doorPaths.length ? doorPaths : undefined,
+      // Someone short of a junction: each way they might take there.
+      people_modes: forecastOn && !Q.has("oneway") && on.some((p) => p.turnIn != null)
+        ? on.map((p) => (p.turnIn != null ? p.ways.map(([ux, uy]) => [1 / p.ways.length, p.turnIn, p.v * ux, p.v * uy]) : []))
+        : undefined,
       paths_radius: doorPaths.length ? DOOR.r : undefined,
       paths_sigma: doorPaths.length ? 0 : undefined,
       people_z: walk ? on.map((p) => {

@@ -133,6 +133,12 @@ struct PlanIn {
     paths_radius: Option<f64>,
     #[serde(default)]
     paths_sigma: Option<f64>,
+    /// Ways each person may go, by index (none: on at their velocity):
+    /// `[probability, after s, vx, vy]` each, walking on at their velocity
+    /// for that long and then at the new one (someone who may turn either
+    /// way at a junction).
+    #[serde(default)]
+    people_modes: Vec<Vec<[f64; 4]>>,
 }
 
 fn half() -> f64 {
@@ -484,14 +490,37 @@ fn forecast(q: &PlanIn) -> ForecastSet {
                     half_height_m: ((tall - 2.0 * r) * 0.5).max(0.0),
                     sigma0_m: 0.05,
                     sigma_growth_mps: q.sigma_growth,
-                    modes: vec![TrajectoryMode {
-                        probability: 1.0,
-                        states: vec![TimedState {
-                            t_s: q.t,
-                            position_m: DVec3::new(x, y, z + tall * 0.5),
-                            velocity_mps: DVec3::new(vx, vy, vz),
+                    modes: match q.people_modes.get(i) {
+                        Some(ways) if !ways.is_empty() => ways
+                            .iter()
+                            .map(|&[p, after, wx, wy]| {
+                                let at = DVec3::new(x + vx * after, y + vy * after, z + tall * 0.5);
+                                TrajectoryMode {
+                                    probability: p,
+                                    states: vec![
+                                        TimedState {
+                                            t_s: q.t,
+                                            position_m: DVec3::new(x, y, z + tall * 0.5),
+                                            velocity_mps: DVec3::new(vx, vy, vz),
+                                        },
+                                        TimedState {
+                                            t_s: q.t + after,
+                                            position_m: at,
+                                            velocity_mps: DVec3::new(wx, wy, 0.0),
+                                        },
+                                    ],
+                                }
+                            })
+                            .collect(),
+                        _ => vec![TrajectoryMode {
+                            probability: 1.0,
+                            states: vec![TimedState {
+                                t_s: q.t,
+                                position_m: DVec3::new(x, y, z + tall * 0.5),
+                                velocity_mps: DVec3::new(vx, vy, vz),
+                            }],
                         }],
-                    }],
+                    },
                 }
             })
             .chain(q.paths.iter().enumerate().map(|(j, pts)| {
