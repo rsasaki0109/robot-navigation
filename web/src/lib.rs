@@ -126,6 +126,13 @@ struct PlanIn {
     /// Other robots' plans, `[[t, x, y, z]]` each, to keep out of.
     #[serde(default)]
     paths: Vec<Vec<[f64; 4]>>,
+    /// The radius of what moves along `paths` (default: the robot's), and
+    /// how fast its uncertainty grows (default 0.05 m/s): a door on a
+    /// timer is certain.
+    #[serde(default)]
+    paths_radius: Option<f64>,
+    #[serde(default)]
+    paths_sigma: Option<f64>,
 }
 
 fn half() -> f64 {
@@ -509,10 +516,10 @@ fn forecast(q: &PlanIn) -> ForecastSet {
                     .collect();
                 AgentForecast {
                     agent_id: (q.people.len() + j) as u64,
-                    radius_m: q.radius,
+                    radius_m: q.paths_radius.unwrap_or(q.radius),
                     half_height_m: 0.0,
-                    sigma0_m: 0.05,
-                    sigma_growth_mps: 0.05,
+                    sigma0_m: if q.paths_sigma.is_some() { 0.02 } else { 0.05 },
+                    sigma_growth_mps: q.paths_sigma.unwrap_or(0.05),
                     modes: vec![TrajectoryMode {
                         probability: 1.0,
                         states,

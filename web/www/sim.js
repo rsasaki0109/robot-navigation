@@ -119,6 +119,22 @@ let lastWhy = null, whyUntil = -1;
 // drawn on the floor; going through it is counted. Neither planner is told
 // about groups.
 let groups = [];
+// A sliding door on a timer: one 2 m panel across the doorway at x = 7
+// (y 3 to 5) that slides down into the wall. Open till 4.5 s, closed from
+// 5.5 s to 15 s, open again from 16 s; every 24 s.
+let door = false;
+const DOOR = { x: 7.0, y0: 3.0, len: 2.0, r: 0.15 };
+function doorOpen(tt) {
+  const s = ((tt % 24) + 24) % 24;
+  return s < 4.5 ? 1 : s < 5.5 ? 5.5 - s : s < 15 ? 0 : s < 16 ? s - 15 : 1;
+}
+const doorLo = (tt) => DOOR.y0 - DOOR.len * doorOpen(tt);
+// The panel as discs every 0.25 m, at time tt.
+function doorDiscs(tt) {
+  const lo = doorLo(tt), out = [];
+  for (let d = DOOR.r; d <= DOOR.len - DOOR.r + 1e-6; d += 0.25) out.push([DOOR.x, lo + d]);
+  return out;
+}
 // A scene where the quadruped may crouch: it is planned in posture space,
 // x and y and, as the third axis, crouched (z 0.05) or standing (0.15),
 // as examples/splat_crawl.rs does. Standing it needs 0.55 m, crouched 0.35.
@@ -367,6 +383,18 @@ const SCENES = {
       return { shape: "round", start: [1.0, 4.2, 0], goal: [13.0, 4.2, null], groups };
     },
   },
+  autodoor: {
+    floor: "tiles",
+    label: JA ? "時間で開く自動ドア" : "A door on a timer",
+    build() {
+      border();
+      // A wall across the room: the sliding door in the middle, and the
+      // long way round at the top.
+      box(6.9, 0.1, 7.1, 3.0); box(6.9, 5.0, 7.1, 6.7);
+      people = [person(1.5, 1.5, 5.8, 1.5, 0.8, 0.3), person(12.5, 6.0, 8.2, 6.0, 0.9, 0.6), person(10.5, 0.8, 10.5, 2.6, 0.5, 0.1)];
+      return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null], door: true };
+    },
+  },
   bays: {
     floor: "vinyl",
     label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
@@ -442,6 +470,7 @@ function loadScene(name) {
   posture = !!s.posture;
   meet = s.meet ?? null;
   groups = s.groups || [];
+  door = !!s.door;
   buildGroups();
   sendMap();
   sendGround();
@@ -836,6 +865,21 @@ function requestPlan() {
   // When no plan keeps that wide a berth (a dense crowd), plan for a
   // while on a narrower forecast rather than freeze in place.
   const sigma = forecastOn ? (t < calmUntil ? 0.05 : 0.2) : 0.0;
+  // The door: on a forecast, its panel's discs along their timetable for
+  // the next 15 s (a building can say when its doors open); on the costmap
+  // side, where they are now.
+  const tr = t, doorPaths = [];
+  if (door && forecastOn) {
+    const n = doorDiscs(tr).length;
+    for (let k = 0; k < n; k++) {
+      const pts = [];
+      for (let s = 0; s <= 15; s += 0.25) { const d = doorDiscs(tr + lead + s)[k]; pts.push([tq + s, d[0], d[1], shape.z]); }
+      doorPaths.push(pts);
+    }
+  } else if (door) for (const [dx, dy] of doorDiscs(tr + lead)) {
+    sent.push([dx, dy, 0, 0, DOOR.r, TOP]);
+    if (aside) offsets.push([0, 0, 0, 0]);
+  }
   // And when there is none even then, the least risky move, however
   // risky: someone pushed as far off their way as they go walks back into
   // a robot that waits for them.
@@ -857,6 +901,9 @@ function requestPlan() {
         return { start: [mx, my, m.th], goal: m.goal };
       }) : undefined,
       team_static: !forecastOn,
+      paths: doorPaths.length ? doorPaths : undefined,
+      paths_radius: doorPaths.length ? DOOR.r : undefined,
+      paths_sigma: doorPaths.length ? 0 : undefined,
       people_z: walk ? on.map((p) => {
         const g = groundAt(p.x, p.y);
         return [g, (groundAt(p.x + p.vx * 0.1, p.y + p.vy * 0.1) - g) / 0.1];
@@ -1071,6 +1118,10 @@ function score() {
     if (g < 0) touching = true;
   };
   for (const p of people) near(robotGap(p));
+  if (door) {
+    const lo = doorLo(t);
+    near(Math.hypot(Math.max(0, Math.abs(robot.x - DOOR.x) - 0.03), Math.max(0, lo - robot.y, robot.y - lo - DOOR.len)) - shape.radius);
+  }
   // A team: each robot from the people and the other robots.
   const bots = [robot, ...mates];
   mates.forEach((m) => { for (const p of people) if (p.on !== false) near(Math.hypot(p.x - m.x, p.y - m.y) - shape.radius - p.r); });
@@ -1547,6 +1598,17 @@ scene.add(costGroup);
 function clearGroup(g) {
   for (const o of g.children.slice()) { g.remove(o); if (o.geometry) o.geometry.dispose(); }
 }
+// The sliding door's glass panel.
+const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.2, 1),
+  new THREE.MeshStandardMaterial({ color: 0x9fc4d8, transparent: true, opacity: 0.55, roughness: 0.2 }));
+doorMesh.castShadow = true;
+scene.add(doorMesh);
+function syncDoor() {
+  doorMesh.visible = door;
+  if (!door) return;
+  doorMesh.scale.z = DOOR.len;
+  doorMesh.position.copy(V(DOOR.x, doorLo(t) + DOOR.len / 2, 1.1));
+}
 // Groups talking: a faint disc on the floor where they face into.
 const groupGroup = new THREE.Group();
 scene.add(groupGroup);
@@ -1743,6 +1805,7 @@ function toast(text, kind) {
   toastTimer = setTimeout(() => { toastEl.className = "toast"; }, 2200);
 }
 function syncHud() {
+  syncDoor();
   const h = (k) => hud.querySelector(`[data-h="${k}"]`);
   h("mode").textContent = $("mode").value === "forecast" ? L.forecast : L.costmap;
   h("t").textContent = (stats.arrived != null ? stats.arrived : t - (stats.from || 0)).toFixed(1) + L.sec;
