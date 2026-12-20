@@ -35,6 +35,8 @@ const L = JA
       play: "再生",
       pause: "一時停止",
       sec: " 秒",
+      cut: "立ち話の輪を横切りました",
+      cuts: (n) => `輪を横切った ${n} 回`,
       why: { wait: (s) => `${s} 秒待ちます: 人が通り過ぎるまで`, behind: "人の後ろを通ります", ahead: "人より先に前を通ります", way: "向かってくる人に道を空けます", overtake: "前の人を追い越します" },
     }
   : {
@@ -48,6 +50,8 @@ const L = JA
       forecast: "forecast",
       costmap: "costmap view",
       contacts: (n) => n + (n === 1 ? " contact" : " contacts"),
+      cut: "Cut through a group talking",
+      cuts: (n) => `cut through a group ${n}×`,
       why: { wait: (s) => `Waiting ${s} s for someone to pass`, behind: "Passing behind someone", ahead: "Going ahead of someone", way: "Making way for someone coming", overtake: "Overtaking someone" },
       floor: "on the floor",
       reached: (t, n, st) => `Reached in ${t} s · ${n} contact${n === 1 ? "" : "s"} · ${st}`,
@@ -111,6 +115,10 @@ let teamSpec = [], mates = [];
 let meet = null;
 // The explanation on show (see explain) and till when.
 let lastWhy = null, whyUntil = -1;
+// People standing together talking: [x, y, r] of the space they face into,
+// drawn on the floor; going through it is counted. Neither planner is told
+// about groups.
+let groups = [];
 // A scene where the quadruped may crouch: it is planned in posture space,
 // x and y and, as the third axis, crouched (z 0.05) or standing (0.15),
 // as examples/splat_crawl.rs does. Standing it needs 0.55 m, crouched 0.35.
@@ -340,6 +348,25 @@ const SCENES = {
       return { shape: "round", start: [7.0, 1.0, Math.PI / 2], goal: [7.0, 5.8, null], meet: 0 };
     },
   },
+  groups: {
+    floor: "wood",
+    label: JA ? "立ち話の輪" : "People talking in groups",
+    build() {
+      border();
+      // Three in a circle and two face to face, with room to go between
+      // them, and people walking round.
+      const stand = (x, y) => person(x, y, x, y, 0, 0);
+      const ring3 = [90, 210, 330].map((a) => stand(5.2 + 1.2 * Math.cos((a * Math.PI) / 180), 4.0 + 1.2 * Math.sin((a * Math.PI) / 180)));
+      people = [
+        ...ring3, stand(9.4, 3.2), stand(9.4, 5.1),
+        person(2.6, 7.2, 2.6, 0.8, 0.8, 0.2), person(7.2, 0.8, 7.2, 7.2, 0.9, 0.6), person(12.5, 1.4, 1.5, 1.4, 0.8, 0.4),
+      ];
+      const groups = [[5.2, 4.0, 1.2], [9.4, 4.15, 0.95]];
+      // Each faces into their group.
+      people.slice(0, 5).forEach((p, n) => { const [gx, gy] = groups[n < 3 ? 0 : 1]; p.face = Math.atan2(gy - p.y, gx - p.x); });
+      return { shape: "round", start: [1.0, 4.2, 0], goal: [13.0, 4.2, null], groups };
+    },
+  },
   bays: {
     floor: "vinyl",
     label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
@@ -414,6 +441,8 @@ function loadScene(name) {
   teamSpec = s.team || [];
   posture = !!s.posture;
   meet = s.meet ?? null;
+  groups = s.groups || [];
+  buildGroups();
   sendMap();
   sendGround();
   reset();
@@ -443,7 +472,7 @@ function reset() {
   }
   for (const m of mates) if (m.line) { scene.remove(m.line); m.line.geometry.dispose(); }
   mates = teamSpec.map(([x, y, th, gx, gy]) => ({ x, y, z, th, goal: [gx, gy], plan: null, nextPlan: null, arrived: null, line: null, shown: null }));
-  stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], lag: [], arrived: null };
+  stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], lag: [], arrived: null, cuts: 0, inGroup: false };
   trail.pts = []; trail.dirty = true;
   buildRobot();
 }
@@ -1053,6 +1082,13 @@ function score() {
     toast(L.contact, "bad");
   }
   stats.touching = touching;
+  // Through a group: the robot's centre well inside the ring of people.
+  const inside = groups.some(([gx, gy, gr]) => Math.hypot(robot.x - gx, robot.y - gy) < 0.6 * gr);
+  if (inside && !stats.inGroup && stats.arrived == null) {
+    stats.cuts++;
+    toast(L.cut, "bad");
+  }
+  stats.inGroup = inside;
 }
 
 // ---------------------------------------------------------------- 3D view
@@ -1345,7 +1381,7 @@ function syncPeople() {
     if (walking) arrow.rotation.y = Math.atan2(p.vy, p.vx);
     // Turn towards the way they walk, smoothly; someone standing for the
     // robot turns half towards it.
-    const want = walking ? arrow.rotation.y : p.standing ? toRobot : null;
+    const want = walking ? arrow.rotation.y : p.standing ? toRobot : p.face ?? null;
     if (want !== null) {
       let d = want - u.heading;
       d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -1510,6 +1546,18 @@ const costGroup = new THREE.Group();
 scene.add(costGroup);
 function clearGroup(g) {
   for (const o of g.children.slice()) { g.remove(o); if (o.geometry) o.geometry.dispose(); }
+}
+// Groups talking: a faint disc on the floor where they face into.
+const groupGroup = new THREE.Group();
+scene.add(groupGroup);
+function buildGroups() {
+  clearGroup(groupGroup);
+  for (const [x, y, r] of groups) {
+    const d = new THREE.Mesh(new THREE.CircleGeometry(r, 40).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: css("--person"), transparent: true, opacity: 0.22, depthWrite: false }));
+    d.position.copy(V(x, y, 0.004));
+    groupGroup.add(d);
+  }
 }
 function layerMaterials() {
   Object.assign(M, {
@@ -1678,7 +1726,7 @@ function stepEffects() {
 // On the view: the clock and the counts, and a short message.
 const hud = document.createElement("div");
 hud.className = "hud";
-hud.innerHTML = '<span class="chip" data-h="mode"></span><span class="chip" data-h="t"></span><span class="chip" data-h="contacts"></span><span class="chip why" data-h="why" hidden></span>';
+hud.innerHTML = '<span class="chip" data-h="mode"></span><span class="chip" data-h="t"></span><span class="chip" data-h="contacts"></span><span class="chip bad" data-h="cuts" hidden></span><span class="chip why" data-h="why" hidden></span>';
 // From the robot to whom it waits for.
 const whyLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
   new THREE.LineDashedMaterial({ color: css("--accent") || "#2563eb", dashSize: 0.12, gapSize: 0.08 }));
@@ -1700,6 +1748,8 @@ function syncHud() {
   h("t").textContent = (stats.arrived != null ? stats.arrived : t - (stats.from || 0)).toFixed(1) + L.sec;
   h("contacts").textContent = L.contacts(stats.contacts);
   h("contacts").classList.toggle("bad", stats.contacts > 0);
+  h("cuts").hidden = !stats.cuts;
+  h("cuts").textContent = L.cuts(stats.cuts);
   // An explanation stays up at least 1 s, so as not to flicker between plans.
   const now = plan && plan.why && stats.arrived == null && t < plan.why.tb ? plan.why : null;
   if (now) { lastWhy = now; whyUntil = Math.max(now.tb, t + 1); }
