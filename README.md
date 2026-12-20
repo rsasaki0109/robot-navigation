@@ -85,7 +85,10 @@ An 84 s video of it: [docs/media/compare.mp4](docs/media/compare.mp4).
 hit on one recorded THÖR crossing where this planner on its own laser is
 not, then the same comparison from there:
 [docs/media/follow.mp4](docs/media/follow.mp4), or an upright 47 s cut for
-phones: [docs/media/follow_vertical.mp4](docs/media/follow_vertical.mp4). In the lobby the forecast
+phones: [docs/media/follow_vertical.mp4](docs/media/follow_vertical.mp4). What a flat costmap
+cannot plan, in 71 s (stairs to a loft, four robots through one door, crouching
+under low tables):
+[beyond_flat.mp4](https://rsasaki0109.github.io/robot-navigation/beyond_flat.mp4). In the lobby the forecast
 arrives in 16.6 s with 0 contacts, the costmap view in 24.5 s with 3; in the
 corridor the costmap view meets a person head-on and is still waiting at
 30 s, while the forecast takes the side passage and arrives in 20.2 s. One
