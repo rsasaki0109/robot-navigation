@@ -102,6 +102,11 @@ let terrain = null;
 // "team" in web/src/lib.rs): [x, y, heading, goal x, goal y] each, and
 // their state.
 let teamSpec = [], mates = [];
+// A scene whose goal is a person walking (their index): meet them, 0.8 m
+// to their side. The forecast planner goes to where it can be when they
+// pass; the costmap side re-plans to where they are now, as following a
+// moving goal does.
+let meet = null;
 // A scene where the quadruped may crouch: it is planned in posture space,
 // x and y and, as the third axis, crouched (z 0.05) or standing (0.15),
 // as examples/splat_crawl.rs does. Standing it needs 0.55 m, crouched 0.35.
@@ -316,6 +321,21 @@ const SCENES = {
       return { shape: "legged", start: [1.0, 3.3, 0], goal: [13.0, 3.3, null], posture: true };
     },
   },
+  meet: {
+    floor: "tiles",
+    label: JA ? "歩いている人に会いに行く" : "Meet someone walking",
+    build() {
+      border();
+      for (const [x, y] of [[4, 4], [10, 4]]) prop("pillar", x - 0.3, y - 0.3, x + 0.3, y + 0.3, TOP);
+      // The one to meet (ringed green) walks the length of the room.
+      people = [
+        person(1.5, 6.6, 12.5, 6.6, 1.0, 0.0),
+        person(2.6, 0.8, 2.6, 7.2, 0.8, 0.5), person(11.4, 7.2, 11.4, 0.8, 0.9, 0.2),
+        person(12.5, 2.4, 1.5, 2.4, 0.8, 0.6),
+      ];
+      return { shape: "round", start: [7.0, 1.0, Math.PI / 2], goal: [7.0, 5.8, null], meet: 0 };
+    },
+  },
   bays: {
     floor: "vinyl",
     label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
@@ -389,6 +409,7 @@ function loadScene(name) {
   terrain = s.ground || null;
   teamSpec = s.team || [];
   posture = !!s.posture;
+  meet = s.meet ?? null;
   sendMap();
   sendGround();
   reset();
@@ -700,6 +721,30 @@ function at(pl, tt) {
 
 let calmUntil = -1, escape = false, shortRun = 0;
 
+// Where to meet the person walking, planning from (x, y) at tq: on a
+// forecast, the first point 0.8 m to their side of where they will be
+// that the robot can reach by then (at 0.77 of its top speed, plus 0.5 s);
+// on the costmap side, beside where they are now.
+function meetGoal(tq, x, y) {
+  const p = people[meet];
+  const px = p.x + p.vx * (tq - t), py = p.y + p.vy * (tq - t), v = Math.hypot(p.vx, p.vy);
+  const side = (ox, oy) => {
+    let nx, ny;
+    if (v < 0.05) { const d = Math.hypot(x - ox, y - oy) || 1; nx = (x - ox) / d; ny = (y - oy) / d; }
+    else { nx = -p.vy / v; ny = p.vx / v; if ((x - ox) * nx + (y - oy) * ny < 0) { nx = -nx; ny = -ny; } }
+    return [ox + nx * 0.8, oy + ny * 0.8, null];
+  };
+  if ($("mode").value !== "forecast") return side(px, py);
+  const speed = Number($("speed").value);
+  for (let tau = 0; tau <= 15; tau += 0.1) {
+    const fx = px + p.vx * tau, fy = py + p.vy * tau;
+    if (fx < 0.6 || fx > W - 0.6 || fy < 0.6 || fy > H - 0.6) break;
+    const g = side(fx, fy);
+    if (Math.hypot(g[0] - x, g[1] - y) / speed * 1.3 + 0.5 <= tau) return g;
+  }
+  return side(px, py);
+}
+
 function requestPlan() {
   if (pending || !goal) return;
   // Plan from where the robot will be once the answer is back, by the
@@ -712,6 +757,7 @@ function requestPlan() {
   askedAt = t;
   const tq = t + lead;
   const [x, y, z] = plan ? at(plan, tq) : [robot.x, robot.y, robot.z];
+  if (meet != null && stats.arrived == null) goal = meetGoal(tq, x, y);
   const forecastOn = $("mode").value === "forecast";
   // With people who stand for it, the forecast planner knows they do; a
   // costmap does not.
@@ -882,7 +928,10 @@ function stepRobot(dt) {
   robot.x = x; robot.y = y; robot.z = onGround() && !walk(seen) ? groundAt(x, y) : z;
   addTrail();
   // With a team, the round ends when all are there.
-  if (goal && stats.arrived == null && Math.hypot(goal[0] - x, goal[1] - y) <= 0.2 && mates.every((m) => m.arrived != null)) {
+  // Meeting someone: there once beside them (within 0.6 m, not touching).
+  const there = meet != null ? (() => { const g = robotGap(people[meet]); return g >= 0 && g < 0.6; })()
+    : goal && Math.hypot(goal[0] - x, goal[1] - y) <= 0.2;
+  if (goal && stats.arrived == null && there && mates.every((m) => m.arrived != null)) {
     stats.arrived = t - (stats.from || 0);
     arrived();
   }
@@ -1220,6 +1269,7 @@ function syncPeople() {
     const u = g.userData;
     const { arrow, wait, ghosts } = u;
     g.visible = p.on !== false;
+    g.children[0].material = n === meet ? M.goal : M.personRing;
     if (!g.visible) { u.last = null; return; }
     // The body, made when first seen; it walks as far as they moved.
     if (!u.model) { u.model = makePerson(n); g.add(u.model); }
@@ -1953,7 +2003,7 @@ function randomGoal() {
 }
 
 function setGoal(g) {
-  goal = g;
+  goal = g; meet = null;
   stats.arrived = null; stats.contacts = 0; stats.closest = Infinity; stats.msWay = []; stats.from = t;
   plan = nextPlan = null; lastReplan = -1; planId++; pending = false; lagged = null;
   showPlan();
