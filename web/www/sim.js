@@ -62,6 +62,11 @@ const EMBED = Q.has("embed") && window.parent !== window;
 // time, waiting for each plan, so a video shows the sim at an even pace
 // however slow the machine. Clocks for animation follow the sim's.
 const RECORD = Q.has("record");
+// ?record&lag=S: each plan is held until S s of sim time after it was
+// asked for, as on a machine that plans that slowly.
+const LAG = RECORD ? Number(Q.get("lag")) || 0 : 0;
+let lagged = null;
+const AMARGIN = Number(Q.get("amargin")) || 0;
 let recClock = 0;
 const wall = () => (RECORD ? recClock * 1000 : performance.now());
 const post = (m) => { if (EMBED) window.parent.postMessage(m, location.origin); };
@@ -563,7 +568,7 @@ function requestPlan() {
   const offsets = aside ? on.map((p) => [p.ox + p.ovx * lead, p.oy + p.ovy * lead, p.ovx, p.ovy]) : [];
   if (aside) on.forEach((p, i) => {
     const s = sent[i];
-    s[0] -= offsets[i][0]; s[1] -= offsets[i][1]; s[2] -= p.ovx; s[3] -= p.ovy;
+    s[0] -= offsets[i][0]; s[1] -= offsets[i][1]; s[2] -= p.ovx; s[3] -= p.ovy; s[4] += AMARGIN;
   });
   // Recorded people about to come into the room: a robot's sensors see
   // past the floor shown.
@@ -612,6 +617,7 @@ function requestPlan() {
 }
 
 worker.onmessage = (e) => {
+  if (LAG > 0 && e.data.id === planId && t - askedAt < LAG) { lagged = e; return; }
   const r = e.data;
   stats.ms.push(r.ms);
   if (stats.arrived == null) stats.msWay.push(r.ms);
@@ -651,6 +657,12 @@ function stepRobot(dt) {
   if (nextPlan && t >= nextPlan.pts[0][0]) { plan = nextPlan; nextPlan = null; showPlan(); }
   if (!plan) return;
   const [x, y, z, i] = at(plan, t);
+  if (blocked(x, y, z)) {
+    // Hold here until a newer plan comes: the old one walks into someone.
+    plan = { pts: [[t, robot.x, robot.y, robot.z], [t + 60, robot.x, robot.y, robot.z]] };
+    showPlan();
+    return;
+  }
   const moved = Math.hypot(x - robot.x, y - robot.y);
   let want = robot.th;
   if (shape.outline && plan.facing && plan.facing[i] != null) want = plan.facing[i];
@@ -663,6 +675,23 @@ function stepRobot(dt) {
     stats.arrived = t - (stats.from || 0);
     arrived();
   }
+}
+
+// When plans come late (over 0.25 s on average, as on a slow machine),
+// a step that would take the robot nearer someone than 5 cm, and nearer
+// than it is, is not taken: the robot stops, as Nav2's collision_monitor
+// stops a robot, until a newer plan comes. Plans that come in time never
+// need it.
+function blocked(x, y, z) {
+  const recent = stats.lag.slice(-5);
+  if (!recent.length || recent.reduce((a, b) => a + b, 0) / recent.length <= 0.25) return false;
+  const gap = () => people.reduce((m, p) => (p.on === false ? m : Math.min(m, robotGap(p))), Infinity);
+  const now = gap();
+  const [ox, oy, oz] = [robot.x, robot.y, robot.z];
+  robot.x = x; robot.y = y; robot.z = z;
+  const next = gap();
+  robot.x = ox; robot.y = oy; robot.z = oz;
+  return next < 0.05 && next < now;
 }
 
 // How far the robot is from a person (m; < 0: touching).
@@ -1479,7 +1508,9 @@ if (RECORD) {
   const idle = () => new Promise((ok) => setTimeout(ok, 5));
   window.__rec = async (n) => {
     for (let i = 0; i < n; i++) {
-      while (pending) await idle();
+      while (pending && !(LAG > 0 && t - askedAt < LAG)) {
+        if (lagged && t - askedAt >= LAG) { const h = lagged; lagged = null; worker.onmessage(h); } else await idle();
+      }
       recClock += 1 / 30;
       frame(recClock * 1000);
     }
@@ -1661,7 +1692,7 @@ function randomGoal() {
 function setGoal(g) {
   goal = g;
   stats.arrived = null; stats.contacts = 0; stats.closest = Infinity; stats.msWay = []; stats.from = t;
-  plan = nextPlan = null; lastReplan = -1; planId++; pending = false;
+  plan = nextPlan = null; lastReplan = -1; planId++; pending = false; lagged = null;
   showPlan();
 }
 
