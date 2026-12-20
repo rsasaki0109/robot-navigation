@@ -677,14 +677,14 @@ function stepRobot(dt) {
   }
 }
 
-// When plans come late (over 0.25 s on average, as on a slow machine),
+// When plans come late (over 0.05 s on average: in real time, not ?record),
 // a step that would take the robot nearer someone than 5 cm, and nearer
 // than it is, is not taken: the robot stops, as Nav2's collision_monitor
-// stops a robot, until a newer plan comes. Plans that come in time never
-// need it.
+// stops a robot, until a newer plan comes. With ?record, where each plan
+// is waited for, it never acts.
 function blocked(x, y, z) {
   const recent = stats.lag.slice(-5);
-  if (!recent.length || recent.reduce((a, b) => a + b, 0) / recent.length <= 0.25) return false;
+  if (!recent.length || recent.reduce((a, b) => a + b, 0) / recent.length <= 0.05) return false;
   const gap = () => people.reduce((m, p) => (p.on === false ? m : Math.min(m, robotGap(p))), Infinity);
   const now = gap();
   const [ox, oy, oz] = [robot.x, robot.y, robot.z];

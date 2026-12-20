@@ -62,6 +62,13 @@ touched nobody either but took 14.8 s on average, longer in all 10. In the
 demo people step aside exactly as the planner assumes; on the recordings
 themselves, with a forecast that widens faster, robot-autonomy's
 `crowdbot_crossing` (`aside`) found no gain from it.
+Plans that come late hurt either way: with every plan held 0.5 s
+(`?record&lag=0.5`) the same 10 rounds touched someone in 8 knowing and 7
+not. So when plans come over 0.05 s late on average, the robot does not
+take a step that brings it within 5 cm of someone and waits for a newer
+plan, as Nav2's `collision_monitor` stops a robot: 0 contacts in both
+(15.6 s and 19.8 s on average). With `?record` each plan is waited for and
+it never acts.
 **Side by side against a costmap:** [compare.html](https://rsasaki0109.github.io/robot-navigation/compare.html) ([日本語](https://rsasaki0109.github.io/robot-navigation/compare.ja.html))
 runs the same planner twice in the same room, told where people will be
 (left) and given them where they are now, as a costmap holds them (right),
