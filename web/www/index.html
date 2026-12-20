@@ -122,6 +122,10 @@
       <video controls muted playsinline preload="none" poster="beyond_flat.jpg" src="beyond_flat.mp4" aria-label="Three scenes side by side, this planner on the left and a costmap's view on the right: a quadruped up stairs to a loft, four robots through one door, and a quadruped crouching under low tables"></video>
       <figcaption>What a flat costmap cannot plan (71 s): stairs to a loft, four robots through one door, crouching under 0.5 m tables. Left this planner, right the same planner with a costmap's view; one run each, the numbers in the video. Scenes where the costmap view does as well are on the <a href="compare.html">side-by-side page</a>.</figcaption>
     </figure>
+    <figure class="real">
+      <video controls muted playsinline preload="none" poster="five_more.jpg" src="five_more.mp4" aria-label="Five scenes side by side, told where people will be on the left and seeing them where they are now on the right: meeting someone walking, people talking in groups, a door on a timer, a person who may turn either way at a crossroads, and blind doorways"></video>
+      <figcaption>Five more things a costmap cannot do (83 s): meet someone walking (5.4 s against 11.5 s), go round people talking (0 contacts against 2), take the long way before a door shuts (14.5 s against 15.9 s), forecast each way someone may turn (0 contacts against 2), slow down at doorways it cannot see through (0 contacts against 1). One run each; the end card says where it is close: forecasting one way only also gets through the crossroads, and without slowing the doorways go by at 0.14 m.</figcaption>
+    </figure>
     <p class="hint">Where it is not ahead: nothing has run on a real robot yet; every number is simulation on recorded people. In CrowdBot's dense market it is not significantly better than a Nav2-style navigator (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and with people walking in Nav2's own Gazebo world, Nav2 did better. Details and every number: <a href="https://github.com/rsasaki0109/robot-autonomy#readme">robot-autonomy</a>.</p>
   </section>
 
