@@ -24,6 +24,29 @@ body { margin: 0; background: var(--bg); color: var(--text);
 main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
 h1 { font-size: 1.4rem; margin: 0 0 4px; }
 p.lede { margin: 0 0 16px; color: var(--muted); max-width: 70ch; }
+/* The first screen: what it is, the proof, the scenes, then the view. */
+.hero { margin: 8px 0 14px; }
+.hero .eyebrow { margin: 0 0 6px; color: var(--accent); font-size: 0.8rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.hero h1 { font-size: clamp(1.5rem, 3.4vw, 2.35rem); line-height: 1.15; letter-spacing: -0.01em; max-width: 24ch; margin: 0 0 10px; }
+.hero h1 em { font-style: normal; color: var(--accent); }
+.hero h1:lang(ja) { word-break: keep-all; max-width: 19em; }
+.hero .lede { font-size: 1rem; margin: 0 0 14px; }
+.proof { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.proof li { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.proof b { display: block; font-size: 1.5rem; line-height: 1.2; color: var(--accent); font-variant-numeric: tabular-nums; }
+.proof b small { font-size: 0.9rem; color: var(--muted); font-weight: 500; }
+.proof span { color: var(--muted); font-size: 0.82rem; line-height: 1.35; display: block; margin-top: 2px; }
+.picks { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+.picks button { border-radius: 999px; padding: 6px 14px; background: var(--panel); font-weight: 500; }
+.picks button:hover { border-color: var(--accent); }
+.legend { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; }
+.legend span { background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--line); border-radius: 999px;
+  padding: 2px 10px; font-size: 0.75rem; color: var(--muted); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+.dot.robot { background: var(--robot); } .dot.person { background: var(--person); } .dot.goal { background: var(--goal); }
+.links { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 12px; }
+.links .cta { margin: 0; }
+.cta.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
 .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
 .group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -83,11 +106,17 @@ details.more > summary { display: none; }
   details.more > summary { display: block; cursor: pointer; color: var(--muted); margin-bottom: 6px; }
   .bar { gap: 8px 10px; padding: 8px; }
   .stats { grid-template-columns: repeat(2, 1fr); }
-  /* The view first, then what to do with it, then the words. */
-  main { display: flex; flex-direction: column; }
-  main > h1 { order: 0; } main > .stage { order: 1; } main > .hint { order: 2; } main > #status { order: 3; }
-  main > .controls { order: 4; } main > .more { order: 5; } main > .game { order: 6; } main > .stats { order: 7; }
-  main > .lede { order: 8; margin-top: 14px; } main > .cta { order: 9; } main > details:not(.more) { order: 10; }
+  /* A short first screen: the claim, one proof, the scenes, the view. */
+  .hero { margin: 4px 0 10px; }
+  .hero .lede, .hero .eyebrow { display: none; }
+  .hero h1 { padding-right: 56px; }
+  .proof { grid-template-columns: 1fr; gap: 6px; }
+  .proof li { display: flex; align-items: baseline; gap: 10px; padding: 6px 10px; }
+  .proof li:not(:first-child) { display: none; }
+  .proof b { font-size: 1.2rem; white-space: nowrap; }
+  .picks { flex-wrap: nowrap; overflow-x: auto; margin: 0 -10px 8px; padding: 0 10px 4px; scrollbar-width: none; }
+  .picks button { flex: none; }
+  .legend span:last-child { display: none; }
   .stat b { font-size: 1.05rem; }
 }
 @media (pointer: coarse) {
@@ -98,4 +127,5 @@ body.embed main { max-width: none; padding: 0; }
 body.embed main > :not(.stage) { display: none; }
 body.embed .stage { border: 0; border-radius: 0; }
 .lang { float: right; font-size: 0.85rem; margin-left: 12px; }
-@media (max-width: 700px) { main > .lang { order: -1; align-self: flex-end; } }
+
+body.embed .legend { display: none; }

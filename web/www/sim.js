@@ -376,6 +376,7 @@ function sendGround() {
 
 function loadScene(name) {
   $("scene").value = name;
+  document.querySelectorAll("[data-pick]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.pick === name)));
   occ = new Uint8Array(GW * GH * GD);
   props = [];
   const s = SCENES[name].build();
@@ -697,7 +698,7 @@ function at(pl, tt) {
   return [e[1], e[2], e[3], pts.length - 1];
 }
 
-let calmUntil = -1, escape = false;
+let calmUntil = -1, escape = false, shortRun = 0;
 
 function requestPlan() {
   if (pending || !goal) return;
@@ -838,7 +839,10 @@ worker.onmessage = (e) => {
   const end = r.plan[r.plan.length - 1];
   const target = r.aim || goal;
   const short = target && Math.hypot(end[1] - target[0], end[2] - target[1]) > 0.35;
-  $("status").textContent = short ? L.partial : "";
+  // A plan cut short by the search budget now and then is normal (the next
+  // one goes on); say so only when it keeps happening.
+  shortRun = short ? shortRun + 1 : 0;
+  $("status").textContent = shortRun >= 3 ? L.partial : "";
   nextPlan = { pts: r.plan, facing: r.facing, aim: r.aim };
 };
 
@@ -1650,7 +1654,7 @@ function chase() {
 function resize() {
   const w = stage.clientWidth;
   // A phone's view is as wide as the room drawn at 3/4, no taller.
-  const h = EMBED ? window.innerHeight : w < 700 ? Math.max(240, w * 0.68) : Math.max(320, Math.min(w * 0.62, window.innerHeight * 0.72));
+  const h = EMBED ? window.innerHeight : w < 700 ? Math.max(250, w * 0.7) : Math.max(320, Math.min(w * 0.62, window.innerHeight * 0.72));
   renderer.setSize(w, h);
   camera.aspect = w / h;
   // Keep the room's width in view on a narrow (portrait) screen.
@@ -1969,6 +1973,7 @@ document.querySelectorAll("[data-tool]").forEach((b) =>
   })
 );
 $("scene").addEventListener("change", () => loadScene($("scene").value));
+document.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", () => loadScene(b.dataset.pick)));
 $("shape").addEventListener("change", () => { if (posture) sendMap(); reset(); });
 $("mode").addEventListener("change", reset);
 $("react").addEventListener("change", reset);
@@ -2043,7 +2048,7 @@ await Promise.all(
       .catch(() => {}),
   ),
 );
-loadScene(SCENES[Q.get("scene")] ? Q.get("scene") : "counter");
+loadScene(SCENES[Q.get("scene")] ? Q.get("scene") : "loft");
 if (Q.get("view") === "follow") setFollow(true);
 if (RECORD) { last = 0; draw(); } else requestAnimationFrame(frame);
 post({ ev: "ready" });

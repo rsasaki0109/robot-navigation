@@ -3,17 +3,52 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Space-time navigation</title>
-<meta name="description" content="robot-navigation's space-time planner, compiled to WebAssembly, in 3D: set a goal, add people, draw walls, and watch a robot or a drone plan around where people will be.">
+<title>Robot navigation that plans for where people will be</title>
+<meta name="description" content="A space-time planner running live in your browser: it plans around where people will be, climbs stairs, crouches under tables and lets robots take turns. 3 collisions where real Nav2 has 54 on 197 recorded crowd crossings.">
 <link rel="alternate" hreflang="ja" href="ja.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Robot navigation that plans for where people will be">
+<meta property="og:description" content="A space-time planner running live in your browser: it plans around where people will be, climbs stairs, crouches under tables and lets robots take turns. 3 collisions where real Nav2 has 54 on 197 recorded crowd crossings.">
+<meta property="og:url" content="https://rsasaki0109.github.io/robot-navigation/">
+<meta property="og:image" content="https://rsasaki0109.github.io/robot-navigation/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Robot navigation that plans for where people will be">
+<meta name="twitter:description" content="A space-time planner running live in your browser: it plans around where people will be, climbs stairs, crouches under tables and lets robots take turns. 3 collisions where real Nav2 has 54 on 197 recorded crowd crossings.">
+<meta name="twitter:image" content="https://rsasaki0109.github.io/robot-navigation/og.jpg">
 <link rel="stylesheet" href="index.css">
 </head>
 <body>
 <main>
   <a class="lang" href="ja.html" hreflang="ja" lang="ja">日本語</a>
-  <h1>Space-time navigation</h1>
-  <p class="lede">The planner from <a href="https://github.com/rsasaki0109/robot-navigation">robot-navigation</a>, compiled to WebAssembly and running in your browser. It plans in three dimensions and in time: around where people will be rather than where they are now, and, for a drone, over them and over the furniture, under the ceiling. Click the floor to set a goal, drag to add someone walking, and switch to “where they are now” to see a costmap-style planner in the same scene.</p>
-  <a class="cta" href="compare.html">Side by side: forecast vs. a costmap view →</a>
+  <header class="hero">
+    <p class="eyebrow">Open source · Rust · running live in your browser</p>
+    <h1>Robot navigation that plans for where people <em>will be</em></h1>
+    <p class="lede">Nav2 plans on a flat map of where people are now. This planner searches space and time: it waits for a gap, lets people pass, climbs stairs, crouches under tables, and lets robots take turns. Everything below is the real planner, compiled to WebAssembly.</p>
+    <ul class="proof">
+      <li><b>3 <small>vs</small> 54</b><span>collisions against real Nav2 (ROS 2), 197 recorded crowd crossings</span></li>
+      <li><b>0.5 %</b><span>of crossings collide with people forecast; 26 % with people where they stand</span></li>
+      <li><b>Beyond flat</b><span>stairs, crouching, flying over heads, robots taking turns</span></li>
+    </ul>
+  </header>
+  <div class="picks" role="group" aria-label="Scenes">
+    <button data-pick="loft">Stairs to a loft</button>
+    <button data-pick="lobby">Crowded lobby</button>
+    <button data-pick="crowdbot">Real market crowd</button>
+    <button data-pick="team">Four robots, one door</button>
+    <button data-pick="crawl">Crouch under tables</button>
+    <button data-pick="passage">Drone over heads</button>
+  </div>
+
+  <div class="stage" id="stage"><div class="legend" aria-hidden="true"><span><i class="dot robot"></i>robot and its plan</span><span><i class="dot person"></i>people, and where they will be</span><span><i class="dot goal"></i>goal</span></div></div>
+  <p class="hint">Click the floor for a new goal; add people and walls with the tools below. Right-drag or two fingers: turn the view. Wheel or pinch: zoom.</p>
+  <p id="status" role="status"></p>
+  <div class="links">
+    <a class="cta" href="compare.html">Side by side with a costmap →</a>
+    <a class="cta ghost" href="#why">Why not Nav2?</a>
+    <a class="cta ghost" href="https://github.com/rsasaki0109/robot-navigation">GitHub</a>
+  </div>
 
   <div class="bar controls">
     <div class="group"><label for="scene">Scene</label><select id="scene"></select></div>
@@ -59,9 +94,6 @@
   </div>
   </details>
 
-  <div class="stage" id="stage"></div>
-  <p class="hint">Left button or one finger: the tool. Right-drag or two fingers: turn the view. Wheel or pinch: zoom. Middle-drag: pan.</p>
-  <p id="status" role="status"></p>
 
   <div class="stats">
     <div class="stat"><b id="contacts">0</b><span>contacts on the way</span></div>
@@ -72,7 +104,7 @@
     <div class="stat"><b id="clock">0.0 s</b><span>sim time</span></div>
   </div>
 
-  <section class="game why">
+  <section class="game why" id="why">
     <h2>Why not Nav2?</h2>
     <ul>
       <li><b>3 collisions where real Nav2 has 54.</b> Across 197 recorded crowd crossings (THÖR), real Nav2 (ROS 2 Jazzy, DWB) hits someone in 54; this planner, seeing only through its own laser and tracker, in 3.</li>

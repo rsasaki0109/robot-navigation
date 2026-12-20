@@ -3,18 +3,53 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>時空間ナビゲーション</title>
-<meta name="description" content="robot-navigation の時空間プランナーを WebAssembly にしてブラウザの3Dで動かすデモ。ゴールを置き、人を足し、壁を描くと、ロボットやドローンが人の「これから居る場所」を避けて計画します。">
+<title>人がこれから居る場所を見て進むロボットナビゲーション</title>
+<meta name="description" content="ブラウザでそのまま動く時空間プランナー。人がこれから居る場所を避け、階段を登り、机の下をくぐり、ロボット同士で順番を譲ります。記録された人混みの横断197回で、本物の Nav2 の衝突54回に対し3回。">
 <link rel="alternate" hreflang="en" href="./">
+<meta property="og:type" content="website">
+<meta property="og:title" content="人がこれから居る場所を見て進むロボットナビゲーション">
+<meta property="og:description" content="ブラウザでそのまま動く時空間プランナー。人がこれから居る場所を避け、階段を登り、机の下をくぐり、ロボット同士で順番を譲ります。記録された人混みの横断197回で、本物の Nav2 の衝突54回に対し3回。">
+<meta property="og:url" content="https://rsasaki0109.github.io/robot-navigation/ja.html">
+<meta property="og:image" content="https://rsasaki0109.github.io/robot-navigation/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="人がこれから居る場所を見て進むロボットナビゲーション">
+<meta name="twitter:description" content="ブラウザでそのまま動く時空間プランナー。人がこれから居る場所を避け、階段を登り、机の下をくぐり、ロボット同士で順番を譲ります。記録された人混みの横断197回で、本物の Nav2 の衝突54回に対し3回。">
+<meta name="twitter:image" content="https://rsasaki0109.github.io/robot-navigation/og.jpg">
 <link rel="stylesheet" href="index.css">
 <style>body { font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }</style>
 </head>
 <body>
 <main>
   <a class="lang" href="./" hreflang="en" lang="en">English</a>
-  <h1>時空間ナビゲーション</h1>
-  <p class="lede"><a href="https://github.com/rsasaki0109/robot-navigation">robot-navigation</a> のプランナーを WebAssembly にして、ブラウザの中で動かしています。空間の3次元と時間の中で計画します。人が今いる場所ではなく、これから居る場所を避けます。ドローンなら家具や人の頭の上も、天井の下で飛び越えます。床をクリックするとゴール、ドラッグすると歩く人を足せます。「人の扱い」を「今いる場所」に切り替えると、同じ場面でコストマップ式のプランナーと比べられます。</p>
-  <a class="cta" href="compare.ja.html">並べて比較: 予測 vs コストマップ →</a>
+  <header class="hero">
+    <p class="eyebrow">オープンソース · Rust · ブラウザでそのまま動きます</p>
+    <h1>人が<em>これから</em>居る場所を<wbr>見て進む<wbr>ロボットナビゲーション</h1>
+    <p class="lede">Nav2 は、人が今いる場所を平面の地図に載せて計画します。このプランナーは空間と時間の中を探します。すき間を待ち、人を先に通し、階段を登り、机の下をくぐり、ロボット同士で順番を譲ります。下の画面はすべて本物のプランナーを WebAssembly にしたものです。</p>
+    <ul class="proof">
+      <li><b>3 <small>対</small> 54</b><span>本物の Nav2（ROS 2）との衝突回数。記録された人混みの横断 197 回</span></li>
+      <li><b>0.5 %</b><span>人の動きを予測すると衝突は 0.5 %、今の位置だけだと 26 %</span></li>
+      <li><b>平面の外へ</b><span>階段、しゃがむ、人の頭上を飛ぶ、ロボット同士で譲り合う</span></li>
+    </ul>
+  </header>
+  <div class="picks" role="group" aria-label="シーン">
+    <button data-pick="loft">階段と中2階</button>
+    <button data-pick="lobby">人の多いロビー</button>
+    <button data-pick="crowdbot">本物の市場の人混み</button>
+    <button data-pick="team">4台と1つのドア</button>
+    <button data-pick="crawl">机の下をくぐる</button>
+    <button data-pick="passage">頭上を飛ぶドローン</button>
+  </div>
+
+  <div class="stage" id="stage"><div class="legend" aria-hidden="true"><span><i class="dot robot"></i>ロボットと経路</span><span><i class="dot person"></i>人と、これから居る場所</span><span><i class="dot goal"></i>ゴール</span></div></div>
+  <p class="hint">床をクリックすると新しいゴール。人や壁は下の道具で足せます。右ドラッグか2本指: 視点を回す。ホイールかピンチ: ズーム。</p>
+  <p id="status" role="status"></p>
+  <div class="links">
+    <a class="cta" href="compare.ja.html">コストマップと並べて比較 →</a>
+    <a class="cta ghost" href="#why">なぜ Nav2 ではないのか</a>
+    <a class="cta ghost" href="https://github.com/rsasaki0109/robot-navigation">GitHub</a>
+  </div>
 
   <div class="bar controls">
     <div class="group"><label for="scene">場面</label><select id="scene"></select></div>
@@ -60,9 +95,6 @@
   </div>
   </details>
 
-  <div class="stage" id="stage"></div>
-  <p class="hint">左ボタンか指1本: 選んだ道具。右ドラッグか指2本: 視点を回す。ホイールかピンチ: 拡大縮小。中ボタンドラッグ: 平行移動。</p>
-  <p id="status" role="status"></p>
 
   <div class="stats">
     <div class="stat"><b id="contacts">0</b><span>道中の接触</span></div>
@@ -73,7 +105,7 @@
     <div class="stat"><b id="clock">0.0 秒</b><span>シミュレーション時間</span></div>
   </div>
 
-  <section class="game why">
+  <section class="game why" id="why">
     <h2>Nav2 と何が違うのか</h2>
     <ul>
       <li><b>本物の Nav2 が 54 回ぶつかる場面で 3 回。</b>実際に記録された人の流れを 197 回横切るテスト（THÖR）で、本物の Nav2（ROS 2 Jazzy、DWB）は 54 回人に当たりました。このプランナーは自分のレーザーとトラッカーだけで見て 3 回です。</li>
