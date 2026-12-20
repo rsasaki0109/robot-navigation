@@ -71,6 +71,14 @@ let recClock = 0;
 const wall = () => (RECORD ? recClock * 1000 : performance.now());
 const post = (m) => { if (EMBED) window.parent.postMessage(m, location.origin); };
 if (EMBED) document.body.classList.add("embed");
+// On a phone, the upright cut of the video.
+{
+  const clip = document.querySelector(".clip video");
+  if (clip && matchMedia("(max-width: 700px)").matches) {
+    clip.poster = "follow_vertical.jpg";
+    clip.src = "follow_vertical.mp4";
+  }
+}
 
 const SHAPES = {
   round: { radius: 0.25, z: 0.15, tall: 0.3 },
