@@ -79,7 +79,9 @@ An 84 s video of it: [docs/media/compare.mp4](docs/media/compare.mp4).
 <p align="center"><img src="docs/media/compare.jpg" width="100%" alt="Two views of the same lobby at 11.8 s. Left, planning on where people will be: each person's forecast is a red tube leaning along their way and widening, the blue plan rises between them; 0 contacts. Right, planning on where people are now: each person is an upright pillar with costmap discs on the floor, the plan goes past where they stand; 4 contacts."></p>
 
 **From behind the robot, at eye height:** the demo's *Follow robot* button
-(or `?view=follow`). An 82 s video of the same comparison from there:
+(or `?view=follow`). A 100 s video, opening with real Nav2 (ROS 2 Jazzy)
+hit on one recorded THÖR crossing where this planner on its own laser is
+not, then the same comparison from there:
 [docs/media/follow.mp4](docs/media/follow.mp4). In the lobby the forecast
 arrives in 16.6 s with 0 contacts, the costmap view in 24.5 s with 3; in the
 corridor the costmap view meets a person head-on and is still waiting at
