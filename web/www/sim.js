@@ -35,6 +35,7 @@ const L = JA
       play: "再生",
       pause: "一時停止",
       sec: " 秒",
+      why: { wait: (s) => `${s} 秒待ちます: 人が通り過ぎるまで`, behind: "人の後ろを通ります", ahead: "人より先に前を通ります", way: "向かってくる人に道を空けます", overtake: "前の人を追い越します" },
     }
   : {
       noPlan: (e) => "No plan: " + e + " Waiting.",
@@ -47,6 +48,7 @@ const L = JA
       forecast: "forecast",
       costmap: "costmap view",
       contacts: (n) => n + (n === 1 ? " contact" : " contacts"),
+      why: { wait: (s) => `Waiting ${s} s for someone to pass`, behind: "Passing behind someone", ahead: "Going ahead of someone", way: "Making way for someone coming", overtake: "Overtaking someone" },
       floor: "on the floor",
       reached: (t, n, st) => `Reached in ${t} s · ${n} contact${n === 1 ? "" : "s"} · ${st}`,
       best: " best",
@@ -107,6 +109,8 @@ let teamSpec = [], mates = [];
 // pass; the costmap side re-plans to where they are now, as following a
 // moving goal does.
 let meet = null;
+// The explanation on show (see explain) and till when.
+let lastWhy = null, whyUntil = -1;
 // A scene where the quadruped may crouch: it is planned in posture space,
 // x and y and, as the third axis, crouched (z 0.05) or standing (0.15),
 // as examples/splat_crawl.rs does. Standing it needs 0.55 m, crouched 0.35.
@@ -429,6 +433,7 @@ function reset() {
   t = 0;
   lastReplan = -1;
   seen = null;
+  lastWhy = null; whyUntil = -1;
   calmUntil = -1;
   escape = false;
   buildSeen();
@@ -807,7 +812,7 @@ function requestPlan() {
   // a robot that waits for them.
   const maxRisk = escape ? 1.0 : 0.5;
   escape = false;
-  seen = { t: tq, people: shown, maxRisk, sigma, now: !forecastOn };
+  seen = { t: tq, people: shown, maxRisk, sigma, now: !forecastOn, who: [...on, ...people.filter((p) => p.on === false && p.rec && upcoming(p, tq))] };
   buildSeen();
   pending = true;
   worker.postMessage({
@@ -889,8 +894,60 @@ worker.onmessage = (e) => {
   // one goes on); say so only when it keeps happening.
   shortRun = short ? shortRun + 1 : 0;
   $("status").textContent = shortRun >= 3 ? L.partial : "";
-  nextPlan = { pts: r.plan, facing: r.facing, aim: r.aim };
+  nextPlan = { pts: r.plan, facing: r.facing, aim: r.aim, why: target ? explain(r.plan, target) : null };
 };
+
+// Why the plan does what it does, about the person it plans round (only on
+// a forecast: on the costmap side people stay where they are, and there is
+// nothing to wait for or pass behind). The person: whoever going straight
+// for the aim at full speed would touch in the next 3 s, as forecast. If the plan stops for 0.5 s
+// or more in that time, it waits for them; else it makes way for them
+// (coming the other way), overtakes them, or passes behind them (it is
+// where they cross after they have) or ahead of them.
+function explain(pts, target) {
+  // (A drone may fly over them: not explained.)
+  if (!seen || seen.now || shape.climb || pts.length < 2) return null;
+  const pl = { pts }, t0 = pts[0][0], t1 = Math.min(t0 + 3, pts[pts.length - 1][0]);
+  if (t1 - t0 < 0.5) return null;
+  // The straight way: for the aim (or goal) at full speed.
+  const [, x0, y0] = pts[0], reach = Math.min(Number($("speed").value) * (t1 - t0), Math.hypot(target[0] - x0, target[1] - y0));
+  if (reach < 0.3) return null;
+  const k = reach / Math.hypot(target[0] - x0, target[1] - y0), x1 = x0 + (target[0] - x0) * k, y1 = y0 + (target[1] - y0) * k;
+  const pos = ([x, y, vx, vy], s) => [x + vx * (s - seen.t), y + vy * (s - seen.t)];
+  let who = -1, worst = 0.1;
+  seen.people.forEach((q, n) => {
+    if (Math.hypot(q[2], q[3]) < 0.2) return;
+    for (let s = t0 + 0.5; s <= t1; s += 0.1) {
+      const u = (s - t0) / (t1 - t0), [px, py] = pos(q, s);
+      if ((px - x0) * (x1 - x0) + (py - y0) * (y1 - y0) <= 0) continue;
+      const d = Math.hypot(px - (x0 + (x1 - x0) * u), py - (y0 + (y1 - y0) * u)) - q[4] - shape.radius;
+      if (d < worst) { worst = d; who = n; }
+    }
+  });
+  if (who < 0) return null;
+  const q = seen.people[who];
+  let ta = null, tb = null;
+  for (let i = 1; i < pts.length && pts[i - 1][0] < t1; i++) {
+    const [s0, a0, b0] = pts[i - 1], [s1, a1, b1] = pts[i];
+    if (Math.hypot(a1 - a0, b1 - b0) < 0.08 * (s1 - s0) + 1e-6) { if (ta == null) ta = s0; tb = s1; }
+    else if (ta != null) break;
+  }
+  if (ta != null && tb - ta >= 0.5) return { kind: "wait", ta: t0, tb, who: seen.who[who] };
+  // Someone coming the other way: it makes way; going the same way: it
+  // overtakes. Else, where the plan comes nearest their way, and when each
+  // is there.
+  const v = Math.hypot(q[2], q[3]), ux = q[2] / v, uy = q[3] / v;
+  const cos = (ux * (x1 - x0) + uy * (y1 - y0)) / Math.hypot(x1 - x0, y1 - y0);
+  if (Math.abs(cos) > 0.7) return { kind: cos < 0 ? "way" : "overtake", ta: t0, tb: t0 + 1, who: seen.who[who] };
+  let sr = t0, dr = Infinity;
+  for (let s = t0; s <= t1; s += 0.05) {
+    const [rx, ry] = at(pl, s), d = Math.abs((rx - q[0]) * uy - (ry - q[1]) * ux);
+    if (d < dr) { dr = d; sr = s; }
+  }
+  const [rx, ry] = at(pl, sr);
+  const sp = seen.t + ((rx - q[0]) * ux + (ry - q[1]) * uy) / v;
+  return { kind: sr > sp ? "behind" : "ahead", ta: t0, tb: Math.max(t0 + 1, Math.min(sr, sp) + 0.3), who: seen.who[who] };
+}
 
 const walk = (s) => s && !s.now;
 
@@ -1621,7 +1678,12 @@ function stepEffects() {
 // On the view: the clock and the counts, and a short message.
 const hud = document.createElement("div");
 hud.className = "hud";
-hud.innerHTML = '<span class="chip" data-h="mode"></span><span class="chip" data-h="t"></span><span class="chip" data-h="contacts"></span>';
+hud.innerHTML = '<span class="chip" data-h="mode"></span><span class="chip" data-h="t"></span><span class="chip" data-h="contacts"></span><span class="chip why" data-h="why" hidden></span>';
+// From the robot to whom it waits for.
+const whyLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+  new THREE.LineDashedMaterial({ color: css("--accent") || "#2563eb", dashSize: 0.12, gapSize: 0.08 }));
+whyLine.visible = false;
+scene.add(whyLine);
 const toastEl = document.createElement("div");
 toastEl.className = "toast";
 stage.append(hud, toastEl);
@@ -1638,6 +1700,20 @@ function syncHud() {
   h("t").textContent = (stats.arrived != null ? stats.arrived : t - (stats.from || 0)).toFixed(1) + L.sec;
   h("contacts").textContent = L.contacts(stats.contacts);
   h("contacts").classList.toggle("bad", stats.contacts > 0);
+  // An explanation stays up at least 1 s, so as not to flicker between plans.
+  const now = plan && plan.why && stats.arrived == null && t < plan.why.tb ? plan.why : null;
+  if (now) { lastWhy = now; whyUntil = Math.max(now.tb, t + 1); }
+  const w = stats.arrived == null && lastWhy && t < whyUntil ? lastWhy : null;
+  h("why").hidden = !w;
+  whyLine.visible = !!w && w.who.on !== false;
+  if (w) {
+    h("why").textContent = w.kind === "wait" ? L.why.wait(Math.max(0.1, w.tb - t).toFixed(1)) : L.why[w.kind];
+    const p = whyLine.geometry.attributes.position;
+    p.setXYZ(0, ...V(robot.x, robot.y, (onGround() || shape.climb ? robot.z : 0) + 0.3).toArray());
+    p.setXYZ(1, ...V(w.who.x, w.who.y, (onGround() ? groundAt(w.who.x, w.who.y) : 0) + 1.0).toArray());
+    p.needsUpdate = true;
+    whyLine.computeLineDistances();
+  }
   stage.classList.toggle("touching", stats.touching);
 }
 

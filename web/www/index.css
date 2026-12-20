@@ -74,6 +74,7 @@ a { color: var(--accent); }
 .chip { background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--line); border-radius: 999px;
   padding: 2px 10px; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 .chip.bad { color: var(--contact); border-color: var(--contact); }
+.chip.why { color: var(--accent); border-color: var(--accent); font-weight: 600; }
 .toast { position: absolute; top: 14px; left: 50%; transform: translate(-50%, -8px); opacity: 0; transition: opacity .25s, transform .25s;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 14px; font-weight: 600;
   pointer-events: none; white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
