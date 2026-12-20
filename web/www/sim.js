@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { makePerson, makeTable, makeCounter, makePillar, makeShelf, makeStall, makeStep, makeLoft, makeRail, floorTexture, FLOOR_M, makeRoundRobot } from "./models.js";
+import { makePerson, makeTable, makeCounter, makePillar, makeShelf, makeStall, makeStep, makeLoft, makeRail, makeLowTable, floorTexture, FLOOR_M, makeRoundRobot } from "./models.js";
 
 const W = 14, H = 8, TOP = 2.6, CELL = 0.1;
 const GW = Math.round(W / CELL), GH = Math.round(H / CELL), GD = Math.round(TOP / CELL);
@@ -102,6 +102,12 @@ let terrain = null;
 // "team" in web/src/lib.rs): [x, y, heading, goal x, goal y] each, and
 // their state.
 let teamSpec = [], mates = [];
+// A scene where the quadruped may crouch: it is planned in posture space,
+// x and y and, as the third axis, crouched (z 0.05) or standing (0.15),
+// as examples/splat_crawl.rs does. Standing it needs 0.55 m, crouched 0.35.
+let posture = false;
+const POSE = { crouch: 0.05, stand: 0.15, standTop: 0.55, crouchTop: 0.35 };
+const crawling = () => posture && shape.legs;
 const onGround = () => !!(terrain && shape.legs);
 const groundAt = (x, y) => (terrain ? terrain(x, y) : 0);
 
@@ -119,9 +125,9 @@ let seen = null;
 
 // ---------------------------------------------------------------- scenes
 
-function box(x0, y0, x1, y1, z1 = TOP, on = 1) {
+function box(x0, y0, x1, y1, z1 = TOP, on = 1, z0 = 0) {
   const kk = Math.min(GD, Math.round(z1 / CELL));
-  for (let k = 0; k < kk; k++)
+  for (let k = Math.round(z0 / CELL); k < kk; k++)
     for (let j = Math.round(y0 / CELL); j < Math.round(y1 / CELL); j++)
       for (let i = Math.round(x0 / CELL); i < Math.round(x1 / CELL); i++)
         if (i >= 0 && j >= 0 && i < GW && j < GH) occ[(k * GH + j) * GW + i] = on;
@@ -134,6 +140,13 @@ let props = [];
 function prop(kind, x0, y0, x1, y1, z1) {
   box(x0, y0, x1, y1, z1);
   props.push([kind, x0, y0, x1, y1, z1]);
+}
+
+// A low table: four legs and a top, with room under it (but not much).
+function lowTable(x0, y0, x1, y1, h) {
+  for (const [x, y] of [[x0, y0], [x1 - 0.1, y0], [x0, y1 - 0.1], [x1 - 0.1, y1 - 0.1]]) box(x, y, x + 0.1, y + 0.1, h);
+  box(x0, y0, x1, y1, h, 1, h - 0.1);
+  props.push(["lowtable", x0, y0, x1, y1, h]);
 }
 
 function border() {
@@ -287,6 +300,22 @@ const SCENES = {
       };
     },
   },
+  crawl: {
+    floor: "wood",
+    label: JA ? "低いテーブルの下（四足ロボット）" : "Under the low tables (quadruped)",
+    build() {
+      border();
+      // Low tables 0.5 m high across the room, one way round them at the
+      // far end, where people walk. Standing, the quadruped needs 0.55 m;
+      // crouched, 0.35 m: it fits under, crouched.
+      for (let k = 0; k < 5; k++) lowTable(6.4, 0.1 + 1.3 * k, 7.6, 1.3 + 1.3 * k, 0.5);
+      people = [
+        person(3.5, 7.2, 10.5, 7.2, 0.9, 0.0), person(10.5, 7.4, 3.5, 7.4, 0.8, 0.4),
+        person(3.0, 0.8, 3.0, 6.4, 0.9, 0.3), person(11.0, 6.4, 11.0, 0.8, 0.9, 0.6),
+      ];
+      return { shape: "legged", start: [1.0, 3.3, 0], goal: [13.0, 3.3, null], posture: true };
+    },
+  },
   bays: {
     floor: "vinyl",
     label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
@@ -358,6 +387,7 @@ function loadScene(name) {
   goal = s.goal;
   terrain = s.ground || null;
   teamSpec = s.team || [];
+  posture = !!s.posture;
   sendMap();
   sendGround();
   reset();
@@ -369,7 +399,7 @@ function flyZ() {
 
 function reset() {
   shape = SHAPES[$("shape").value];
-  const z = shape.climb ? flyZ() : onGround() ? groundAt(start[0], start[1]) : shape.z;
+  const z = shape.climb ? flyZ() : onGround() ? groundAt(start[0], start[1]) : crawling() ? POSE.stand : shape.z;
   robot = { x: start[0], y: start[1], z, th: start[2] };
   plan = nextPlan = null;
   pending = false;
@@ -392,9 +422,39 @@ function reset() {
 }
 
 function sendMap() {
+  if (posture && $("shape").value === "legged") return sendPostureMap();
   const occupied = [];
   for (let i = 0; i < occ.length; i++) if (occ[i]) occupied.push(i);
   worker.postMessage({ kind: "map", body: { width: GW, height: GH, depth: GD, cell: CELL, origin: [0, 0], occupied } });
+  mapDirty = true;
+}
+
+// The posture map: a cell is blocked for a posture when something is
+// between 0.05 m and the robot's top there (plus 5 cm), within its 0.3 m.
+function sendPostureMap() {
+  const raw = new Uint8Array(GW * GH * 2);
+  for (let j = 0; j < GH; j++)
+    for (let i = 0; i < GW; i++)
+      for (let k = 0; k < GD; k++) {
+        if (!occ[(k * GH + j) * GW + i]) continue;
+        const z = (k + 0.5) * CELL;
+        if (z > 0.05 && z < POSE.crouchTop) raw[j * GW + i] = 1;
+        if (z > 0.05 && z < POSE.standTop) raw[GW * GH + j * GW + i] = 1;
+      }
+  const r = SHAPES.legged.radius, n = Math.ceil(r / CELL), occupied = [];
+  for (let l = 0; l < 2; l++)
+    for (let j = 0; j < GH; j++)
+      for (let i = 0; i < GW; i++) {
+        let hit = false;
+        for (let dj = -n; dj <= n && !hit; dj++)
+          for (let di = -n; di <= n && !hit; di++) {
+            const a = i + di, b = j + dj;
+            if ((di * di + dj * dj) * CELL * CELL > r * r) continue;
+            hit = a < 0 || b < 0 || a >= GW || b >= GH || raw[l * GW * GH + b * GW + a];
+          }
+        if (hit) occupied.push(l * GW * GH + j * GW + i);
+      }
+  worker.postMessage({ kind: "map", body: { width: GW, height: GH, depth: 2, cell: CELL, origin: [0, 0], occupied } });
   mapDirty = true;
 }
 
@@ -660,17 +720,22 @@ function requestPlan() {
   // On a scene with stairs the forecast planner walks the ground; the
   // costmap side has the one floor, where they are walls.
   const walk = forecastOn && onGround();
+  // Crouching: a point in posture space (the map grown by its radius),
+  // people grown by it too; it may crouch on a forecast, while the
+  // costmap side has one height, standing.
+  const crawl = crawling();
   // Someone standing for the robot is forecast walking on, and the
   // planner (told they give way) holds them while it is in front.
   const on = people.filter((p) => p.on !== false);
   const sent = on.map((p) => {
     const [vx, vy] = giveWay && p.standing ? [p.wx, p.wy] : [p.vx, p.vy];
-    return [p.x + p.vx * lead, p.y + p.vy * lead, forecastOn ? vx : 0, forecastOn ? vy : 0, p.r, PERSON_TALL];
+    return [p.x + p.vx * lead, p.y + p.vy * lead, forecastOn ? vx : 0, forecastOn ? vy : 0, p.r + (crawling() ? shape.radius : 0), PERSON_TALL];
   });
   // People who step aside (CrowdBot's), with the forecast planner told
   // how: forecast along their path, from where they are pushed off it.
   const aside = forecastOn && $("knows").checked && on.some((p) => p.aside);
-  const shown = sent.map((s) => s.slice());
+  // Drawn as they are, not grown by the robot's radius.
+  const shown = sent.map((s) => { const c = s.slice(); if (crawl) c[4] -= shape.radius; return c; });
   const offsets = aside ? on.map((p) => [p.ox + p.ovx * lead, p.oy + p.ovy * lead, p.ovx, p.ovy]) : [];
   if (aside) on.forEach((p, i) => {
     const s = sent[i];
@@ -704,7 +769,7 @@ function requestPlan() {
     body: {
       start: [x, y, robot.th],
       goal: goal[2] == null || !shape.outline ? [goal[0], goal[1]] : [goal[0], goal[1], goal[2]],
-      z: walk ? [0, 0] : [onGround() ? shape.z : z, gz],
+      z: walk ? [0, 0] : crawl ? [z, POSE.stand] : [onGround() ? shape.z : z, gz],
       ground: walk,
       team: mates.length ? mates.map((m) => {
         const [mx, my] = m.plan ? at(m.plan, tq) : [m.x, m.y];
@@ -715,9 +780,9 @@ function requestPlan() {
         const g = groundAt(p.x, p.y);
         return [g, (groundAt(p.x + p.vx * 0.1, p.y + p.vy * 0.1) - g) / 0.1];
       }) : undefined,
-      climb: shape.climb || 0,
+      climb: crawl ? (forecastOn ? (POSE.stand - POSE.crouch) / 1.0 : 0) : shape.climb || 0,
       t: tq,
-      radius: shape.radius,
+      radius: crawl ? 0.01 : shape.radius,
       speed,
       people: sent,
       give_way: giveWay,
@@ -727,7 +792,9 @@ function requestPlan() {
       sigma_growth: sigma,
       footprint: shape.outline || null,
       limits: shape.outline ? [speed, 0, speed, shape.turn] : undefined,
-      expansions: Number($("budget").value),
+      // A flyer's budget is cut to a quarter (26 neighbours); posture
+      // space has two layers, not 26: the full budget.
+      expansions: Number($("budget").value) * (crawl && forecastOn ? 4 : 1),
     },
   });
 }
@@ -1033,6 +1100,7 @@ function buildWalls() {
       : kind === "pillar" ? makePillar(w, d, z1)
       : kind === "shelf" ? makeShelf(w, d, z1, n)
       : kind === "step" ? makeStep(w, d, z1)
+      : kind === "lowtable" ? makeLowTable(w, d, z1)
       : kind === "loft" ? makeLoft(w, d, z1)
       : kind === "rail" ? makeRail(w, d, LOFT, z1)
       : makeStall(w, d, 1.0, Math.floor(x0 * 1.3) + Math.floor(y0 * 0.7));
@@ -1593,10 +1661,14 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 
+const crouchScale = (z) => (crawling() ? 0.6 + 0.4 * Math.max(0, Math.min(1, (z - POSE.crouch) / (POSE.stand - POSE.crouch))) : 1);
+
 function draw() {
   if (mapDirty) buildWalls();
   syncPeople();
   placeObj(robotObj, robot.x, robot.y, robot.z, robot.th);
+  // Crouched (0.3 m) to standing (0.5 m).
+  robotObj.scale.y = crouchScale(robot.z);
   mates.forEach((m, n) => {
     const g = mateObjs[n];
     if (!g) return;
@@ -1632,6 +1704,7 @@ function draw() {
     const [x, y, z, i] = at(plan, t + k + 1);
     const th = shape.outline && plan.facing ? plan.facing[i] ?? robot.th : robot.th;
     placeObj(g, x, y, z, th);
+    g.scale.y = crouchScale(z);
   });
   const aim = plan && plan.aim;
   aimMark.visible = !!(aim && goal && Math.hypot(aim[0] - goal[0], aim[1] - goal[1]) > 0.3);
@@ -1896,7 +1969,7 @@ document.querySelectorAll("[data-tool]").forEach((b) =>
   })
 );
 $("scene").addEventListener("change", () => loadScene($("scene").value));
-$("shape").addEventListener("change", reset);
+$("shape").addEventListener("change", () => { if (posture) sendMap(); reset(); });
 $("mode").addEventListener("change", reset);
 $("react").addEventListener("change", reset);
 $("knows").addEventListener("change", reset);

@@ -622,3 +622,16 @@ export function makeRail(w, d, base, h) {
   for (let i=0; i<posts; i++) drum(g,steel,-L/2+.03+(L-.06)*i/(posts-1),base+tall/2,0,.018,tall,true,10);
   return g;
 }
+
+// A low table with a glass top, so what goes under it shows: steel legs
+// and frame, the pane on top.
+export function makeLowTable(w, d, h) {
+  const g = new THREE.Group();
+  const top = new THREE.Mesh(new THREE.BoxGeometry(w - .02, .02, d - .02), glassPane);
+  top.position.y = h - .01;
+  g.add(top);
+  for (const [x, z, a, b] of [[0, -d/2+.02, w, .04], [0, d/2-.02, w, .04], [-w/2+.02, 0, .04, d], [w/2-.02, 0, .04, d]])
+    block(g, steel, x, h - .04, z, a, .04, b, true);
+  for (const x of [-w/2+.05, w/2-.05]) for (const z of [-d/2+.05, d/2-.05]) drum(g, steel, x, (h-.04)/2, z, .025, h-.04, true, 10);
+  return g;
+}

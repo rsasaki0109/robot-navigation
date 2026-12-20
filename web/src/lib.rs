@@ -314,12 +314,29 @@ fn answer_one(q: &PlanIn) -> Value {
     }
 }
 
+/// A flyer's height at a waypoint: its own, or, where that is blocked
+/// (a crouching robot's standing height under a table), the nearest
+/// free one in that column.
+fn aim_z(q: &PlanIn, map: &VoxelGrid, aim: [f64; 2]) -> f64 {
+    let at = |z: f64| DVec3::new(aim[0], aim[1], z);
+    if q.climb <= 0.0 || !map.sphere_collides(at(q.z[0]), q.radius) {
+        return q.z[0];
+    }
+    let Some([i, j, _]) = map.cell_of(at(map.origin_m().z + 0.5 * map.resolution_m())) else {
+        return q.z[0];
+    };
+    (0..map.dims()[2])
+        .map(|k| map.cell_center([i, j, k]).z)
+        .filter(|&z| !map.sphere_collides(at(z), q.radius))
+        .min_by(|a, b| (a - q.z[0]).abs().total_cmp(&(b - q.z[0]).abs()))
+        .unwrap_or(q.z[0])
+}
+
 /// Plans to `aim` on the way, or to the goal itself.
 fn plan_via(q: &PlanIn, map: &Arc<VoxelGrid>, aim: Option<[f64; 2]>) -> Value {
-    let map = map.clone();
     let goal = aim.unwrap_or([q.goal[0], q.goal[1]]);
     let problem = NavProblem {
-        map,
+        map: map.clone(),
         forecast: Arc::new(forecast(q)),
         start_m: DVec3::new(q.start[0], q.start[1], q.z[0]),
         start_t_s: q.t,
@@ -327,7 +344,11 @@ fn plan_via(q: &PlanIn, map: &Arc<VoxelGrid>, aim: Option<[f64; 2]>) -> Value {
         goal_m: DVec3::new(
             goal[0],
             goal[1],
-            if aim.is_some() { q.z[0] } else { q.z[1] },
+            if aim.is_some() {
+                aim_z(q, map, goal)
+            } else {
+                q.z[1]
+            },
         ),
         // A waypoint on the way needs no precision; the goal does.
         goal_tolerance_m: if aim.is_some() { 0.3 } else { 0.1 },

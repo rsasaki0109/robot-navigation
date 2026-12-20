@@ -40,7 +40,7 @@ a drone over people and a counter under the ceiling, set a goal, drag to add
 people walking, draw walls, back a long robot into a narrow bay, send four
 robots through one door, reserving space-time, walk a
 quadruped up the stairs to a loft (on a costmap's one floor, the stairs are a
-wall), and switch the people to "obstacles where they are now" (what a
+wall), crouch it under low tables, and switch the people to "obstacles where they are now" (what a
 costmap holds) to compare in the same scene. The robot follows its plan exactly and the
 people react to it only by stopping, where set to; see the page for what it
 leaves out.
