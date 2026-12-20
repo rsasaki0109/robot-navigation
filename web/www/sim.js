@@ -98,7 +98,7 @@ const SHAPES = {
 };
 // The ground of a scene with more than one level: its height at (x, y).
 let terrain = null;
-const onGround = () => terrain && shape.legs;
+const onGround = () => !!(terrain && shape.legs);
 const groundAt = (x, y) => (terrain ? terrain(x, y) : 0);
 
 let occ = new Uint8Array(GW * GH * GD);
