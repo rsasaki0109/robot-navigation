@@ -19,14 +19,22 @@
 //!   may go through when there is no safe one; 0.5 if absent)}`; returns `(ptr << 32) | len` of `{"plan": [[t, x, y,
 //!   z]], "facing": [rad], "aim": [x, y]}` or `{"error": "..."}`, which the
 //!   page reads and then frees with `dealloc`.
+//! - `set_ground(ptr, len)`: `{"width", "height", "cell", "origin": [x, y],
+//!   "z": [m, ...]}` (x fastest): the height of the ground a walking robot
+//!   stands on, node by node, high where it may not go; an empty `z` clears
+//!   it. A plan with `"ground": true` then walks on it
+//!   (`TerrainSpaceTimeAstar`: slope limits, stairs and floors), people at
+//!   `"people_z": [[ground height m, its rate m/s]]`, and its `z` is the
+//!   ground's plus `z[0]`.
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 use robot_foresight::{AgentForecast, ForecastSet, TimedState, TrajectoryMode};
 use robot_navigation::{
-    BodyLimits, Footprint, KinematicLimits, NavProblem, SpaceTimeAstar, StepAside, VoxelGrid,
+    BodyLimits, Footprint, HeightField, KinematicLimits, NavProblem, SpaceTimeAstar, StepAside,
+    TerrainSpaceTimeAstar, TerrainVehicle, TimedTerrainProblem, VoxelGrid,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -41,6 +49,7 @@ type RouteKey = (usize, usize, i64, u64);
 
 thread_local! {
     static MAP: RefCell<Option<Arc<VoxelGrid>>> = const { RefCell::new(None) };
+    static GROUND: RefCell<Option<Arc<HeightField>>> = const { RefCell::new(None) };
     /// Distances to the goal around the walls: (map, goal cell, clearance
     /// in cells) they are for, and one per cell (infinite: no way).
     static ROUTE: RefCell<Option<(RouteKey, Vec<f64>)>> = const { RefCell::new(None) };
@@ -54,6 +63,15 @@ struct MapIn {
     cell: f64,
     origin: [f64; 2],
     occupied: Vec<usize>,
+}
+
+#[derive(Deserialize)]
+struct GroundIn {
+    width: usize,
+    height: usize,
+    cell: f64,
+    origin: [f64; 2],
+    z: Vec<f64>,
 }
 
 #[derive(Deserialize)]
@@ -83,6 +101,11 @@ struct PlanIn {
     offsets: Vec<[f64; 4]>,
     #[serde(default = "half")]
     max_risk: f64,
+    /// Walk on the ground from `set_ground`.
+    #[serde(default)]
+    ground: bool,
+    #[serde(default)]
+    people_z: Vec<[f64; 2]>,
 }
 
 fn half() -> f64 {
@@ -148,6 +171,29 @@ pub unsafe extern "C" fn set_map(ptr: *const u8, len: usize) -> u32 {
     0
 }
 
+/// Sets the ground (see the module docs). Returns 0, or 1 if the JSON is
+/// not a ground.
+///
+/// # Safety
+///
+/// `ptr` and `len` must be a buffer from [`alloc`] the page has filled.
+#[no_mangle]
+pub unsafe extern "C" fn set_ground(ptr: *const u8, len: usize) -> u32 {
+    let Ok(g) = serde_json::from_slice::<GroundIn>(input(ptr, len)) else {
+        return 1;
+    };
+    if g.z.is_empty() {
+        GROUND.with(|f| *f.borrow_mut() = None);
+        return 0;
+    }
+    let origin = DVec2::new(g.origin[0], g.origin[1]);
+    let Ok(field) = HeightField::new(origin, g.cell, g.width, g.height, g.z) else {
+        return 1;
+    };
+    GROUND.with(|f| *f.borrow_mut() = Some(Arc::new(field)));
+    0
+}
+
 /// Plans from the page's query; see the module docs.
 ///
 /// # Safety
@@ -163,6 +209,12 @@ pub unsafe extern "C" fn plan(ptr: *const u8, len: usize) -> u64 {
 }
 
 fn answer(q: &PlanIn) -> Value {
+    if q.ground {
+        return match GROUND.with(|f| f.borrow().clone()) {
+            Some(field) => walk(q, field),
+            None => json!({ "error": "no ground" }),
+        };
+    }
     let Some(map) = MAP.with(|map| map.borrow().clone()) else {
         return json!({ "error": "no map" });
     };
@@ -279,6 +331,49 @@ fn plan_via(q: &PlanIn, map: &Arc<VoxelGrid>, aim: Option<[f64; 2]>) -> Value {
     }
 }
 
+/// A legged robot's plan on the ground: up and down stairs as well as
+/// round people, in space and time.
+fn walk(q: &PlanIn, field: Arc<HeightField>) -> Value {
+    let problem = TimedTerrainProblem {
+        field: field.clone(),
+        forecast: Arc::new(forecast(q)),
+        start_m: DVec2::new(q.start[0], q.start[1]),
+        start_t_s: q.t,
+        goal_m: DVec2::new(q.goal[0], q.goal[1]),
+        // A quadruped built for stairs: 35 degrees either way, and its
+        // speed falls off with the grade less than a hiker's.
+        vehicle: TerrainVehicle {
+            max_climb_rad: 35f64.to_radians(),
+            max_descent_rad: 35f64.to_radians(),
+            flat_speed_mps: q.speed,
+            grade_decay: 1.0,
+            ..TerrainVehicle::legged()
+        },
+        robot_radius_m: q.radius,
+        risk_threshold: 0.05,
+        max_duration_s: 40.0,
+    };
+    let planner = TerrainSpaceTimeAstar {
+        wait_s: 0.5,
+        time_bucket_s: 0.25,
+        heuristic_weight: 1.2,
+        max_expansions: q.expansions * 2,
+        fallback_risk_weight_s: 50.0,
+    };
+    match planner.plan(&problem) {
+        Ok(path) => json!({
+            "plan": path
+                .points
+                .iter()
+                .zip(&path.times_s)
+                .map(|(p, t)| [*t, p.x, p.y, p.z + q.z[0]])
+                .collect::<Vec<_>>(),
+            "aim": [q.goal[0], q.goal[1]],
+        }),
+        Err(e) => json!({ "error": e.to_string() }),
+    }
+}
+
 /// Each person walking on at their velocity, the uncertainty growing by
 /// `sigma_growth` m/s: an upright capsule from the floor to their height.
 fn forecast(q: &PlanIn) -> ForecastSet {
@@ -289,20 +384,24 @@ fn forecast(q: &PlanIn) -> ForecastSet {
             .people
             .iter()
             .enumerate()
-            .map(|(i, &[x, y, vx, vy, r, tall])| AgentForecast {
-                agent_id: i as u64,
-                radius_m: r,
-                half_height_m: ((tall - 2.0 * r) * 0.5).max(0.0),
-                sigma0_m: 0.05,
-                sigma_growth_mps: q.sigma_growth,
-                modes: vec![TrajectoryMode {
-                    probability: 1.0,
-                    states: vec![TimedState {
-                        t_s: q.t,
-                        position_m: DVec3::new(x, y, tall * 0.5),
-                        velocity_mps: DVec3::new(vx, vy, 0.0),
+            .map(|(i, &[x, y, vx, vy, r, tall])| {
+                // On the ground: standing on it, rising and falling with it.
+                let [z, vz] = q.people_z.get(i).copied().unwrap_or([0.0, 0.0]);
+                AgentForecast {
+                    agent_id: i as u64,
+                    radius_m: r,
+                    half_height_m: ((tall - 2.0 * r) * 0.5).max(0.0),
+                    sigma0_m: 0.05,
+                    sigma_growth_mps: q.sigma_growth,
+                    modes: vec![TrajectoryMode {
+                        probability: 1.0,
+                        states: vec![TimedState {
+                            t_s: q.t,
+                            position_m: DVec3::new(x, y, z + tall * 0.5),
+                            velocity_mps: DVec3::new(vx, vy, vz),
+                        }],
                     }],
-                }],
+                }
             })
             .collect(),
     }

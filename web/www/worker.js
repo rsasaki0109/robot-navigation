@@ -1,4 +1,5 @@
-// Runs the planner (nav.wasm) off the page's thread: {map} sets the map,
+// Runs the planner (nav.wasm) off the page's thread: {map} sets the map, {ground}
+// the ground to walk on,
 // {plan} plans and posts back {plan, facing, ms} or {error, ms}.
 let ex = null;
 const enc = new TextEncoder();
@@ -21,6 +22,10 @@ onmessage = async (e) => {
   const { kind, id, body } = e.data;
   if (kind === "map") {
     call("set_map", body);
+    return;
+  }
+  if (kind === "ground") {
+    call("set_ground", body);
     return;
   }
   const t0 = performance.now();

@@ -37,9 +37,10 @@ people walking in Nav2's own Gazebo world, Nav2 did better.
 **Try it in your browser:** [rsasaki0109.github.io/robot-navigation](https://rsasaki0109.github.io/robot-navigation/) ([日本語](https://rsasaki0109.github.io/robot-navigation/ja.html)).
 The space-time planner, compiled to WebAssembly (`web/`), in a 3D room: fly
 a drone over people and a counter under the ceiling, set a goal, drag to add
-people walking, draw walls, back a long robot into a narrow bay, and
-switch the people to "obstacles where they are now" (what a costmap holds)
-to compare in the same scene. The robot follows its plan exactly and the
+people walking, draw walls, back a long robot into a narrow bay, walk a
+quadruped up the stairs to a loft (on a costmap's one floor, the stairs are a
+wall), and switch the people to "obstacles where they are now" (what a
+costmap holds) to compare in the same scene. The robot follows its plan exactly and the
 people react to it only by stopping, where set to; see the page for what it
 leaves out.
 A 90 s tour of it: [docs/media/demo3d.mp4](docs/media/demo3d.mp4).

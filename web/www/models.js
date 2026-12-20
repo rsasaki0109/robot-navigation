@@ -586,3 +586,39 @@ export function makeRoundRobot(radius, paint, dark) {
   drum(g,paint,0,.342,0,.073,.006);
   return g;
 }
+
+// ---------------------------------------------------------------- levels
+
+const plaster = cached("#e4e0d8",{roughness:.85});
+const glassPane = new THREE.MeshStandardMaterial({color:"#cfe3ea",transparent:true,opacity:.22,roughness:.1,depthWrite:false});
+
+// A stair step w x d (x along the run), its tread h up: an oak tread on a
+// plaster riser.
+export function makeStep(w, d, h) {
+  const g = new THREE.Group();
+  slab(g,plaster,w,h-.04,d,(h-.04)/2);
+  slab(g,oak,w+.02,.04,d,h-.02);
+  return g;
+}
+
+// A loft floor h up: plaster sides and an oak floor.
+export function makeLoft(w, d, h) {
+  const g = new THREE.Group();
+  slab(g,plaster,w,h-.05,d,(h-.05)/2);
+  slab(g,oak,w,.05,d,h-.025);
+  return g;
+}
+
+// A glass railing standing on a floor `base` up, to h: posts, a steel
+// handrail and a pane.
+export function makeRail(w, d, base, h) {
+  const [g,L,D] = fixture(w,d);
+  const tall = h-base;
+  slab(g,steel,L,.04,Math.max(D,.05),h-.02);
+  const pane = new THREE.Mesh(new THREE.BoxGeometry(L,tall-.06,.012),glassPane);
+  pane.position.y = base+(tall-.06)/2;
+  g.add(pane);
+  const posts = Math.max(2,Math.ceil(L/1.2)+1);
+  for (let i=0; i<posts; i++) drum(g,steel,-L/2+.03+(L-.06)*i/(posts-1),base+tall/2,0,.018,tall,true,10);
+  return g;
+}

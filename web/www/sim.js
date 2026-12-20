@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { makePerson, makeTable, makeCounter, makePillar, makeShelf, makeStall, floorTexture, FLOOR_M, makeRoundRobot } from "./models.js";
+import { makePerson, makeTable, makeCounter, makePillar, makeShelf, makeStall, makeStep, makeLoft, makeRail, floorTexture, FLOOR_M, makeRoundRobot } from "./models.js";
 
 const W = 14, H = 8, TOP = 2.6, CELL = 0.1;
 const GW = Math.round(W / CELL), GH = Math.round(H / CELL), GD = Math.round(TOP / CELL);
@@ -19,6 +19,7 @@ const JA = document.documentElement.lang === "ja";
 const L = JA
   ? {
       noPlan: (e) => `経路なし（${e}）。待機します。`,
+      oneFloor: "1 フロアの地図では階段も中2階も壁: ゴールへの道がありません。待機します。",
       partial: "途中までの経路: ゴールに届く前に探索が上限に達しました。",
       contact: "接触！",
       noGL: "このデモには WebGL が必要ですが、このブラウザでは使えません。",
@@ -37,6 +38,7 @@ const L = JA
     }
   : {
       noPlan: (e) => "No plan: " + e + " Waiting.",
+      oneFloor: "On a one-floor map the stairs and the loft are walls: no way to the goal. Waiting.",
       partial: "Partial plan: the search stopped at its budget before reaching the goal.",
       contact: "Contact!",
       noGL: "This demo needs WebGL, which this browser does not offer.",
@@ -90,7 +92,14 @@ const SHAPES = {
   },
   // Flies at the height picked (a cell's middle), climbing 0.5 m/s.
   drone: { radius: 0.25, climb: 0.5, tall: 0.1 },
+  // A quadruped: walks on the ground, stairs included, where a scene has
+  // one (see terrain); elsewhere a round robot.
+  legged: { radius: 0.3, z: 0.3, tall: 0.5, legs: true },
 };
+// The ground of a scene with more than one level: its height at (x, y).
+let terrain = null;
+const onGround = () => terrain && shape.legs;
+const groundAt = (x, y) => (terrain ? terrain(x, y) : 0);
 
 let occ = new Uint8Array(GW * GH * GD);
 let people = [];
@@ -240,6 +249,25 @@ const SCENES = {
       return recordedScene(d, d ? { t0: d.t0, aside: true, stalls: true, start: [...d.start, 0], goal: [...d.goal, null] } : {});
     },
   },
+  loft: {
+    floor: "wood",
+    label: JA ? "階段と中2階（四足ロボット）" : "Stairs to a loft (quadruped)",
+    build() {
+      border();
+      // A loft 1 m up over the far corner, railed, and stairs up to it
+      // 1.4 m wide: five 0.2 m steps 0.5 m deep (walked as a 22 degree
+      // slope). On a one-floor map, as a costmap has it, the stairs and
+      // the loft are walls.
+      prop("loft", 9, 4.5, W - 0.1, H - 0.1, LOFT);
+      for (let k = 0; k < 5; k++) prop("step", 6.5 + 0.5 * k, 5.0, 7.0 + 0.5 * k, 6.4, 0.2 * (k + 1));
+      prop("rail", 9, 4.4, W - 0.1, 4.5, LOFT + 1); prop("rail", 9, 4.5, 9.1, 5.0, LOFT + 1); prop("rail", 9, 6.4, 9.1, H - 0.1, LOFT + 1);
+      people = [
+        person(12.6, 5.7, 4.2, 5.7, 0.8, 0.15), person(3.4, 7.2, 3.4, 0.8, 0.9, 0.3),
+        person(12.8, 1.0, 7.2, 3.6, 0.9, 0.5), person(13.2, 5.2, 10.2, 7.4, 0.6, 0.2),
+      ];
+      return { shape: "legged", start: [1.1, 1.5, 0], goal: [12.5, 6.9, null], ground: loftGround };
+    },
+  },
   bays: {
     floor: "vinyl",
     label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
@@ -255,6 +283,49 @@ const SCENES = {
   },
 };
 
+const LOFT = 1.0;
+function loftGround(x, y) {
+  if (x >= 9 && y >= 4.4) return LOFT;
+  if (x >= 6.5 && x < 9 && y >= 5.0 && y < 6.4) return ((x - 6.5) / 2.5) * LOFT;
+  return 0;
+}
+
+// The ground as the planner walks it, every 0.2 m: its height, or 10 m
+// (no way) where a robot there would touch something (a cell more than
+// 0.25 m over the ground of its column, below the robot's top) or stand
+// over an edge (the ground within its radius more than 0.35 m apart).
+const GROUND_M = 0.2;
+function sendGround() {
+  if (!terrain) {
+    worker.postMessage({ kind: "ground", body: { width: 0, height: 0, cell: GROUND_M, origin: [0, 0], z: [] } });
+    return;
+  }
+  const r = SHAPES.legged.radius, top = SHAPES.legged.tall + 0.1;
+  const nx = Math.round(W / GROUND_M), ny = Math.round(H / GROUND_M), z = [];
+  const reach = Math.ceil(r / CELL);
+  for (let iy = 0; iy < ny; iy++)
+    for (let ix = 0; ix < nx; ix++) {
+      const x = (ix + 0.5) * GROUND_M, y = (iy + 0.5) * GROUND_M, g = terrain(x, y);
+      let lo = g, hi = g, hit = false;
+      const ci = Math.floor(x / CELL), cj = Math.floor(y / CELL);
+      for (let dj = -reach; dj <= reach && !hit; dj++)
+        for (let di = -reach; di <= reach && !hit; di++) {
+          const i = ci + di, j = cj + dj;
+          const cx = (i + 0.5) * CELL, cy = (j + 0.5) * CELL;
+          if (Math.hypot(cx - x, cy - y) > r + CELL / 2) continue;
+          if (i < 0 || j < 0 || i >= GW || j >= GH) { hit = true; break; }
+          const gc = terrain(cx, cy);
+          lo = Math.min(lo, gc); hi = Math.max(hi, gc);
+          for (let k = 0; k < GD; k++) {
+            const cz = (k + 0.5) * CELL;
+            if (occ[(k * GH + j) * GW + i] && cz > gc + 0.25 && cz > g + 0.05 && cz < g + top) { hit = true; break; }
+          }
+        }
+      z.push(hit || hi - lo > 0.35 ? 10 : g);
+    }
+  worker.postMessage({ kind: "ground", body: { width: nx, height: ny, cell: GROUND_M, origin: [GROUND_M / 2, GROUND_M / 2], z } });
+}
+
 function loadScene(name) {
   $("scene").value = name;
   occ = new Uint8Array(GW * GH * GD);
@@ -266,7 +337,9 @@ function loadScene(name) {
   $("knows").disabled = !s.aside;
   start = s.start;
   goal = s.goal;
+  terrain = s.ground || null;
   sendMap();
+  sendGround();
   reset();
 }
 
@@ -276,7 +349,7 @@ function flyZ() {
 
 function reset() {
   shape = SHAPES[$("shape").value];
-  const z = shape.climb ? flyZ() : shape.z;
+  const z = shape.climb ? flyZ() : onGround() ? groundAt(start[0], start[1]) : shape.z;
   robot = { x: start[0], y: start[1], z, th: start[2] };
   plan = nextPlan = null;
   pending = false;
@@ -562,6 +635,9 @@ function requestPlan() {
   const giveWay = forecastOn ? Number($("react").value) : 0;
   const speed = Number($("speed").value);
   const gz = shape.climb ? goal[3] ?? flyZ() : shape.z;
+  // On a scene with stairs the forecast planner walks the ground; the
+  // costmap side has the one floor, where they are walls.
+  const walk = forecastOn && onGround();
   // Someone standing for the robot is forecast walking on, and the
   // planner (told they give way) holds them while it is in front.
   const on = people.filter((p) => p.on !== false);
@@ -606,7 +682,12 @@ function requestPlan() {
     body: {
       start: [x, y, robot.th],
       goal: goal[2] == null || !shape.outline ? [goal[0], goal[1]] : [goal[0], goal[1], goal[2]],
-      z: [z, gz],
+      z: walk ? [0, 0] : [onGround() ? shape.z : z, gz],
+      ground: walk,
+      people_z: walk ? on.map((p) => {
+        const g = groundAt(p.x, p.y);
+        return [g, (groundAt(p.x + p.vx * 0.1, p.y + p.vy * 0.1) - g) / 0.1];
+      }) : undefined,
       climb: shape.climb || 0,
       t: tq,
       radius: shape.radius,
@@ -648,7 +729,7 @@ worker.onmessage = (e) => {
   if (r.error) {
     // No plan that does not go through someone: stop where it is and wait,
     // rather than follow the old plan into them.
-    $("status").textContent = L.noPlan(r.error);
+    $("status").textContent = onGround() && !walk(seen) ? L.oneFloor : L.noPlan(r.error);
     plan = { pts: [[t, robot.x, robot.y, robot.z], [t + 60, robot.x, robot.y, robot.z]] };
     nextPlan = null;
     showPlan();
@@ -660,6 +741,8 @@ worker.onmessage = (e) => {
   $("status").textContent = short ? L.partial : "";
   nextPlan = { pts: r.plan, facing: r.facing, aim: r.aim };
 };
+
+const walk = (s) => s && !s.now;
 
 function stepRobot(dt) {
   if (nextPlan && t >= nextPlan.pts[0][0]) { plan = nextPlan; nextPlan = null; showPlan(); }
@@ -677,7 +760,7 @@ function stepRobot(dt) {
   else if (moved > 0.3 * dt) want = Math.atan2(y - robot.y, x - robot.x);
   const err = Math.atan2(Math.sin(want - robot.th), Math.cos(want - robot.th));
   robot.th += Math.max(-6 * dt, Math.min(6 * dt, err));
-  robot.x = x; robot.y = y; robot.z = z;
+  robot.x = x; robot.y = y; robot.z = onGround() && !walk(seen) ? groundAt(x, y) : z;
   addTrail();
   if (goal && stats.arrived == null && Math.hypot(goal[0] - x, goal[1] - y) <= 0.2) {
     stats.arrived = t - (stats.from || 0);
@@ -704,6 +787,11 @@ function blocked(x, y, z) {
 
 // How far the robot is from a person (m; < 0: touching).
 function robotGap(p) {
+  // On different levels (one on the loft, one under it): apart.
+  if (terrain) {
+    const rz = onGround() ? robot.z : groundAt(robot.x, robot.y), pz = groundAt(p.x, p.y);
+    if (pz > rz + shape.tall + 0.05 || rz > pz + PERSON_TALL) return Infinity;
+  }
   let side;
   if (!shape.outline) side = Math.hypot(p.x - robot.x, p.y - robot.y) - shape.radius - p.r;
   else {
@@ -730,7 +818,7 @@ function score() {
   }
   if (touching && !stats.touching && stats.arrived == null) {
     stats.contacts++;
-    ring(robot.x, robot.y, shape.climb ? robot.z : 0, css("--contact"), 1.0);
+    ring(robot.x, robot.y, shape.climb || onGround() ? robot.z : 0, css("--contact"), 1.0);
     toast(L.contact, "bad");
   }
   stats.touching = touching;
@@ -887,6 +975,9 @@ function buildWalls() {
       : kind === "counter" ? makeCounter(w, d, z1)
       : kind === "pillar" ? makePillar(w, d, z1)
       : kind === "shelf" ? makeShelf(w, d, z1, n)
+      : kind === "step" ? makeStep(w, d, z1)
+      : kind === "loft" ? makeLoft(w, d, z1)
+      : kind === "rail" ? makeRail(w, d, LOFT, z1)
       : makeStall(w, d, 1.0, Math.floor(x0 * 1.3) + Math.floor(y0 * 0.7));
     // Models are w along x and d along the view's z (the sim's y).
     o.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2));
@@ -1005,7 +1096,7 @@ function syncPeople() {
     if (!u.model) { u.model = makePerson(n); g.add(u.model); }
     const moved = u.last ? Math.hypot(p.x - u.last[0], p.y - u.last[1]) : 0;
     u.last = [p.x, p.y];
-    g.position.copy(V(p.x, p.y));
+    g.position.copy(V(p.x, p.y, groundAt(p.x, p.y)));
     const speed = Math.hypot(p.vx, p.vy);
     const walking = speed > 0.05;
     arrow.visible = walking;
@@ -1083,6 +1174,20 @@ function robotMesh(material) {
       blades.userData.spin = 40;
       g.add(rotor, blades);
     }
+  } else if (shape.legs) {
+    // Body, four legs and a head, within the planner's 0.3 m.
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.26), material);
+    body.position.y = 0.36;
+    g.add(body);
+    for (const [dx, dz] of [[0.19, 0.1], [-0.19, 0.1], [0.19, -0.1], [-0.19, -0.1]]) {
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.05), M.dark);
+      upper.position.set(dx, 0.27, dz + Math.sign(dz) * 0.04);
+      const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.018, 0.2, 8), M.dark);
+      lower.position.set(dx - 0.03, 0.1, dz + Math.sign(dz) * 0.04);
+      lower.rotation.z = 0.25;
+      g.add(upper, lower);
+    }
+    g.add(lidar(0.12, 0.43));
   } else if (shape.outline) {
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.26, 0.3), material);
     body.position.y = 0.17;
@@ -1095,7 +1200,7 @@ function robotMesh(material) {
   if (material !== M.planGhost) g.add(blob(shape.climb ? 0.7 : shape.outline ? 1.2 : 0.9));
   // A nose, to see which way it faces.
   const nose = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.06), M.dark);
-  nose.position.set(shape.outline ? 0.4 : shape.climb ? 0.16 : shape.radius, shape.climb ? 0.03 : 0.3, 0);
+  nose.position.set(shape.outline ? 0.4 : shape.climb ? 0.16 : shape.legs ? 0.28 : shape.radius, shape.climb ? 0.03 : shape.legs ? 0.4 : 0.3, 0);
   g.add(nose);
   g.traverse((o) => {
     if (o.isMesh && o.material === material) o.userData.paint = true;
@@ -1126,7 +1231,7 @@ function buildRobot() {
   showPlan();
 }
 function placeObj(o, x, y, z, th) {
-  o.position.copy(V(x, y, shape.climb ? z : 0));
+  o.position.copy(V(x, y, shape.climb || onGround() ? z : 0));
   o.rotation.y = th;
 }
 
@@ -1135,7 +1240,7 @@ function showPlan() {
   if (planLine) { scene.remove(planLine); planLine.traverse((o) => o.geometry && o.geometry.dispose()); planLine = null; }
   if (!plan || plan.pts.length < 2) return;
   const lift = shape.climb ? 0 : 0.02;
-  const pts = plan.pts.map(([, x, y, z]) => V(x, y, (shape.climb ? z : 0) + lift));
+  const pts = plan.pts.map(([, x, y, z]) => V(x, y, (shape.climb || onGround() ? z : 0) + lift));
   const curve = new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0);
   planLine = new THREE.Group();
   planLine.add(
@@ -1297,7 +1402,7 @@ const trail = { pts: [], dirty: false };
 const trailLine = new THREE.Line(new THREE.BufferGeometry(), M.trail);
 scene.add(trailLine);
 function addTrail() {
-  const v = V(robot.x, robot.y, (shape.climb ? robot.z : 0) + 0.01);
+  const v = V(robot.x, robot.y, (shape.climb || onGround() ? robot.z : 0) + 0.01);
   const last = trail.pts[trail.pts.length - 1];
   if (last && last.distanceTo(v) < 0.04) return;
   trail.pts.push(v);
@@ -1477,7 +1582,7 @@ function draw() {
   $("arrived").textContent = stats.arrived != null ? stats.arrived.toFixed(1) + L.sec : "–";
   $("ms").textContent = ms.length ? (ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(0) + " ms" : "–";
   $("clock").textContent = t.toFixed(1) + L.sec;
-  $("height").textContent = shape.climb ? robot.z.toFixed(2) + " m" : L.floor;
+  $("height").textContent = shape.climb || (onGround() && robot.z > 0.05) ? robot.z.toFixed(2) + " m" : L.floor;
 }
 
 // ---------------------------------------------------------------- loop
