@@ -83,6 +83,10 @@
       <li><b>人がいなくても速い。</b>Nav2 公式の TurtleBot3 サンドボックスで、5 つのゴールを 49.6 秒（Nav2 は 85.9 秒）。壁からの距離は同じです。</li>
       <li><b>1 枚の平面地図の外へ。</b>人や家具の上を飛ぶドローン、階段と複数階、言葉でのゴール、3D スキャンの地形。</li>
     </ul>
+    <figure class="real">
+      <video autoplay muted loop playsinline poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="THÖR の記録された横断1回を3通りで: 本物の Nav2 の DWB は5.0秒で、MPPI は3.0秒で人に当たり、このプランナーは自分のレーザーだけで人を見て、接触なしで8.0秒で着く"></video>
+      <figcaption>似せたものではなく本物の Nav2 です。THÖR に記録された人の中を横切る1回を、ROS 2 Jazzy の Nav2（DWB：5.0秒で接触、MPPI：3.0秒で接触）と、自分のシミュレーションのレーザーとトラッカーだけで人を見るこのプランナー（接触なし、8.0秒で到着）で走らせました。197回のうちの1回で、全体の数字は上のとおりです。</figcaption>
+    </figure>
     <p class="hint">まだ勝っていない所：実機ではまだ動かしていません。数字はすべて記録された人を使ったシミュレーションです。CrowdBot の混んだ市場では Nav2 風ナビゲータとの差は有意ではなく（0.5 m/s で接触のあった横断 31.5 % 対 35.9 %）、Nav2 公式の Gazebo で人が歩き回る場面では Nav2 のほうが良い結果でした。詳細とすべての数字：<a href="https://github.com/rsasaki0109/robot-autonomy#readme">robot-autonomy</a>。</p>
   </section>
 

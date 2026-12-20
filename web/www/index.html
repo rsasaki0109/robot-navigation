@@ -82,6 +82,10 @@
       <li><b>Quicker with nobody around too.</b> In Nav2's own TurtleBot3 sandbox, five goals in 49.6 s against Nav2's 85.9 s, keeping as far from the walls.</li>
       <li><b>Beyond one flat map.</b> A drone over heads and furniture, stairs and floors, goals in words, scanned 3D ground.</li>
     </ul>
+    <figure class="real">
+      <video autoplay muted loop playsinline poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="One recorded THÖR crossing three times: real Nav2 with DWB is hit at 5.0 s, real Nav2 with MPPI at 3.0 s, and this planner, seeing people only through its own laser, arrives in 8.0 s without contact"></video>
+      <figcaption>Real Nav2, not a look-alike: one crossing of THÖR's recorded people, driven by ROS 2 Jazzy's Nav2 with DWB (hit at 5.0 s) and with MPPI (hit at 3.0 s), and by this planner seeing them only through its own simulated laser and tracker (no contact, there in 8.0 s). One crossing of 197; the totals are above.</figcaption>
+    </figure>
     <p class="hint">Where it is not ahead: nothing has run on a real robot yet; every number is simulation on recorded people. In CrowdBot's dense market it is not significantly better than a Nav2-style navigator (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and with people walking in Nav2's own Gazebo world, Nav2 did better. Details and every number: <a href="https://github.com/rsasaki0109/robot-autonomy#readme">robot-autonomy</a>.</p>
   </section>
 
