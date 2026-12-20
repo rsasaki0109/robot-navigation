@@ -8,6 +8,7 @@ const WATCH = {
   door: "A 0.8 m door, one at a time; people stop for a robot in front of them. Both get through. The left side, told that they stop, does so sooner.",
   passage: "A crowd stands talking across the only way through, and two people walk through it. Both drones fly over heads. The right side brushes the people walking through.",
   loft: "A quadruped to a loft up a flight of stairs, people walking up and down them. The left plans on the ground's height and goes up among them. The right has a costmap's one floor, where the stairs and the loft are walls: there is no way to the goal, and it waits where it is.",
+  team: "Four robots cross through one 0.9 m door, two from each side, with people walking about. On the left each plans around the plans of the robots before it, reserving space-time, and waits its turn at the door. On the right each sees the others only where they are now, and they meet in the door.",
   counter: "A drone past a crowd at a counter. Here neither touches anyone and the right side gets there sooner: not every scene shows a difference.",
   crossing: "People cross a corridor at its side doors. Here both get through untouched.",
   crowdbot: "A real market crowd from CrowdBot_v2 (CC BY 4.0), up to 36 people at once. The robot starts where the recorded robot Qolo came in and goes where it left; people step aside for it as fitted on these recordings. Tracks come from a detector, so some break or jump. Both sides touch people here, as in robot-autonomy's benchmark of this market; the forecast less often.",
@@ -16,6 +17,7 @@ const WATCH = {
 };
 const WATCH_JA = {
   loft: "四足ロボットが階段を登って中2階へ行きます。階段は人が上り下りしています。左は地面の高さの上で計画し、人の間を登っていきます。右はコストマップと同じ 1 フロアの地図しかなく、階段も中2階も壁です。ゴールへの道がなく、その場で待ちます。",
+  team: "4台のロボットが、両側から2台ずつ、幅0.9 m のドア1つを通り抜けます。人も歩いています。左は各ロボットが先に計画したロボットの経路を避けて時空間を予約し、ドアの前で順番を待ちます。右は互いを今の位置でしか見ず、ドアで鉢合わせます。",
   lobby: "6人がロビーを横切り、歩き続けます。右は今人がいる場所を避けて回り込み、そこで人と鉢合わせます。左の経路は人のチューブの間を縫って上っていきます。",
   corridor: "すれ違えない狭い廊下を、向こうから人が来ます。その人は前にロボットがいると立ち止まります。それを知っている左は、脇で待って人が出てから進みます。右は廊下の真ん中で鉢合わせ、どちらも動けなくなります。",
   door: "幅0.8 m のドアは一度に1人しか通れません。人は前にロボットがいると立ち止まります。両方とも通り抜けますが、人が止まると知っている左の方が早く抜けます。",

@@ -26,6 +26,13 @@
 //!   (`TerrainSpaceTimeAstar`: slope limits, stairs and floors), people at
 //!   `"people_z": [[ground height m, its rate m/s]]`, and its `z` is the
 //!   ground's plus `z[0]`.
+//! - A team: `"team": [{"start": [x, y, rad], "goal": [x, y]}]`, other
+//!   robots of the same shape, are planned after this one, in that order,
+//!   each round the plans before it as one certain mode each (reserving
+//!   space-time: the later ones keep out of the earlier ones' way, and wait
+//!   for them where they must). With `"team_static": true` instead, each
+//!   robot sees the others only where they are now, as a costmap does. The
+//!   answer then has `"team": [{plan...} or {"error"}]`.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -74,7 +81,13 @@ struct GroundIn {
     z: Vec<f64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
+struct Mate {
+    start: [f64; 3],
+    goal: Vec<f64>,
+}
+
+#[derive(Clone, Deserialize)]
 struct PlanIn {
     start: [f64; 3],
     goal: Vec<f64>,
@@ -106,6 +119,13 @@ struct PlanIn {
     ground: bool,
     #[serde(default)]
     people_z: Vec<[f64; 2]>,
+    #[serde(default)]
+    team: Vec<Mate>,
+    #[serde(default)]
+    team_static: bool,
+    /// Other robots' plans, `[[t, x, y, z]]` each, to keep out of.
+    #[serde(default)]
+    paths: Vec<Vec<[f64; 4]>>,
 }
 
 fn half() -> f64 {
@@ -209,6 +229,49 @@ pub unsafe extern "C" fn plan(ptr: *const u8, len: usize) -> u64 {
 }
 
 fn answer(q: &PlanIn) -> Value {
+    if q.team.is_empty() {
+        return answer_one(q);
+    }
+    // The robots in order: this one, then the team.
+    let mut robots = vec![(q.start, q.goal.clone())];
+    robots.extend(q.team.iter().map(|m| (m.start, m.goal.clone())));
+    let mut plans: Vec<Vec<[f64; 4]>> = Vec::new();
+    let mut replies = Vec::with_capacity(robots.len());
+    for (k, (start, goal)) in robots.iter().enumerate() {
+        let mut one = q.clone();
+        one.team = Vec::new();
+        one.start = *start;
+        one.goal.clone_from(goal);
+        if q.team_static {
+            // The others where they are, standing: a costmap's view.
+            for (j, (other, _)) in robots.iter().enumerate() {
+                if j != k {
+                    one.people
+                        .push([other[0], other[1], 0.0, 0.0, q.radius, 2.0 * q.radius]);
+                    one.people_z.push([0.0, 0.0]);
+                }
+            }
+        } else {
+            one.paths.clone_from(&plans);
+        }
+        let reply = answer_one(&one);
+        if let Some(pts) = reply
+            .get("plan")
+            .and_then(|p| serde_json::from_value(p.clone()).ok())
+        {
+            plans.push(pts);
+        } else {
+            // No plan: it stays where it is.
+            plans.push(vec![[q.t, start[0], start[1], q.z[0]]]);
+        }
+        replies.push(reply);
+    }
+    let mut first = replies.remove(0);
+    first["team"] = Value::Array(replies);
+    first
+}
+
+fn answer_one(q: &PlanIn) -> Value {
     if q.ground {
         return match GROUND.with(|f| f.borrow().clone()) {
             Some(field) => walk(q, field),
@@ -403,6 +466,38 @@ fn forecast(q: &PlanIn) -> ForecastSet {
                     }],
                 }
             })
+            .chain(q.paths.iter().enumerate().map(|(j, pts)| {
+                // Another robot along its plan, then standing where it ends.
+                let states = pts
+                    .iter()
+                    .enumerate()
+                    .map(|(n, &[t, x, y, z])| {
+                        let v = pts.get(n + 1).map_or(DVec3::ZERO, |&[t1, x1, y1, z1]| {
+                            if t1 > t {
+                                DVec3::new(x1 - x, y1 - y, z1 - z) / (t1 - t)
+                            } else {
+                                DVec3::ZERO
+                            }
+                        });
+                        TimedState {
+                            t_s: t,
+                            position_m: DVec3::new(x, y, z),
+                            velocity_mps: if n + 1 == pts.len() { DVec3::ZERO } else { v },
+                        }
+                    })
+                    .collect();
+                AgentForecast {
+                    agent_id: (q.people.len() + j) as u64,
+                    radius_m: q.radius,
+                    half_height_m: 0.0,
+                    sigma0_m: 0.05,
+                    sigma_growth_mps: 0.05,
+                    modes: vec![TrajectoryMode {
+                        probability: 1.0,
+                        states,
+                    }],
+                }
+            }))
             .collect(),
     }
 }

@@ -98,6 +98,10 @@ const SHAPES = {
 };
 // The ground of a scene with more than one level: its height at (x, y).
 let terrain = null;
+// Other robots of the same shape, planned with this one each round (see
+// "team" in web/src/lib.rs): [x, y, heading, goal x, goal y] each, and
+// their state.
+let teamSpec = [], mates = [];
 const onGround = () => !!(terrain && shape.legs);
 const groundAt = (x, y) => (terrain ? terrain(x, y) : 0);
 
@@ -268,6 +272,21 @@ const SCENES = {
       return { shape: "legged", start: [1.1, 1.5, 0], goal: [12.5, 6.9, null], ground: loftGround };
     },
   },
+  team: {
+    floor: "vinyl",
+    label: JA ? "4台のロボットと1つのドア" : "Four robots, one door",
+    build() {
+      border();
+      // A wall across the room with one door 0.9 m wide, and four robots
+      // on both sides, each going to the other side: one at a time.
+      box(7, 0.1, 7.2, 3.55); box(7, 4.45, 7.2, H - 0.1);
+      people = [person(3.6, 0.8, 3.6, 7.2, 0.9, 0.2), person(10.6, 7.2, 10.6, 0.8, 0.9, 0.6)];
+      return {
+        shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null],
+        team: [[13.0, 2.0, Math.PI, 1.0, 6.0], [12.5, 6.5, Math.PI, 1.5, 1.5], [1.5, 1.0, 0, 12.5, 7.0]],
+      };
+    },
+  },
   bays: {
     floor: "vinyl",
     label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
@@ -338,6 +357,7 @@ function loadScene(name) {
   start = s.start;
   goal = s.goal;
   terrain = s.ground || null;
+  teamSpec = s.team || [];
   sendMap();
   sendGround();
   reset();
@@ -364,6 +384,8 @@ function reset() {
     if (p.rec) { p.ox = p.oy = p.ovx = p.ovy = 0; recorded(p); continue; }
     p.s = p.s0; p.dir = 1; p.wait = 0; place(p);
   }
+  for (const m of mates) if (m.line) { scene.remove(m.line); m.line.geometry.dispose(); }
+  mates = teamSpec.map(([x, y, th, gx, gy]) => ({ x, y, z, th, goal: [gx, gy], plan: null, nextPlan: null, arrived: null, line: null, shown: null }));
   stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], lag: [], arrived: null };
   trail.pts = []; trail.dirty = true;
   buildRobot();
@@ -684,6 +706,11 @@ function requestPlan() {
       goal: goal[2] == null || !shape.outline ? [goal[0], goal[1]] : [goal[0], goal[1], goal[2]],
       z: walk ? [0, 0] : [onGround() ? shape.z : z, gz],
       ground: walk,
+      team: mates.length ? mates.map((m) => {
+        const [mx, my] = m.plan ? at(m.plan, tq) : [m.x, m.y];
+        return { start: [mx, my, m.th], goal: m.goal };
+      }) : undefined,
+      team_static: !forecastOn,
       people_z: walk ? on.map((p) => {
         const g = groundAt(p.x, p.y);
         return [g, (groundAt(p.x + p.vx * 0.1, p.y + p.vy * 0.1) - g) / 0.1];
@@ -716,6 +743,12 @@ worker.onmessage = (e) => {
   if (r.id !== planId) return;
   pending = false;
   stats.lag.push(t - askedAt);
+  (r.team || []).forEach((a, n) => {
+    const m = mates[n];
+    if (!m) return;
+    if (a.plan) m.nextPlan = { pts: a.plan };
+    else { m.nextPlan = null; m.plan = { pts: [[t, m.x, m.y, m.z], [t + 60, m.x, m.y, m.z]] }; }
+  });
   if (r.error && seen.sigma > 0.05) {
     calmUntil = t + 3;
     requestPlan();
@@ -744,7 +777,22 @@ worker.onmessage = (e) => {
 
 const walk = (s) => s && !s.now;
 
+function stepMates(dt) {
+  for (const m of mates) {
+    if (m.nextPlan && t >= m.nextPlan.pts[0][0]) { m.plan = m.nextPlan; m.nextPlan = null; }
+    if (!m.plan) continue;
+    const [x, y, z] = at(m.plan, t);
+    if (Math.hypot(x - m.x, y - m.y) > 0.3 * dt) {
+      const err = Math.atan2(y - m.y, x - m.x) - m.th;
+      m.th += Math.max(-6 * dt, Math.min(6 * dt, Math.atan2(Math.sin(err), Math.cos(err))));
+    }
+    m.x = x; m.y = y; m.z = z;
+    if (m.arrived == null && Math.hypot(m.goal[0] - x, m.goal[1] - y) <= 0.2) m.arrived = t;
+  }
+}
+
 function stepRobot(dt) {
+  stepMates(dt);
   if (nextPlan && t >= nextPlan.pts[0][0]) { plan = nextPlan; nextPlan = null; showPlan(); }
   if (!plan) return;
   const [x, y, z, i] = at(plan, t);
@@ -762,7 +810,8 @@ function stepRobot(dt) {
   robot.th += Math.max(-6 * dt, Math.min(6 * dt, err));
   robot.x = x; robot.y = y; robot.z = onGround() && !walk(seen) ? groundAt(x, y) : z;
   addTrail();
-  if (goal && stats.arrived == null && Math.hypot(goal[0] - x, goal[1] - y) <= 0.2) {
+  // With a team, the round ends when all are there.
+  if (goal && stats.arrived == null && Math.hypot(goal[0] - x, goal[1] - y) <= 0.2 && mates.every((m) => m.arrived != null)) {
     stats.arrived = t - (stats.from || 0);
     arrived();
   }
@@ -811,11 +860,16 @@ function robotGap(p) {
 
 function score() {
   let touching = false;
-  for (const p of people) {
-    const g = robotGap(p);
+  const near = (g) => {
     if (stats.arrived == null) stats.closest = Math.min(stats.closest, g);
     if (g < 0) touching = true;
-  }
+  };
+  for (const p of people) near(robotGap(p));
+  // A team: each robot from the people and the other robots.
+  const bots = [robot, ...mates];
+  mates.forEach((m) => { for (const p of people) if (p.on !== false) near(Math.hypot(p.x - m.x, p.y - m.y) - shape.radius - p.r); });
+  for (let a = 0; a < bots.length; a++)
+    for (let b = a + 1; b < bots.length; b++) near(Math.hypot(bots[a].x - bots[b].x, bots[a].y - bots[b].y) - 2 * shape.radius);
   if (touching && !stats.touching && stats.arrived == null) {
     stats.contacts++;
     ring(robot.x, robot.y, shape.climb || onGround() ? robot.z : 0, css("--contact"), 1.0);
@@ -896,6 +950,9 @@ function paletteMaterials() {
     blob: new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false }),
     arrow: new THREE.MeshBasicMaterial({ color: css("--person"), transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }),
     head: mat("--head"),
+    // The other robots of a team: the robot's colour, turned.
+    mate: (() => { const m = mat("--robot", { roughness: 0.5 }); m.color.offsetHSL(0.5, 0, 0); return m; })(),
+    mateLine: new THREE.LineBasicMaterial({ color: (() => { const c = new THREE.Color(css("--robot")); c.offsetHSL(0.5, 0, 0); return c; })() }),
     personRing: new THREE.MeshBasicMaterial({ color: css("--person"), transparent: true, opacity: 0.7, depthWrite: false }),
     // People in a few shades of the one colour, so they tell apart.
     shades: [0, -0.07, 0.06, -0.12, 0.1].map((dl) => {
@@ -1221,12 +1278,15 @@ function lidar(x, y) {
   return g;
 }
 let robotObj = null;
+const mateObjs = [];
 const ghosts = [];
 function buildRobot() {
   if (robotObj) scene.remove(robotObj);
   robotObj = robotMesh(M.robot);
   scene.add(robotObj);
   ghosts.splice(0).forEach((g) => scene.remove(g));
+  mateObjs.splice(0).forEach((g) => scene.remove(g));
+  for (const m of mates) { const g = robotMesh(M.mate); mateObjs.push(g); scene.add(g); }
   for (let k = 0; k < 3; k++) { const g = robotMesh(M.planGhost); g.visible = false; ghosts.push(g); scene.add(g); }
   showPlan();
 }
@@ -1537,6 +1597,19 @@ function draw() {
   if (mapDirty) buildWalls();
   syncPeople();
   placeObj(robotObj, robot.x, robot.y, robot.z, robot.th);
+  mates.forEach((m, n) => {
+    const g = mateObjs[n];
+    if (!g) return;
+    placeObj(g, m.x, m.y, m.z, m.th);
+    g.traverse((o) => { if (o.userData.paint) o.material = stats.touching ? M.contact : M.mate; });
+    // Its plan, a thin line on the floor.
+    if (m.shown !== m.plan) {
+      if (m.line) { scene.remove(m.line); m.line.geometry.dispose(); }
+      m.line = m.plan && m.plan.pts.length > 1 ? new THREE.Line(new THREE.BufferGeometry().setFromPoints(m.plan.pts.map(([, x, y]) => V(x, y, 0.03))), M.mateLine) : null;
+      if (m.line) scene.add(m.line);
+      m.shown = m.plan;
+    }
+  });
   const spin = paused ? 0 : 1;
   robotObj.traverse((o) => {
     if (o.userData.paint) o.material = stats.touching ? M.contact : M.robot;
