@@ -77,3 +77,6 @@ button[aria-pressed="true"] { background: var(--accent); border-color: var(--acc
 }
 .lang { float: right; font-size: 0.85rem; margin-left: 12px; }
 @media (max-width: 820px) { main > .lang { order: -1; align-self: flex-end; } }
+.real { margin: 8px 0 10px; }
+.real video { display: block; width: 100%; max-width: 960px; border-radius: 8px; background: #000; }
+.real figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 4px; max-width: 960px; }

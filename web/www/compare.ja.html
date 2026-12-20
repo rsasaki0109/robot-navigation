@@ -95,6 +95,10 @@
 
   <h2 id="real-nav2">本物の Nav2 との比較</h2>
   <p>このページの右側は、コストマップの見え方を与えた私たちのプランナーで、Nav2 ではありません。本物の Nav2（ROS 2 Jazzy）は <a href="https://github.com/rsasaki0109/robot-autonomy">robot-autonomy</a> で測っています。THÖR に記録された197の人混みの中で部屋を横切る試行では、DWB を使った本物の Nav2 は54回衝突しました。時空間プランナーは、自前のシミュレーションのレーザーとトラッカーだけで人を見て、3回でした。Nav2 自身の TurtleBot3 Gazebo シミュレーションで、決して道を譲らない人の中を走らせた結果はまちまちです。それぞれ6回の走行で、brain の方が多くのゴールに着き、人に触れていた時間も合計で短かったものの、接触した区間の数はほぼ同じでした（11対10）。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_people_compare.txt">ログ</a>には Nav2 の方が良かった所も載せています。</p>
+  <figure class="real">
+    <video autoplay muted loop playsinline poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="THÖR の記録された横断1回を3通りで: 本物の Nav2 の DWB は5.0秒で、MPPI は3.0秒で人に当たり、このプランナーは自分のレーザーだけで人を見て、接触なしで8.0秒で着く"></video>
+    <figcaption>その197回のうちの1回です。本物の Nav2 は DWB で5.0秒、MPPI で3.0秒に人に当たり、時空間プランナーは自前のシミュレーションのレーザーとトラッカーだけで、接触なしに8.0秒で着きます。</figcaption>
+  </figure>
   <p class="hint">このページの限界: ロボットは計画を正確にたどり、全員の位置を知っています。人は直線を往復し、ロボットへの反応は（設定したときに）止まることだけです。計画時間はお使いのブラウザでの値です。</p>
 </main>
 <script type="module" src="compare.js"></script>

@@ -94,6 +94,10 @@
 
   <h2 id="real-nav2">Against real Nav2</h2>
   <p>The right-hand side here is our planner given a costmap's view, not Nav2. Real Nav2 (ROS 2 Jazzy) is measured in <a href="https://github.com/rsasaki0109/robot-autonomy">robot-autonomy</a>. Crossing a room through 197 crowds recorded in THÖR, real Nav2 with DWB collides in 54 crossings. The space-time planner collides in 3, seeing people only through its own simulated laser and tracker. In Nav2's own TurtleBot3 Gazebo simulation, among people who never step aside, the results are mixed: over six runs each, the brain reached more goals and touched people for less time in all, but on about as many legs as Nav2 (11 against 10). The <a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_people_compare.txt">logs</a> include where Nav2 does better.</p>
+  <figure class="real">
+    <video autoplay muted loop playsinline poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="One recorded THÖR crossing three times: real Nav2 with DWB is hit at 5.0 s, real Nav2 with MPPI at 3.0 s, and this planner, seeing people only through its own laser, arrives in 8.0 s without contact"></video>
+    <figcaption>One of those 197 crossings: real Nav2 with DWB is hit at 5.0 s and with MPPI at 3.0 s; the space-time planner, on its own simulated laser and tracker, gets there in 8.0 s without contact.</figcaption>
+  </figure>
   <p class="hint">Limits of this page: the robots follow their plans exactly and know where everyone is; people walk straight lines back and forth and react only by stopping (when set to). Planning time is your browser's.</p>
 </main>
 <script type="module" src="compare.js"></script>
