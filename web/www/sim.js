@@ -36,6 +36,7 @@ const L = JA
       pause: "一時停止",
       sec: " 秒",
       cut: "立ち話の輪を横切りました",
+      slow: "減速: ドアの向こうが見えません",
       cuts: (n) => `輪を横切った ${n} 回`,
       why: { wait: (s) => `${s} 秒待ちます: 人が通り過ぎるまで`, behind: "人の後ろを通ります", ahead: "人より先に前を通ります", way: "向かってくる人に道を空けます", overtake: "前の人を追い越します" },
     }
@@ -51,6 +52,7 @@ const L = JA
       costmap: "costmap view",
       contacts: (n) => n + (n === 1 ? " contact" : " contacts"),
       cut: "Cut through a group talking",
+      slow: "Slowing: can't see through the doorway",
       cuts: (n) => `cut through a group ${n}×`,
       why: { wait: (s) => `Waiting ${s} s for someone to pass`, behind: "Passing behind someone", ahead: "Going ahead of someone", way: "Making way for someone coming", overtake: "Overtaking someone" },
       floor: "on the floor",
@@ -119,6 +121,38 @@ let lastWhy = null, whyUntil = -1;
 // drawn on the floor; going through it is counted. Neither planner is told
 // about groups.
 let groups = [];
+// Blind doorways: both planners are sent only the people in sight (a
+// clear line at 1 m up), as sensors would see them. Each lane is a way
+// someone may step out, [deep x, y, mouth x, y]. While part of a lane is
+// out of sight, the forecast planner caps its speed by how near the mouth
+// ahead of it is (0.35 m/s within 1 m, rising 0.35 m/s a metre): it could stop, or
+// step aside, for someone who steps out. A costmap has no notion of what
+// it cannot see.
+let blind = [];
+const PH = (Q.get("ph") || "0.9,0.17").split(",").map(Number);
+// Whether the last plan was slowed for a doorway it cannot see through.
+let slowed = false;
+function los(x0, y0, x1, y1) {
+  const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.05), k = Math.round(1.0 / CELL);
+  for (let s = 1; s < n; s++) {
+    const i = Math.floor((x0 + ((x1 - x0) * s) / n) / CELL), j = Math.floor((y0 + ((y1 - y0) * s) / n) / CELL);
+    if (occ[(k * GH + j) * GW + i]) return false;
+  }
+  return true;
+}
+function blindCap(x, y, vmax) {
+  let cap = vmax;
+  const gx = goal[0] - x, gy = goal[1] - y, gl = Math.hypot(gx, gy) || 1;
+  for (const [ax, ay, bx, by] of blind) {
+    // Behind it (by more than 0.5 m, on the way to the goal): left behind.
+    if (((bx - x) * gx + (by - y) * gy) / gl < -0.5) continue;
+    const len = Math.hypot(ax - bx, ay - by);
+    let hidden = false;
+    for (let d = 0; d <= len && !hidden; d += 0.1) hidden = !los(x, y, bx + ((ax - bx) * d) / len, by + ((ay - by) * d) / len);
+    if (hidden) cap = Math.min(cap, Math.max(0.35, 0.35 + 0.35 * (Math.hypot(x - bx, y - by) - 1)));
+  }
+  return cap;
+}
 // A sliding door on a timer: one 2 m panel across the doorway at x = 7
 // (y 3 to 5) that slides down into the wall. Open till 4.5 s, closed from
 // 5.5 s to 15 s, open again from 16 s; every 24 s.
@@ -426,6 +460,24 @@ const SCENES = {
       return { shape: "round", start: [1.0, 4.2, 0], goal: [13.0, 4.2, null] };
     },
   },
+  blind: {
+    floor: "tiles",
+    label: JA ? "見えないドアの陰" : "Blind doorways",
+    build() {
+      border();
+      // A 1.4 m corridor between rooms, with 0.9 m doorways facing each
+      // other: who crosses is out of sight till they are nearly in it.
+      for (const [y0, y1] of [[3.2, 3.3], [4.7, 4.8]]) { box(0, y0, 5.05, y1); box(5.95, y0, 9.05, y1); box(9.95, y0, W, y1); }
+      people = [
+        person(5.5, 7.2, 5.5, 0.8, 1.1, PH[0]), person(9.5, 0.8, 9.5, 7.2, 1.1, PH[1]),
+        person(2.5, 6.0, 2.5, 7.4, 0.5, 0.2), person(12.0, 1.0, 12.0, 2.6, 0.5, 0.6),
+      ];
+      return {
+        shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null],
+        blind: [[5.5, 7.2, 5.5, 4.8], [5.5, 0.8, 5.5, 3.2], [9.5, 7.2, 9.5, 4.8], [9.5, 0.8, 9.5, 3.2]],
+      };
+    },
+  },
   bays: {
     floor: "vinyl",
     label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
@@ -501,6 +553,7 @@ function loadScene(name) {
   posture = !!s.posture;
   meet = s.meet ?? null;
   groups = s.groups || [];
+  blind = s.blind || [];
   door = !!s.door;
   buildGroups();
   sendMap();
@@ -522,7 +575,7 @@ function reset() {
   t = 0;
   lastReplan = -1;
   seen = null;
-  lastWhy = null; whyUntil = -1;
+  lastWhy = null; whyUntil = -1; slowed = false;
   calmUntil = -1;
   escape = false;
   buildSeen();
@@ -867,7 +920,9 @@ function requestPlan() {
   // With people who stand for it, the forecast planner knows they do; a
   // costmap does not.
   const giveWay = forecastOn ? Number($("react").value) : 0;
-  const speed = Number($("speed").value);
+  const vmax = Number($("speed").value);
+  const speed = forecastOn && blind.length && !Q.has("noslow") ? blindCap(x, y, vmax) : vmax;
+  slowed = speed < vmax - 0.01;
   const gz = shape.climb ? goal[3] ?? flyZ() : shape.z;
   // On a scene with stairs the forecast planner walks the ground; the
   // costmap side has the one floor, where they are walls.
@@ -878,7 +933,9 @@ function requestPlan() {
   const crawl = crawling();
   // Someone standing for the robot is forecast walking on, and the
   // planner (told they give way) holds them while it is in front.
-  const on = people.filter((p) => p.on !== false);
+  // Behind a wall: only those in sight.
+  for (const p of people) p.unseen = blind.length > 0 && !los(x, y, p.x, p.y);
+  const on = people.filter((p) => p.on !== false && !p.unseen);
   const sent = on.map((p) => {
     const [vx, vy] = giveWay && p.standing ? [p.wx, p.wy] : [p.vx, p.vy];
     return [p.x + p.vx * lead, p.y + p.vy * lead, forecastOn ? vx : 0, forecastOn ? vy : 0, p.r + (crawling() ? shape.radius : 0), PERSON_TALL];
@@ -1459,7 +1516,7 @@ function syncPeople() {
     const u = g.userData;
     const { arrow, wait, ghosts } = u;
     g.visible = p.on !== false;
-    g.children[0].material = n === meet ? M.goal : M.personRing;
+    g.children[0].material = n === meet ? M.goal : p.unseen ? M.ghost : M.personRing;
     if (!g.visible) { u.last = null; return; }
     // The body, made when first seen; it walks as far as they moved.
     if (!u.model) { u.model = makePerson(n); g.add(u.model); }
@@ -1520,7 +1577,7 @@ function syncPeople() {
     wait.visible = !!p.standing;
     ghosts.forEach((ghost) => {
       const k = ghost.userData.k, rr = p.r + 0.1 * k;
-      ghost.visible = forecastOn && !layers.st && (!ghosted || ghosted.has(p));
+      ghost.visible = forecastOn && !layers.st && !p.unseen && (!ghosted || ghosted.has(p));
       ghost.position.set(p.vx * k, PERSON_TALL / 2, -p.vy * k);
       ghost.scale.set(rr, 1, rr);
     });
@@ -1863,7 +1920,10 @@ function syncHud() {
   const now = plan && plan.why && stats.arrived == null && t < plan.why.tb ? plan.why : null;
   if (now) { lastWhy = now; whyUntil = Math.max(now.tb, t + 1); }
   const w = stats.arrived == null && lastWhy && t < whyUntil ? lastWhy : null;
-  h("why").hidden = !w;
+  // Else, slowing for a doorway it cannot see through.
+  const slow = !w && slowed && stats.arrived == null && $("mode").value === "forecast";
+  h("why").hidden = !w && !slow;
+  if (slow) h("why").textContent = L.slow;
   whyLine.visible = !!w && w.who.on !== false;
   if (w) {
     h("why").textContent = w.kind === "wait" ? L.why.wait(Math.max(0.1, w.tb - t).toFixed(1)) : L.why[w.kind];
