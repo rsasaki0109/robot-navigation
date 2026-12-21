@@ -154,7 +154,7 @@ function findGroups(on) {
 // ahead of it is (0.35 m/s within 1 m, rising 0.35 m/s a metre): it could stop, or
 // step aside, for someone who steps out. A costmap has no notion of what
 // it cannot see.
-let blind = [];
+let blind = [], blindSlow = true;
 const PH = (Q.get("ph") || "0.9,0.17").split(",").map(Number);
 // Whether the last plan was slowed for a doorway it cannot see through.
 let slowed = false;
@@ -523,6 +523,33 @@ const SCENES = {
       };
     },
   },
+  corner: {
+    floor: "tiles",
+    label: JA ? "見えない曲がり角" : "Blind corners",
+    build() {
+      border();
+      // A 2 m corridor along the bottom that turns up at the right, and
+      // a 1.4 m one joining it from above (a T): who comes down either is
+      // out of sight behind the corner till they are nearly in the way.
+      box(0.1, 1.1, 9.9, 1.2); box(9.8, 1.1, 9.9, H - 0.1);
+      box(0.1, 3.2, 4.3, 3.3); box(5.7, 3.2, 7.8, 3.3);
+      box(4.2, 3.3, 4.3, H - 0.1); box(5.7, 3.3, 5.8, H - 0.1); box(7.7, 3.3, 7.8, H - 0.1);
+      // Down the T, then left or right; down the far leg, then along
+      // the corridor, the only way it goes. Both keep to their right.
+      const ph = (Q.get("cph") || "0.05,0.05").split(",").map(Number);
+      const tee = turner(5.0, 7.6, 5.0, 2.7, 0.3, 2.7, 1.0, [[-1, 0], [1, 0]]);
+      const far = turner(9.3, 7.6, 9.3, 2.7, 0.3, 2.7, 1.0, [[-1, 0]]);
+      tee.s = tee.s0 = ph[0]; far.s = far.s0 = ph[1];
+      people = [tee, far];
+      return {
+        shape: "round", start: [0.8, 1.8, 0], goal: [8.4, 7.0, null],
+        blind: [[5.0, 7.6, 5.0, 3.3], [9.3, 7.6, 9.3, 3.3]],
+        // Slowing here bought no room in 30 timings, only time: off,
+        // unless ?slow.
+        noSlow: true,
+      };
+    },
+  },
   bays: {
     floor: "vinyl",
     label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
@@ -602,6 +629,7 @@ function loadScene(name) {
   found = [];
   drawFound();
   blind = s.blind || [];
+  blindSlow = s.noSlow ? Q.has("slow") : !Q.has("noslow");
   door = !!s.door;
   buildGroups();
   sendMap();
@@ -969,7 +997,7 @@ function requestPlan() {
   // costmap does not.
   const giveWay = forecastOn ? Number($("react").value) : 0;
   const vmax = Number($("speed").value);
-  const speed = forecastOn && blind.length && !Q.has("noslow") ? blindCap(x, y, vmax) : vmax;
+  const speed = forecastOn && blind.length && blindSlow ? blindCap(x, y, vmax) : vmax;
   slowed = speed < vmax - 0.01;
   const gz = shape.climb ? goal[3] ?? flyZ() : shape.z;
   // On a scene with stairs the forecast planner walks the ground; the
