@@ -36,8 +36,10 @@ const L = JA
       pause: "一時停止",
       sec: " 秒",
       cut: "立ち話の輪を横切りました",
+      cutLine: "行列を横切りました",
       slow: "減速: ドアの向こうが見えません",
       cuts: (n) => `輪を横切った ${n} 回`,
+      cutsLine: (n) => `行列を横切った ${n} 回`,
       why: { wait: (s) => `${s} 秒待ちます: 人が通り過ぎるまで`, behind: "人の後ろを通ります", ahead: "人より先に前を通ります", way: "向かってくる人に道を空けます", overtake: "前の人を追い越します" },
     }
   : {
@@ -52,8 +54,10 @@ const L = JA
       costmap: "costmap view",
       contacts: (n) => n + (n === 1 ? " contact" : " contacts"),
       cut: "Cut through a group talking",
+      cutLine: "Cut through a queue",
       slow: "Slowing: can't see through the doorway",
       cuts: (n) => `cut through a group ${n}×`,
+      cutsLine: (n) => `cut through a queue ${n}×`,
       why: { wait: (s) => `Waiting ${s} s for someone to pass`, behind: "Passing behind someone", ahead: "Going ahead of someone", way: "Making way for someone coming", overtake: "Overtaking someone" },
       floor: "on the floor",
       reached: (t, n, st) => `Reached in ${t} s · ${n} contact${n === 1 ? "" : "s"} · ${st}`,
@@ -125,28 +129,10 @@ let lastWhy = null, whyUntil = -1;
 // space between them, unless ?untold. ?facenoise=D errs each person's
 // facing by up to D degrees, as a body-pose estimate would.
 let groups = [], tellGroups = false, found = [];
-// Conversations among the people in sight: two standing people within
-// 3.5 m who each face within 60 degrees of the other are talking; those
-// linked so are one group, its space centred among them, as wide as they
-// stand from its centre.
-function findGroups(on) {
-  const noise = Number(Q.get("facenoise") || 0) * Math.PI / 180;
-  const st = on.filter((p) => !p.v && p.face != null);
-  const face = st.map((p, i) => p.face + noise * Math.sin(12.9898 * (i + 1) * 78.233));
-  const link = st.map((_, i) => i);
-  const root = (i) => (link[i] === i ? i : (link[i] = root(link[i])));
-  const off = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
-  for (let i = 0; i < st.length; i++) for (let j = i + 1; j < st.length; j++) {
-    const dx = st[j].x - st[i].x, dy = st[j].y - st[i].y, ang = Math.atan2(dy, dx);
-    if (Math.hypot(dx, dy) < 3.5 && off(face[i] - ang) < Math.PI / 3 && off(face[j] - ang - Math.PI) < Math.PI / 3) link[root(i)] = root(j);
-  }
-  const by = new Map();
-  st.forEach((p, i) => { const r = root(i); if (!by.has(r)) by.set(r, []); by.get(r).push(p); });
-  return [...by.values()].filter((g) => g.length > 1).map((g) => {
-    const cx = g.reduce((a, p) => a + p.x, 0) / g.length, cy = g.reduce((a, p) => a + p.y, 0) / g.length;
-    return [cx, cy, g.reduce((a, p) => a + Math.hypot(p.x - cx, p.y - cy), 0) / g.length];
-  });
-}
+// People standing in a queue: [x0, y0, x1, y1], its front to its back,
+// drawn on the floor; going between them is counted. Neither planner is
+// told about it.
+let queues = [];
 // Blind doorways: both planners are sent only the people in sight (a
 // clear line at 1 m up), as sensors would see them. Each lane is a way
 // someone may step out, [deep x, y, mouth x, y]. While part of a lane is
@@ -476,6 +462,26 @@ const SCENES = {
       return { shape: "round", start: [1.0, 4.2, 0], goal: [13.0, 4.2, null], groups, tellGroups: true };
     },
   },
+  queue: {
+    floor: "wood",
+    label: JA ? "カウンターの行列" : "A queue at a counter",
+    build() {
+      border();
+      // A counter at the top, and four people queuing down from it across
+      // the robot's way, 1.3 m apart: room to go between them, as a
+      // costmap sees it. Neither planner is told it is a queue.
+      prop("counter", 5.6, 7.2, 8.4, H - 0.1, 1.1);
+      const stand = (x, y) => person(x, y, x, y, 0, 0);
+      const line = [6.6, 5.3, 4.0, 2.7].map((y) => stand(7.0, y));
+      line.forEach((p) => { p.face = Math.PI / 2; });
+      const ph = Number(Q.get("qph") || 0);
+      people = [
+        ...line,
+        person(2.8, 7.2, 2.8, 0.8, 0.8, (0.3 + ph) % 1), person(11.2, 0.8, 11.2, 7.2, 0.9, (0.1 + ph) % 1), person(12.8, 6.6, 9.0, 6.6, 0.7, (0.5 + ph) % 1),
+      ];
+      return { shape: "round", start: [1.0, 4.6, 0], goal: [13.0, 4.6, null], queues: [[7.0, 6.6, 7.0, 2.7]] };
+    },
+  },
   autodoor: {
     floor: "tiles",
     label: JA ? "時間で開く自動ドア" : "A door on a timer",
@@ -644,6 +650,7 @@ function loadScene(name) {
   meet = s.meet ?? null;
   groups = s.groups || [];
   tellGroups = !!s.tellGroups && !Q.has("untold");
+  queues = s.queues || [];
   found = [];
   drawFound();
   blind = s.blind || [];
@@ -679,7 +686,7 @@ function reset() {
   }
   for (const m of mates) if (m.line) { scene.remove(m.line); m.line.geometry.dispose(); }
   mates = teamSpec.map(([x, y, th, gx, gy]) => ({ x, y, z, th, goal: [gx, gy], plan: null, nextPlan: null, arrived: null, line: null, shown: null }));
-  stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], lag: [], arrived: null, cuts: 0, inGroup: false };
+  stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], lag: [], arrived: null, cuts: 0, inGroup: false, cutsQ: 0, qSide: [] };
   trail.pts = []; trail.dirty = true;
   buildRobot();
 }
@@ -1370,6 +1377,18 @@ function score() {
     toast(L.cut, "bad");
   }
   stats.inGroup = inside;
+  // Through a queue: from one side of it to the other between its ends.
+  queues.forEach(([x0, y0, x1, y1], k) => {
+    const dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy;
+    const u = ((robot.x - x0) * dx + (robot.y - y0) * dy) / len2;
+    const side = Math.sign(dx * (robot.y - y0) - dy * (robot.x - x0));
+    const was = stats.qSide[k];
+    if (u > 0 && u < 1 && was && side && side !== was && stats.arrived == null) {
+      stats.cutsQ++;
+      toast(L.cutLine, "bad");
+    }
+    if (side) stats.qSide[k] = side;
+  });
 }
 
 // ---------------------------------------------------------------- 3D view
@@ -1844,6 +1863,14 @@ const groupGroup = new THREE.Group();
 scene.add(groupGroup);
 function buildGroups() {
   clearGroup(groupGroup);
+  for (const [x0, y0, x1, y1] of queues) {
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(len + 1.0, 1.0).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: css("--person"), transparent: true, opacity: 0.22, depthWrite: false }));
+    d.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, 0.004));
+    d.rotation.y = -Math.atan2(y1 - y0, x1 - x0);
+    groupGroup.add(d);
+  }
   for (const [x, y, r] of groups) {
     const d = new THREE.Mesh(new THREE.CircleGeometry(r, 40).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: css("--person"), transparent: true, opacity: 0.22, depthWrite: false }));
@@ -2054,8 +2081,8 @@ function syncHud() {
   h("t").textContent = (stats.arrived != null ? stats.arrived : t - (stats.from || 0)).toFixed(1) + L.sec;
   h("contacts").textContent = L.contacts(stats.contacts);
   h("contacts").classList.toggle("bad", stats.contacts > 0);
-  h("cuts").hidden = !stats.cuts;
-  h("cuts").textContent = L.cuts(stats.cuts);
+  h("cuts").hidden = !stats.cuts && !stats.cutsQ;
+  h("cuts").textContent = stats.cutsQ ? L.cutsLine(stats.cutsQ) : L.cuts(stats.cuts);
   // An explanation stays up at least 1 s, so as not to flicker between plans.
   const now = plan && plan.why && stats.arrived == null && t < plan.why.tb ? plan.why : null;
   if (now) { lastWhy = now; whyUntil = Math.max(now.tb, t + 1); }
