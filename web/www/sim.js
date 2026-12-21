@@ -129,6 +129,28 @@ let lastWhy = null, whyUntil = -1;
 // space between them, unless ?untold. ?facenoise=D errs each person's
 // facing by up to D degrees, as a body-pose estimate would.
 let groups = [], tellGroups = false, found = [];
+// Conversations among the people in sight: two standing people within
+// 3.5 m who each face within 60 degrees of the other are talking; those
+// linked so are one group, its space centred among them, as wide as they
+// stand from its centre.
+function findGroups(on) {
+  const noise = Number(Q.get("facenoise") || 0) * Math.PI / 180;
+  const st = on.filter((p) => !p.v && p.face != null);
+  const face = st.map((p, i) => p.face + noise * Math.sin(12.9898 * (i + 1) * 78.233));
+  const link = st.map((_, i) => i);
+  const root = (i) => (link[i] === i ? i : (link[i] = root(link[i])));
+  const off = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+  for (let i = 0; i < st.length; i++) for (let j = i + 1; j < st.length; j++) {
+    const dx = st[j].x - st[i].x, dy = st[j].y - st[i].y, ang = Math.atan2(dy, dx);
+    if (Math.hypot(dx, dy) < 3.5 && off(face[i] - ang) < Math.PI / 3 && off(face[j] - ang - Math.PI) < Math.PI / 3) link[root(i)] = root(j);
+  }
+  const by = new Map();
+  st.forEach((p, i) => { const r = root(i); if (!by.has(r)) by.set(r, []); by.get(r).push(p); });
+  return [...by.values()].filter((g) => g.length > 1).map((g) => {
+    const cx = g.reduce((a, p) => a + p.x, 0) / g.length, cy = g.reduce((a, p) => a + p.y, 0) / g.length;
+    return [cx, cy, g.reduce((a, p) => a + Math.hypot(p.x - cx, p.y - cy), 0) / g.length];
+  });
+}
 // People standing in a queue: [x0, y0, x1, y1], its front to its back,
 // drawn on the floor; going between them is counted. The forecast planner
 // finds them (tellQueues) from who stands in sight and which way they
