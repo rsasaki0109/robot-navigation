@@ -118,9 +118,11 @@ let meet = null;
 // The explanation on show (see explain) and till when.
 let lastWhy = null, whyUntil = -1;
 // People standing together talking: [x, y, r] of the space they face into,
-// drawn on the floor; going through it is counted. Neither planner is told
-// about groups.
-let groups = [];
+// drawn on the floor; going through it is counted. In "People talking in
+// groups" neither planner is told about them; in "A pair talking across
+// the way" the forecast planner is (tellGroups), as a still disc on the
+// space between them, unless ?untold.
+let groups = [], tellGroups = false;
 // Blind doorways: both planners are sent only the people in sight (a
 // clear line at 1 m up), as sensors would see them. Each lane is a way
 // someone may step out, [deep x, y, mouth x, y]. While part of a lane is
@@ -431,6 +433,25 @@ const SCENES = {
       return { shape: "round", start: [1.0, 4.2, 0], goal: [13.0, 4.2, null], groups };
     },
   },
+  talk: {
+    floor: "wood",
+    label: JA ? "通路をはさんで立ち話" : "A pair talking across the way",
+    build() {
+      border();
+      // Two talking across the robot's way, 2.6 m apart, and three
+      // further on, wide apart: room to go between them, as a costmap
+      // (and a forecast of where people are) sees it.
+      const stand = (x, y) => person(x, y, x, y, 0, 0);
+      const ring3 = [30, 150, 270].map((a) => stand(9.6 + 1.4 * Math.cos((a * Math.PI) / 180), 4.0 + 1.4 * Math.sin((a * Math.PI) / 180)));
+      people = [
+        stand(5.0, 2.9), stand(5.0, 5.5), ...ring3,
+        person(2.8, 7.2, 2.8, 0.8, 0.8, 0.3), person(7.3, 0.8, 7.3, 7.2, 0.9, 0.1), person(12.8, 7.2, 12.8, 0.8, 0.8, 0.5),
+      ];
+      const groups = [[5.0, 4.2, 1.3], [9.6, 4.0, 1.4]];
+      people.slice(0, 5).forEach((p, n) => { const [gx, gy] = groups[n < 2 ? 0 : 1]; p.face = Math.atan2(gy - p.y, gx - p.x); });
+      return { shape: "round", start: [1.0, 4.2, 0], goal: [13.0, 4.2, null], groups, tellGroups: true };
+    },
+  },
   autodoor: {
     floor: "tiles",
     label: JA ? "時間で開く自動ドア" : "A door on a timer",
@@ -553,6 +574,7 @@ function loadScene(name) {
   posture = !!s.posture;
   meet = s.meet ?? null;
   groups = s.groups || [];
+  tellGroups = !!s.tellGroups && !Q.has("untold");
   blind = s.blind || [];
   door = !!s.door;
   buildGroups();
@@ -977,6 +999,11 @@ function requestPlan() {
     }
   } else if (door) for (const [dx, dy] of doorDiscs(tr + lead)) {
     sent.push([dx, dy, 0, 0, DOOR.r, TOP]);
+    if (aside) offsets.push([0, 0, 0, 0]);
+  }
+  // Told where people stand talking: the space between them, still.
+  if (forecastOn && tellGroups) for (const [gx, gy, gr] of groups) {
+    sent.push([gx, gy, 0, 0, 0.6 * gr, TOP]);
     if (aside) offsets.push([0, 0, 0, 0]);
   }
   // And when there is none even then, the least risky move, however
