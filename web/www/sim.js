@@ -120,9 +120,33 @@ let lastWhy = null, whyUntil = -1;
 // People standing together talking: [x, y, r] of the space they face into,
 // drawn on the floor; going through it is counted. In "People talking in
 // groups" neither planner is told about them; in "A pair talking across
-// the way" the forecast planner is (tellGroups), as a still disc on the
-// space between them, unless ?untold.
-let groups = [], tellGroups = false;
+// the way" the forecast planner finds them (tellGroups) from who stands
+// in sight and which way they face, and plans round a still disc on the
+// space between them, unless ?untold. ?facenoise=D errs each person's
+// facing by up to D degrees, as a body-pose estimate would.
+let groups = [], tellGroups = false, found = [];
+// Conversations among the people in sight: two standing people within
+// 3.5 m who each face within 60 degrees of the other are talking; those
+// linked so are one group, its space centred among them, as wide as they
+// stand from its centre.
+function findGroups(on) {
+  const noise = Number(Q.get("facenoise") || 0) * Math.PI / 180;
+  const st = on.filter((p) => !p.v && p.face != null);
+  const face = st.map((p, i) => p.face + noise * Math.sin(12.9898 * (i + 1) * 78.233));
+  const link = st.map((_, i) => i);
+  const root = (i) => (link[i] === i ? i : (link[i] = root(link[i])));
+  const off = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+  for (let i = 0; i < st.length; i++) for (let j = i + 1; j < st.length; j++) {
+    const dx = st[j].x - st[i].x, dy = st[j].y - st[i].y, ang = Math.atan2(dy, dx);
+    if (Math.hypot(dx, dy) < 3.5 && off(face[i] - ang) < Math.PI / 3 && off(face[j] - ang - Math.PI) < Math.PI / 3) link[root(i)] = root(j);
+  }
+  const by = new Map();
+  st.forEach((p, i) => { const r = root(i); if (!by.has(r)) by.set(r, []); by.get(r).push(p); });
+  return [...by.values()].filter((g) => g.length > 1).map((g) => {
+    const cx = g.reduce((a, p) => a + p.x, 0) / g.length, cy = g.reduce((a, p) => a + p.y, 0) / g.length;
+    return [cx, cy, g.reduce((a, p) => a + Math.hypot(p.x - cx, p.y - cy), 0) / g.length];
+  });
+}
 // Blind doorways: both planners are sent only the people in sight (a
 // clear line at 1 m up), as sensors would see them. Each lane is a way
 // someone may step out, [deep x, y, mouth x, y]. While part of a lane is
@@ -575,6 +599,8 @@ function loadScene(name) {
   meet = s.meet ?? null;
   groups = s.groups || [];
   tellGroups = !!s.tellGroups && !Q.has("untold");
+  found = [];
+  drawFound();
   blind = s.blind || [];
   door = !!s.door;
   buildGroups();
@@ -1001,8 +1027,11 @@ function requestPlan() {
     sent.push([dx, dy, 0, 0, DOOR.r, TOP]);
     if (aside) offsets.push([0, 0, 0, 0]);
   }
-  // Told where people stand talking: the space between them, still.
-  if (forecastOn && tellGroups) for (const [gx, gy, gr] of groups) {
+  // Where people stand talking, found from those in sight: the space
+  // between them, still.
+  found = forecastOn && tellGroups ? findGroups(on) : [];
+  drawFound();
+  for (const [gx, gy, gr] of found) {
     sent.push([gx, gy, 0, 0, 0.6 * gr, TOP]);
     if (aside) offsets.push([0, 0, 0, 0]);
   }
@@ -1749,6 +1778,19 @@ function buildGroups() {
       new THREE.MeshBasicMaterial({ color: css("--person"), transparent: true, opacity: 0.22, depthWrite: false }));
     d.position.copy(V(x, y, 0.004));
     groupGroup.add(d);
+  }
+}
+// The conversations the planner found: a ring round each space it keeps
+// out of.
+const foundGroup = new THREE.Group();
+scene.add(foundGroup);
+function drawFound() {
+  clearGroup(foundGroup);
+  for (const [x, y, r] of found) {
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.6 * r - 0.03, 0.6 * r, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: css("--robot"), transparent: true, opacity: 0.8, depthWrite: false }));
+    m.position.copy(V(x, y, 0.006));
+    foundGroup.add(m);
   }
 }
 function layerMaterials() {
