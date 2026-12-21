@@ -130,9 +130,32 @@ let lastWhy = null, whyUntil = -1;
 // facing by up to D degrees, as a body-pose estimate would.
 let groups = [], tellGroups = false, found = [];
 // People standing in a queue: [x0, y0, x1, y1], its front to its back,
-// drawn on the floor; going between them is counted. Neither planner is
-// told about it.
-let queues = [];
+// drawn on the floor; going between them is counted. The forecast planner
+// finds them (tellQueues) from who stands in sight and which way they
+// face, and plans round still discs in the gaps between them, unless
+// ?untold. ?facenoise=D errs each person's facing as for conversations.
+let queues = [], tellQueues = false, foundQ = [];
+// Queues among the people in sight: two standing people within 1.8 m who
+// face within 30 degrees of the same way, one within 30 degrees of
+// straight behind the other, are in line; those linked so are one queue,
+// of three or more. Returns each as its people front to back.
+function findQueues(on) {
+  const noise = Number(Q.get("facenoise") || 0) * Math.PI / 180;
+  const st = on.filter((p) => !p.v && p.face != null).map((p, i) => ({ p, face: p.face + noise * Math.sin(12.9898 * (i + 1) * 78.233) }));
+  const link = st.map((_, i) => i);
+  const root = (i) => (link[i] === i ? i : (link[i] = root(link[i])));
+  const off = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+  for (let i = 0; i < st.length; i++) for (let j = i + 1; j < st.length; j++) {
+    const a = st[i], b = st[j], dx = b.p.x - a.p.x, dy = b.p.y - a.p.y, ang = Math.atan2(dy, dx);
+    if (Math.hypot(dx, dy) < 1.8 && off(a.face - b.face) < Math.PI / 6 && (off(ang - a.face) < Math.PI / 6 || off(ang - a.face - Math.PI) < Math.PI / 6)) link[root(i)] = root(j);
+  }
+  const by = new Map();
+  st.forEach(({ p }, i) => { const r = root(i); if (!by.has(r)) by.set(r, []); by.get(r).push(p); });
+  return [...by.values()].filter((q) => q.length > 2).map((q) => {
+    const ux = Math.cos(q[0].face), uy = Math.sin(q[0].face);
+    return q.sort((a, b) => b.x * ux + b.y * uy - (a.x * ux + a.y * uy));
+  });
+}
 // Blind doorways: both planners are sent only the people in sight (a
 // clear line at 1 m up), as sensors would see them. Each lane is a way
 // someone may step out, [deep x, y, mouth x, y]. While part of a lane is
@@ -469,7 +492,7 @@ const SCENES = {
       border();
       // A counter at the top, and four people queuing down from it across
       // the robot's way, 1.3 m apart: room to go between them, as a
-      // costmap sees it. Neither planner is told it is a queue.
+      // costmap sees it. The forecast side finds the queue (?untold: not).
       prop("counter", 5.6, 7.2, 8.4, H - 0.1, 1.1);
       const stand = (x, y) => person(x, y, x, y, 0, 0);
       const line = [6.6, 5.3, 4.0, 2.7].map((y) => stand(7.0, y));
@@ -479,7 +502,7 @@ const SCENES = {
         ...line,
         person(2.8, 7.2, 2.8, 0.8, 0.8, (0.3 + ph) % 1), person(11.2, 0.8, 11.2, 7.2, 0.9, (0.1 + ph) % 1), person(12.8, 6.6, 9.0, 6.6, 0.7, (0.5 + ph) % 1),
       ];
-      return { shape: "round", start: [1.0, 4.6, 0], goal: [13.0, 4.6, null], queues: [[7.0, 6.6, 7.0, 2.7]] };
+      return { shape: "round", start: [1.0, 4.6, 0], goal: [13.0, 4.6, null], queues: [[7.0, 6.6, 7.0, 2.7]], tellQueues: true };
     },
   },
   autodoor: {
@@ -651,6 +674,8 @@ function loadScene(name) {
   groups = s.groups || [];
   tellGroups = !!s.tellGroups && !Q.has("untold");
   queues = s.queues || [];
+  tellQueues = !!s.tellQueues && !Q.has("untold");
+  foundQ = [];
   found = [];
   drawFound();
   blind = s.blind || [];
@@ -1108,7 +1133,16 @@ function requestPlan() {
   // Where people stand talking, found from those in sight: the space
   // between them, still.
   found = forecastOn && tellGroups ? findGroups(on) : [];
+  // A queue found the same way: still discs in the gaps along it.
+  foundQ = forecastOn && tellQueues ? findQueues(on) : [];
   drawFound();
+  for (const q of foundQ)
+    for (let k = 0; k + 1 < q.length; k++) {
+      const a = q[k], b = q[k + 1], gap = Math.hypot(b.x - a.x, b.y - a.y) - a.r - b.r;
+      if (gap <= 0) continue;
+      sent.push([(a.x + b.x) / 2, (a.y + b.y) / 2, 0, 0, gap / 2 + 0.05, TOP]);
+      if (aside) offsets.push([0, 0, 0, 0]);
+    }
   for (const [gx, gy, gr] of found) {
     sent.push([gx, gy, 0, 0, 0.6 * gr, TOP]);
     if (aside) offsets.push([0, 0, 0, 0]);
@@ -1884,6 +1918,14 @@ const foundGroup = new THREE.Group();
 scene.add(foundGroup);
 function drawFound() {
   clearGroup(foundGroup);
+  // A queue it found: an outline round it, 0.5 m out from its people.
+  for (const q of foundQ) {
+    const a = q[0], b = q[q.length - 1], len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, o = 0.5;
+    const c = [[-o, -o], [len + o, -o], [len + o, o], [-o, o]].map(([s, n]) => V(a.x + ux * s - uy * n, a.y + uy * s + ux * n, 0.02));
+    foundGroup.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(c),
+      new THREE.LineBasicMaterial({ color: css("--robot"), transparent: true, opacity: 0.9 })));
+  }
   for (const [x, y, r] of found) {
     const m = new THREE.Mesh(new THREE.RingGeometry(0.6 * r - 0.03, 0.6 * r, 48).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: css("--robot"), transparent: true, opacity: 0.8, depthWrite: false }));
