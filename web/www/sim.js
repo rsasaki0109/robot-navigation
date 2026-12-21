@@ -557,13 +557,14 @@ const SCENES = {
       border();
       // A 3 m corridor with people walking both ways, keeping right: a
       // stream going the robot's way along the bottom and one coming at
-      // it along the top, round and round.
+      // it along the top, in at a doorway at one end and out at the other.
       box(1.6, 2.4, 12.4, 2.5); box(1.6, 5.5, 12.4, 5.6);
       for (const x of [1.5, 12.4]) { box(x, 0.1, x + 0.1, 2.5); box(x, 5.5, x + 0.1, H - 0.1); }
-      const ring = [[1.1, 3.3], [12.9, 3.3], [12.9, 4.7], [1.1, 4.7]], n = Number(Q.get("fn") || 6);
-      const v = Number(Q.get("fv") || 0.9);
-      const ph = Number(Q.get("fph") || 0);
-      people = Array.from({ length: n }, (_, k) => walker(ring, v, (k + 0.5 + ph) / n));
+      box(0, 2.7, 0.1, 5.3, TOP, 0); box(W - 0.1, 2.7, W, 5.3, TOP, 0);
+      const n = Number(Q.get("fn") || 4), v = Number(Q.get("fv") || 0.9), ph = Number(Q.get("fph") || 0);
+      const lane = (y, x0, x1, k) => walker([[x0, y], [x1, y]], v, (k + ph) / n, true);
+      people = [];
+      for (let k = 0; k < n; k++) people.push(lane(3.3, -0.6, W + 0.6, k), lane(4.7, W + 0.6, -0.6, k + 0.5));
       return { shape: "round", start: [0.8, 7.0, 0], goal: [13.2, 7.0, null] };
     },
   },
@@ -905,19 +906,21 @@ function busiest(d) {
 
 // Someone who walks round and round a closed loop of points (a stream
 // of people both ways along a corridor, say).
+// An open one (`open`) is walked from its first point to its last, and
+// then from the first again (in at one door, out at another).
 function ringAt(p, s) {
-  const r = p.ring, n = r.length;
+  const r = p.ring, n = p.open ? r.length - 1 : r.length;
   let d = (((s % 1) + 1) % 1) * p.ringLen;
   for (let i = 0; i < n; i++) {
-    const a = r[i], b = r[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const a = r[i], b = r[(i + 1) % r.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (d <= l || i === n - 1) { const u = Math.min(1, d / l); return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, (b[0] - a[0]) / l, (b[1] - a[1]) / l]; }
     d -= l;
   }
 }
-function walker(ring, v, phase) {
+function walker(ring, v, phase, open = false) {
   let len = 0;
-  for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; len += Math.hypot(b[0] - a[0], b[1] - a[1]); }
-  return { ...person(ring[0][0], ring[0][1], ring[1][0], ring[1][1], v, phase), ring, ringLen: len };
+  for (let i = 0; i < (open ? ring.length - 1 : ring.length); i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; len += Math.hypot(b[0] - a[0], b[1] - a[1]); }
+  return { ...person(ring[0][0], ring[0][1], ring[1][0], ring[1][1], v, phase), ring, ringLen: len, open };
 }
 
 function place(p) {
