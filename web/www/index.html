@@ -32,6 +32,10 @@
       <li><b>Beyond flat</b><span>stairs, crouching, flying over heads, robots taking turns</span></li>
     </ul>
   </header>
+  <figure class="top">
+    <video autoplay muted loop playsinline controls preload="auto" poster="seven_more.jpg" src="seven_more.mp4" aria-label="Seven scenes, one above the other: planning for where people will be on top, seeing them where they are now below: meeting someone walking, people talking in groups, a pair talking across the way, a door on a timer, a person who may turn either way at a crossroads, blind doorways, and blind corners"></video>
+    <figcaption>Seven things a costmap cannot do (85 s, twice the speed). The same planner and people: on top it plans for where people will be, below it sees them only where they are now, as a costmap does. One run each, in simulation; where it is close is at the end, and every number is on the <a href="compare.html">side-by-side page</a>. <a href="seven_more_vertical.mp4">Upright cut for phones</a>.</figcaption>
+  </figure>
   <div class="picks" role="group" aria-label="Scenes">
     <button data-pick="loft">Stairs to a loft</button>
     <button data-pick="lobby">Crowded lobby</button>
@@ -121,10 +125,6 @@
     <figure class="real">
       <video controls muted playsinline preload="none" poster="beyond_flat.jpg" src="beyond_flat.mp4" aria-label="Three scenes side by side, this planner on the left and a costmap's view on the right: a quadruped up stairs to a loft, four robots through one door, and a quadruped crouching under low tables"></video>
       <figcaption>What a flat costmap cannot plan (71 s): stairs to a loft, four robots through one door, crouching under 0.5 m tables. Left this planner, right the same planner with a costmap's view; one run each, the numbers in the video. Scenes where the costmap view does as well are on the <a href="compare.html">side-by-side page</a>.</figcaption>
-    </figure>
-    <figure class="real">
-      <video controls muted playsinline preload="none" poster="seven_more.jpg" src="seven_more.mp4" aria-label="Seven scenes, one above the other: planning for where people will be on top, seeing them where they are now below: meeting someone walking, people talking in groups, a pair talking across the way, a door on a timer, a person who may turn either way at a crossroads, blind doorways, and blind corners"></video>
-      <figcaption>Seven more things a costmap cannot do (85 s, twice the speed): meet someone walking (5.4 s against 11.5 s), go round people talking (0 contacts against 2), find two people talking across the way and go round them (0 cuts against 2), take the long way before a door shuts (14.5 s against 15.9 s), forecast each way someone may turn (0 contacts against 2), slow down at doorways it cannot see through (0 contacts against 1), make way for someone coming round a blind corner (no contact in 30 timings, against 18). One run each; the end card says where it is close: forecasting one way only also gets through the crossroads, not looking for conversations it walks between the pair too, without slowing the doorways go by at 0.14 m, and at the corners slowing bought nothing but time. <a href="seven_more_vertical.mp4">Upright cut for phones</a>.</figcaption>
     </figure>
     <p class="hint">Where it is not ahead: nothing has run on a real robot yet; every number is simulation on recorded people. In CrowdBot's dense market it is not significantly better than a Nav2-style navigator (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and with people walking in Nav2's own Gazebo world, Nav2 did better. Details and every number: <a href="https://github.com/rsasaki0109/robot-autonomy#readme">robot-autonomy</a>.</p>
   </section>
