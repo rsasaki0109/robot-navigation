@@ -550,6 +550,23 @@ const SCENES = {
       };
     },
   },
+  flow: {
+    floor: "tiles",
+    label: JA ? "対面通行の廊下" : "Two-way foot traffic",
+    build() {
+      border();
+      // A 3 m corridor with people walking both ways, keeping right: a
+      // stream going the robot's way along the bottom and one coming at
+      // it along the top, round and round.
+      box(1.6, 2.4, 12.4, 2.5); box(1.6, 5.5, 12.4, 5.6);
+      for (const x of [1.5, 12.4]) { box(x, 0.1, x + 0.1, 2.5); box(x, 5.5, x + 0.1, H - 0.1); }
+      const ring = [[1.1, 3.3], [12.9, 3.3], [12.9, 4.7], [1.1, 4.7]], n = Number(Q.get("fn") || 6);
+      const v = Number(Q.get("fv") || 0.9);
+      const ph = Number(Q.get("fph") || 0);
+      people = Array.from({ length: n }, (_, k) => walker(ring, v, (k + 0.5 + ph) / n));
+      return { shape: "round", start: [0.8, 7.0, 0], goal: [13.2, 7.0, null] };
+    },
+  },
   bays: {
     floor: "vinyl",
     label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
@@ -886,7 +903,29 @@ function busiest(d) {
   return at * d.dt;
 }
 
+// Someone who walks round and round a closed loop of points (a stream
+// of people both ways along a corridor, say).
+function ringAt(p, s) {
+  const r = p.ring, n = r.length;
+  let d = (((s % 1) + 1) % 1) * p.ringLen;
+  for (let i = 0; i < n; i++) {
+    const a = r[i], b = r[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (d <= l || i === n - 1) { const u = Math.min(1, d / l); return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, (b[0] - a[0]) / l, (b[1] - a[1]) / l]; }
+    d -= l;
+  }
+}
+function walker(ring, v, phase) {
+  let len = 0;
+  for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; len += Math.hypot(b[0] - a[0], b[1] - a[1]); }
+  return { ...person(ring[0][0], ring[0][1], ring[1][0], ring[1][1], v, phase), ring, ringLen: len };
+}
+
 function place(p) {
+  if (p.ring) {
+    const [x, y, ux, uy] = ringAt(p, p.s);
+    p.x = x; p.y = y; p.wx = p.v * ux; p.wy = p.v * uy; p.vx = p.wx; p.vy = p.wy;
+    return;
+  }
   if (p.poly) {
     const [x, y, ux, uy, left] = polyAt(p, p.s);
     const moving = p.wait <= 0 && !p.standing;
@@ -922,6 +961,7 @@ function stepPeople(dt) {
   const reach = Number($("react").value);
   for (const p of people) {
     if (p.rec) { recorded(p, dt); continue; }
+    if (p.ring) { p.s += (p.v * dt) / p.ringLen; place(p); continue; }
     const len = p.poly
       ? Math.hypot(p.poly[1][0] - p.poly[0][0], p.poly[1][1] - p.poly[0][1]) + Math.hypot(p.poly[2][0] - p.poly[1][0], p.poly[2][1] - p.poly[1][1])
       : Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) || 1;
