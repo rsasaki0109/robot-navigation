@@ -1139,8 +1139,11 @@ function requestPlan() {
   for (const q of foundQ)
     for (let k = 0; k + 1 < q.length; k++) {
       const a = q[k], b = q[k + 1], gap = Math.hypot(b.x - a.x, b.y - a.y) - a.r - b.r;
-      if (gap <= 0) continue;
-      sent.push([(a.x + b.x) / 2, (a.y + b.y) / 2, 0, 0, gap / 2 + 0.05, TOP]);
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, r = gap / 2 + 0.05;
+      // Not one the robot is already in (found late): it would have no
+      // way out.
+      if (gap <= 0 || Math.hypot(robot.x - mx, robot.y - my) < r + shape.radius) continue;
+      sent.push([mx, my, 0, 0, r, TOP]);
       if (aside) offsets.push([0, 0, 0, 0]);
     }
   for (const [gx, gy, gr] of found) {
