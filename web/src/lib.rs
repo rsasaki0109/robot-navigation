@@ -16,7 +16,9 @@
 //!   who step aside for the robot), "offsets": [[x, y, vx, vy]] (each
 //!   person's offset off the path they are forecast on, with "aside"),
 //!   "max_risk" (the highest collision probability the least-risk plan
-//!   may go through when there is no safe one; 0.5 if absent)}`; returns `(ptr << 32) | len` of `{"plan": [[t, x, y,
+//!   may go through when there is no safe one; 0.5 if absent), "keep_out":
+//!   [[x0, y0, x1, y1, half width]] (strips to stay out of as of walls: a
+//!   queue of people)}`; returns `(ptr << 32) | len` of `{"plan": [[t, x, y,
 //!   z]], "facing": [rad], "aim": [x, y]}` or `{"error": "..."}`, which the
 //!   page reads and then frees with `dealloc`.
 //! - `set_ground(ptr, len)`: `{"width", "height", "cell", "origin": [x, y],
@@ -54,12 +56,17 @@ const AHEAD_M: f64 = 4.0;
 /// in cells, the height that must be clear (bits).
 type RouteKey = (usize, usize, i64, u64);
 
+/// The strips filled in, and the map with them.
+type Kept = (Vec<[f64; 5]>, Arc<VoxelGrid>);
+
 thread_local! {
     static MAP: RefCell<Option<Arc<VoxelGrid>>> = const { RefCell::new(None) };
     static GROUND: RefCell<Option<Arc<HeightField>>> = const { RefCell::new(None) };
     /// Distances to the goal around the walls: (map, goal cell, clearance
     /// in cells) they are for, and one per cell (infinite: no way).
     static ROUTE: RefCell<Option<(RouteKey, Vec<f64>)>> = const { RefCell::new(None) };
+    /// The map with the last query's strips to keep out of filled in.
+    static KEPT: RefCell<Option<Kept>> = const { RefCell::new(None) };
 }
 
 #[derive(Deserialize)]
@@ -133,6 +140,10 @@ struct PlanIn {
     paths_radius: Option<f64>,
     #[serde(default)]
     paths_sigma: Option<f64>,
+    /// Strips to stay out of as of walls, `[x0, y0, x1, y1, half width]`:
+    /// a queue of people. In the route to the aim as in the plan.
+    #[serde(default)]
+    keep_out: Vec<[f64; 5]>,
     /// Ways each person may go, by index (none: on at their velocity):
     /// `[probability, after s, vx, vy]` each, walking on at their velocity
     /// for that long and then at the new one (someone who may turn either
@@ -201,6 +212,7 @@ pub unsafe extern "C" fn set_map(ptr: *const u8, len: usize) -> u32 {
     }
     MAP.with(|map| *map.borrow_mut() = Some(Arc::new(grid)));
     ROUTE.with(|r| *r.borrow_mut() = None);
+    KEPT.with(|k| *k.borrow_mut() = None);
     0
 }
 
@@ -297,6 +309,7 @@ fn answer_one(q: &PlanIn) -> Value {
     if q.goal.len() < 2 {
         return json!({ "error": "goal needs x and y" });
     }
+    let map = kept_out(map, &q.keep_out);
     // Clearance for the route: the robot's radius, or its outline's
     // inscribed one (the outline itself is checked by the planner).
     let clear_m = q.footprint.as_ref().map_or(q.radius, |points_m| {
@@ -325,6 +338,43 @@ fn answer_one(q: &PlanIn) -> Value {
         Some(e) if aim.is_some() && e.contains("goal is blocked") => plan_via(q, &map, None),
         _ => reply,
     }
+}
+
+/// The map with the strips filled from the floor up, kept until they
+/// change. Another map: the route's distances are for the old one.
+fn kept_out(map: Arc<VoxelGrid>, strips: &[[f64; 5]]) -> Arc<VoxelGrid> {
+    let same = KEPT.with(|k| {
+        let k = k.borrow();
+        k.as_ref()
+            .filter(|(s, _)| s == strips)
+            .map(|(_, m)| m.clone())
+    });
+    if let Some(kept) = same {
+        return kept;
+    }
+    ROUTE.with(|r| *r.borrow_mut() = None);
+    let mut grid = map;
+    if !strips.is_empty() {
+        let g = Arc::make_mut(&mut grid);
+        let [w, h, d] = g.dims();
+        for j in 0..h {
+            for i in 0..w {
+                let c = g.cell_center([i, j, 0]).truncate();
+                let inside = strips.iter().any(|&[x0, y0, x1, y1, half_m]| {
+                    let (a, b) = (DVec2::new(x0, y0), DVec2::new(x1, y1));
+                    let u = (c - a).dot(b - a) / (b - a).length_squared().max(1e-9);
+                    c.distance(a + (b - a) * u.clamp(0.0, 1.0)) <= half_m
+                });
+                if inside {
+                    for k in 0..d {
+                        g.set_occupied_cell([i, j, k], true);
+                    }
+                }
+            }
+        }
+    }
+    KEPT.with(|k| *k.borrow_mut() = Some((strips.to_vec(), grid.clone())));
+    grid
 }
 
 /// A flyer's height at a waypoint: its own, or, where that is blocked
@@ -579,12 +629,7 @@ fn waypoint(
     };
     let (s, g) = (at(start)?, at(goal)?);
     let reach = (clear_m / cell).ceil() as i64;
-    let key = (
-        MAP.with(|m| m.borrow().as_ref().map_or(0, |m| Arc::as_ptr(m) as usize)),
-        g,
-        reach,
-        tall_m.to_bits(),
-    );
+    let key = (std::ptr::from_ref(map) as usize, g, reach, tall_m.to_bits());
     let dist = ROUTE.with(|r| {
         let mut r = r.borrow_mut();
         if r.as_ref().is_none_or(|(k, _)| *k != key) {

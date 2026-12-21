@@ -154,9 +154,10 @@ function findGroups(on) {
 // People standing in a queue: [x0, y0, x1, y1], its front to its back,
 // drawn on the floor; going between them is counted. The forecast planner
 // finds them (tellQueues) from who stands in sight and which way they
-// face, and plans round still discs in the gaps between them, unless
+// face, and stays out of the strip they stand in as of a wall, unless
 // ?untold. ?facenoise=D errs each person's facing as for conversations.
 let queues = [], tellQueues = false, foundQ = [];
+const QUEUE_HALF_M = 0.3;
 // Queues among the people in sight: two standing people within 1.8 m who
 // face within 30 degrees of the same way, one within 30 degrees of
 // straight behind the other, are in line; those linked so are one queue,
@@ -1155,19 +1156,16 @@ function requestPlan() {
   // Where people stand talking, found from those in sight: the space
   // between them, still.
   found = forecastOn && tellGroups ? findGroups(on) : [];
-  // A queue found the same way: still discs in the gaps along it.
+  // A queue found the same way: a strip along it to stay out of as of a
+  // wall. Not one the robot is already in: it would have no way out.
   foundQ = forecastOn && tellQueues ? findQueues(on) : [];
   drawFound();
-  for (const q of foundQ)
-    for (let k = 0; k + 1 < q.length; k++) {
-      const a = q[k], b = q[k + 1], gap = Math.hypot(b.x - a.x, b.y - a.y) - a.r - b.r;
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, r = gap / 2 + 0.05;
-      // Not one the robot is already in (found late): it would have no
-      // way out.
-      if (gap <= 0 || Math.hypot(robot.x - mx, robot.y - my) < r + shape.radius) continue;
-      sent.push([mx, my, 0, 0, r, TOP]);
-      if (aside) offsets.push([0, 0, 0, 0]);
-    }
+  const keepOut = foundQ.map((q) => [q[0].x, q[0].y, q[q.length - 1].x, q[q.length - 1].y, QUEUE_HALF_M])
+    .filter(([x0, y0, x1, y1, r]) => {
+      const dx = x1 - x0, dy = y1 - y0;
+      const u = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(x0 + u * dx - x, y0 + u * dy - y) > r + shape.radius + 0.1;
+    });
   for (const [gx, gy, gr] of found) {
     sent.push([gx, gy, 0, 0, 0.6 * gr, TOP]);
     if (aside) offsets.push([0, 0, 0, 0]);
@@ -1194,6 +1192,7 @@ function requestPlan() {
       }) : undefined,
       team_static: !forecastOn,
       paths: doorPaths.length ? doorPaths : undefined,
+      keep_out: keepOut,
       // Someone short of a junction: each way they might take there.
       people_modes: forecastOn && !Q.has("oneway") && on.some((p) => p.turnIn != null)
         ? on.map((p) => (p.turnIn != null ? p.ways.map(([ux, uy]) => [1 / p.ways.length, p.turnIn, p.v * ux, p.v * uy]) : []))
