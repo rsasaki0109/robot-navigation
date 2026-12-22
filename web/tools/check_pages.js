@@ -12,7 +12,7 @@ const http = require("http"), fs = require("fs"), path = require("path");
 const { chromium } = require("playwright");
 
 const root = path.resolve(process.argv[2] || "web/www");
-const CLAIMS = ["meet", "groups", "talk", "autodoor", "turn", "blind", "corner", "flow", "queue", "lift"];
+const CLAIMS = ["meet", "groups", "talk", "autodoor", "turn", "blind", "corner", "flow", "queue", "lift", "gap"];
 // By design: on a costmap's one floor the stairs to the loft are walls.
 const NO_WAY = { "loft now": "goal is blocked" };
 const only = new RegExp(process.argv[3] || "");

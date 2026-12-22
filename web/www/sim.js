@@ -652,6 +652,23 @@ const SCENES = {
       return { shape: "round", start: [0.8, 7.0, 0], goal: [13.2, 7.0, null] };
     },
   },
+  gap: {
+    floor: "tiles",
+    label: JA ? "人通りの切れ目で渡る" : "Crossing a busy walkway",
+    build() {
+      border();
+      // A walkway 3 m wide across the robot's way, open to it for 2.4 m.
+      // People come along it in bunches, up the left and down the right,
+      // with a break after each bunch.
+      for (const x of [5.4, 8.5]) { box(x, 0.1, x + 0.1, 2.8); box(x, 5.2, x + 0.1, H - 0.1); }
+      for (const y of [0, H - 0.1]) box(5.7, y, 8.3, y + 0.1, TOP, 0);
+      const n = Number(Q.get("gn") || 4), v = Number(Q.get("gv") || 1.1), ph = Number(Q.get("gph") || 0);
+      const lane = (x, y0, y1, k, off) => walker([[x, y0], [x, y1]], v, (((off + ph - 0.13 * k) % 1) + 1) % 1, true);
+      people = [];
+      for (let k = 0; k < n; k++) people.push(lane(6.3, -0.6, H + 0.6, k, 0), lane(7.7, H + 0.6, -0.6, k, 0.1));
+      return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null] };
+    },
+  },
   bays: {
     floor: "vinyl",
     label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
