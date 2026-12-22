@@ -5,7 +5,7 @@ flat map of where people are now; this planner searches space and time. It
 waits for a gap, lets people pass, climbs stairs, crouches under tables and
 lets robots take turns.
 
-<p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/"><img src="docs/media/og.jpg" width="100%" alt="The live browser demo: a quadruped climbing stairs to a loft among people, beside the claim: 3 collisions where real Nav2 has 54 on 197 recorded crowd crossings"></a></p>
+<p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/"><img src="docs/media/og.jpg" width="100%" alt="The live browser demo: a robot at a busy walkway, planning for where people will be (0 contacts) above, seeing them only where they are now (contact) below, beside the claim: 3 collisions where real Nav2 has 54 on 197 recorded crowd crossings"></a></p>
 
 | **3 vs 54** | **0.5 % vs 26 %** | **Beyond flat** |
 |:--|:--|:--|
