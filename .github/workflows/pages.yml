@@ -31,6 +31,15 @@ jobs:
           mkdir -p _site
           cp web/www/* _site/
           cp web/target/wasm32-unknown-unknown/release/robot_navigation_web.wasm _site/nav.wasm
+      # Every scene and page in a browser, before any of it is published.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium
+          node web/tools/check_pages.js _site
+        timeout-minutes: 15
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
