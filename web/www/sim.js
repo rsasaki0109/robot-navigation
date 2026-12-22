@@ -669,6 +669,21 @@ const SCENES = {
       return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null] };
     },
   },
+  hurry: {
+    floor: "tiles",
+    label: JA ? "後ろから急いで来る人" : "Someone in a hurry behind",
+    build() {
+      border();
+      // A corridor the robot goes along, and someone in a hurry along the
+      // middle of it the same way, 1.7 m/s to its 1: in at a doorway
+      // behind it `late` s after the start, and out at the other end.
+      const w = Number(Q.get("hw") || 2.2), v = Number(Q.get("hv") || 1.7), late = Number(Q.get("late") || 0.5);
+      box(0.1, 4 - w / 2 - 0.1, 11.5, 4 - w / 2); box(0.1, 4 + w / 2, 11.5, 4 + w / 2 + 0.1);
+      for (const x of [0, W - 0.1]) box(x, 3.3, x + 0.1, 4.7, TOP, 0);
+      people = [walker([[-0.6, 4], [W + 0.6, 4]], v, (1 - (late * v) / (W + 1.2)) % 1, true)];
+      return { shape: "round", start: [2.6, 4.0, 0], goal: [13.0, 6.8, null] };
+    },
+  },
   bays: {
     floor: "vinyl",
     label: JA ? "長いロボットと狭い区画" : "Long robot, narrow bays",
