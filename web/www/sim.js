@@ -215,10 +215,16 @@ function blindCap(x, y, vmax) {
 // (y 3 to 5) that slides down into the wall. Open till 4.5 s, closed from
 // 5.5 s to 15 s, open again from 16 s; every 24 s.
 let door = false;
-const DOOR = { x: 7.0, y0: 3.0, len: 2.0, r: 0.15 };
+// (s: how open it is that far into its timetable, 0 to 1).
+const DOORS = {
+  auto: { x: 7.0, y0: 3.0, len: 2.0, r: 0.15, every: 24, open: (s) => (s < 4.5 ? 1 : s < 5.5 ? 5.5 - s : s < 15 ? 0 : s < 16 ? s - 15 : 1) },
+  // A lift's: it comes, and opens, at 5 s, with people in it.
+  lift: { x: 8.5, y0: 3.4, len: 1.2, r: 0.15, every: 60, open: (s) => (s < LIFT_S ? 0 : s < LIFT_S + 1 ? s - LIFT_S : s < 58 ? 1 : 0) },
+};
+const LIFT_S = 5;
+let DOOR = DOORS.auto;
 function doorOpen(tt) {
-  const s = ((tt % 24) + 24) % 24;
-  return s < 4.5 ? 1 : s < 5.5 ? 5.5 - s : s < 15 ? 0 : s < 16 ? s - 15 : 1;
+  return DOOR.open(((tt % DOOR.every) + DOOR.every) % DOOR.every);
 }
 const doorLo = (tt) => DOOR.y0 - DOOR.len * doorOpen(tt);
 // The panel as discs every 0.25 m, at time tt.
@@ -285,6 +291,12 @@ function person(ax, ay, bx, by, v = 1.0, phase = 0) {
 // the ways they might go from c (unit vectors), the one they take among them.
 function turner(ax, ay, cx, cy, bx, by, v, ways) {
   return { ...person(ax, ay, bx, by, v, 0), poly: [[ax, ay], [cx, cy], [bx, by]], ways };
+}
+const unit = ([x0, y0], [x1, y1]) => { const l = Math.hypot(x1 - x0, y1 - y0); return [(x1 - x0) / l, (y1 - y0) / l]; };
+// Someone in the lift: stands till `leaves` s, then walks out to c and
+// off to b, and stays there. In sight once the door is part open.
+function passenger(a, c, b, v, leaves, ways) {
+  return { ...turner(a[0], a[1], c[0], c[1], b[0], b[1], v, ways), wait0: leaves, once: true, aboard: true, face: Math.PI, out: unit(a, c) };
 }
 // Along a turner's two legs: the position at s (0 to 1) and the leg's
 // direction.
@@ -540,6 +552,26 @@ const SCENES = {
       return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null], door: true };
     },
   },
+  lift: {
+    floor: "tiles",
+    label: JA ? "エレベーターから降りる人" : "People getting out of a lift",
+    build() {
+      border();
+      // A lift at the end of a lobby: a car 2.2 m square behind a 1.2 m
+      // door. It opens at 5 s, and three people come out, one after the
+      // other, and go off to either side.
+      box(8.4, 0.1, 8.6, 3.4); box(8.4, 4.6, 8.6, H - 0.1);
+      box(8.6, 2.8, 10.9, 2.9); box(8.6, 5.1, 10.9, 5.2); box(10.8, 2.8, 10.9, 5.2);
+      const c = [7.0, 4.0], up = [4.0, 7.2], down = [4.0, 0.8];
+      const ways = [unit(c, up), unit(c, down)], ph = Number(Q.get("lph") || 0);
+      people = [
+        passenger([9.2, 3.8], c, down, 0.9, LIFT_S + 1.0 + ph, ways),
+        passenger([9.9, 4.4], c, up, 0.9, LIFT_S + 1.8 + ph, ways),
+        passenger([10.2, 3.6], c, down, 0.9, LIFT_S + 2.6 + ph, ways),
+      ];
+      return { shape: "round", start: [1.0, 4.0, 0], goal: [9.8, 4.0, null], door: "lift" };
+    },
+  },
   turn: {
     floor: "tiles",
     label: JA ? "どちらへ曲がるか分からない人" : "Which way will they turn?",
@@ -704,6 +736,7 @@ function loadScene(name) {
   blind = s.blind || [];
   blindSlow = s.noSlow ? Q.has("slow") : !Q.has("noslow");
   door = !!s.door;
+  DOOR = DOORS[s.door === "lift" ? "lift" : "auto"];
   buildGroups();
   sendMap();
   sendGround();
@@ -730,7 +763,7 @@ function reset() {
   buildSeen();
   for (const p of people) {
     if (p.rec) { p.ox = p.oy = p.ovx = p.ovy = 0; recorded(p); continue; }
-    p.s = p.s0; p.dir = 1; p.wait = 0; place(p);
+    p.s = p.s0; p.dir = 1; p.wait = p.wait0 || 0; place(p);
   }
   for (const m of mates) if (m.line) { scene.remove(m.line); m.line.geometry.dispose(); }
   mates = teamSpec.map(([x, y, th, gx, gy]) => ({ x, y, z, th, goal: [gx, gy], plan: null, nextPlan: null, arrived: null, line: null, shown: null }));
@@ -1027,7 +1060,11 @@ function stepPeople(dt) {
     if (p.wait > 0) p.wait -= dt;
     else if (!p.standing) {
       p.s += (p.dir * p.v * dt) / len;
-      if (p.s >= 1 || p.s <= 0) { p.s = Math.min(1, Math.max(0, p.s)); p.dir = -p.dir; p.wait = 0.8; }
+      if (p.s >= 1 || p.s <= 0) {
+        p.s = Math.min(1, Math.max(0, p.s));
+        if (p.once) p.wait = Infinity;
+        else { p.dir = -p.dir; p.wait = 0.8; }
+      }
     }
     place(p);
   }
@@ -1108,7 +1145,8 @@ function requestPlan() {
   // Someone standing for the robot is forecast walking on, and the
   // planner (told they give way) holds them while it is in front.
   // Behind a wall: only those in sight.
-  for (const p of people) p.unseen = blind.length > 0 && !los(x, y, p.x, p.y);
+  // Nor anyone in a lift with its door shut.
+  for (const p of people) p.unseen = (blind.length > 0 && !los(x, y, p.x, p.y)) || (p.aboard && p.s === 0 && doorOpen(t) < 0.3);
   const on = people.filter((p) => p.on !== false && !p.unseen);
   const sent = on.map((p) => {
     const [vx, vy] = giveWay && p.standing ? [p.wx, p.wy] : [p.vx, p.vy];
@@ -1153,6 +1191,11 @@ function requestPlan() {
     sent.push([dx, dy, 0, 0, DOOR.r, TOP]);
     if (aside) offsets.push([0, 0, 0, 0]);
   }
+  // Ways people may go, by their place in `sent`: someone short of a
+  // junction, each way there. Someone standing in the lift: out of
+  // it, any moment.
+  const modes = on.map((p) => (p.aboard && p.wait > 0 && p.s === 0 ? [[1, 0.05, p.v * p.out[0], p.v * p.out[1]]]
+    : p.turnIn != null ? p.ways.map(([ux, uy]) => [1 / p.ways.length, p.turnIn, p.v * ux, p.v * uy]) : []));
   // Where people stand talking, found from those in sight: the space
   // between them, still.
   found = forecastOn && tellGroups ? findGroups(on) : [];
@@ -1193,10 +1236,7 @@ function requestPlan() {
       team_static: !forecastOn,
       paths: doorPaths.length ? doorPaths : undefined,
       keep_out: keepOut,
-      // Someone short of a junction: each way they might take there.
-      people_modes: forecastOn && !Q.has("oneway") && on.some((p) => p.turnIn != null)
-        ? on.map((p) => (p.turnIn != null ? p.ways.map(([ux, uy]) => [1 / p.ways.length, p.turnIn, p.v * ux, p.v * uy]) : []))
-        : undefined,
+      people_modes: forecastOn && !Q.has("oneway") && modes.some((m) => m.length) ? modes : undefined,
       paths_radius: doorPaths.length ? DOOR.r : undefined,
       paths_sigma: doorPaths.length ? 0 : undefined,
       people_z: walk ? on.map((p) => {
