@@ -15,7 +15,7 @@ lets robots take turns.
 · [Side by side with a costmap](https://rsasaki0109.github.io/robot-navigation/compare.html)
 · [71 s video: what a flat costmap cannot plan](https://rsasaki0109.github.io/robot-navigation/beyond_flat.mp4)
 · [30 s video](https://rsasaki0109.github.io/robot-navigation/short.mp4)
-· [129 s video: eleven more things a costmap cannot do](https://rsasaki0109.github.io/robot-navigation/seven_more.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/seven_more_vertical.mp4))
+· [141 s video: twelve more things a costmap cannot do](https://rsasaki0109.github.io/robot-navigation/seven_more.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/seven_more_vertical.mp4))
 
 Under the hood: navigation in space **and** time, over a forecast of the
 world, with learned and classical planners competing behind one certifier.
