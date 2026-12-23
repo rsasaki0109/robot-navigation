@@ -199,9 +199,17 @@ function markScene(name) {
   const box = $("scenes"), a = chips.get(name)?.getBoundingClientRect(), r = box.getBoundingClientRect();
   if (a) box.scrollLeft += a.left - r.left - (r.width - a.width) / 2;
 }
+// The scene is in the page's address, so a link opens the one playing; the
+// other language opens the same.
+function addressScene(name) {
+  const set = (href) => { const u = new URL(href, location.href); u.searchParams.set("scene", name); return u.href; };
+  history.replaceState(null, "", set(location.href));
+  for (const a of document.querySelectorAll("a.lang")) a.href = set(a.href);
+}
 function loadScene(name) {
   $("scene").value = name;
   markScene(name);
+  addressScene(name);
   $("react").value = REACT[name] ?? "0";
   $("watch").textContent = W[name] ?? "";
   // One option compares knowing people step aside with not, both on a
@@ -280,4 +288,9 @@ document.querySelectorAll("[data-tool]").forEach((b) =>
 document.querySelectorAll("[data-scene]").forEach((b) =>
   b.addEventListener("click", () => { loadScene(b.dataset.scene); startRound(); document.querySelector(".panes").scrollIntoView({ behavior: "smooth", block: "center" }); })
 );
-$("watch").textContent = W.lobby;
+// The scene asked for in the address; without one, or not one of these, the
+// lobby.
+const asked = new URLSearchParams(location.search).get("scene");
+$("scene").value = chips.has(asked) ? asked : "lobby";
+$("watch").textContent = W[$("scene").value];
+markScene($("scene").value);
