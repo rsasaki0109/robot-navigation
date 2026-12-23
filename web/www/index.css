@@ -46,6 +46,7 @@ p.lede { margin: 0 0 16px; color: var(--muted); max-width: 70ch; }
 .chapters a:hover { border-color: var(--accent); }
 .chapters a[aria-current] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .chapters a[aria-current] span { color: inherit; }
+.top .try { display: inline-block; margin-top: 8px; color: var(--accent); font-size: 0.9rem; font-weight: 600; }
 .picks { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
 .picks button { border-radius: 999px; padding: 6px 14px; background: var(--panel); font-weight: 500; }
 .picks button:hover { border-color: var(--accent); }
