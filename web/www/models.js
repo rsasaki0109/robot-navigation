@@ -159,7 +159,7 @@ const crossedRight = { shoulder:.41, spread:.19, length:.79, lift:2.84, inward:.
 const wavingArm = { shoulder:.42, spread:.16, length:.73, lift:3.065, inward:.075, reach:1,
   arc:-.19, stagger:.055, roll:1.4 };
 
-export function makePerson(n) {
+export function makePerson(n, seated = false) {
   const g = new THREE.Group();
   const build = [.91,1,1.07,.97,1.04,.94][n % 6];
   g.scale.y = .94 + .01 * ((7*n) % 13);
@@ -348,8 +348,55 @@ export function makePerson(n) {
     target.setFromEuler(rotation);
     head.quaternion.copy(chest.quaternion).invert().multiply(target);
   };
+  if (seated) seat();
   g.userData.pose(0,0);
   return g;
+
+  // In a wheelchair, pushing its rims: 0.66 m wide, 1.05 m long.
+  function seat() {
+    g.scale.y = 1;
+    const black = cached("#23282f",{roughness:.7}), tube = cached("#7d8893",{metalness:.6,roughness:.35});
+    const chair = joint(g,-.12,0,0);
+    block(chair,black,.02,.47,0,.44,.06,.42,true);
+    block(chair,black,-.21,.72,0,.05,.42,.42,true);
+    for (const z of [-.23,.23]) {
+      block(chair,tube,0,.67,z,.34,.03,.04);
+      block(chair,tube,-.21,.72,z,.035,.52,.035);
+      block(chair,tube,.24,.44,z,.035,.05,.035);
+      block(chair,tube,.36,.28,z*.8,.03,.36,.03).rotation.z = .5;
+      block(chair,black,.50,.075,z*.45,.16,.025,.13);
+      const caster = part(chair,shared("caster",() => new THREE.CylinderGeometry(.075,.075,.035,16).rotateX(Math.PI/2)),black,.30,.075,z*1.05);
+      caster.castShadow = true;
+    }
+    const wheels = [-.29,.29].map(z => {
+      const wheel = joint(chair,-.09,.30,z);
+      part(wheel,shared("tyre",() => new THREE.TorusGeometry(.285,.016,8,32)),black,0,0,0,true);
+      part(wheel,shared("rim",() => new THREE.TorusGeometry(.245,.008,6,32)),tube,0,0,Math.sign(z)*.03);
+      for (let i = 0; i < 6; i++) block(wheel,tube,0,0,0,.55,.008,.008).rotation.z = i*Math.PI/6;
+      return wheel;
+    });
+    const legs = Math.PI/2;
+    // `phase` goes up by pi for each 0.65 m; a wheel turns once in 1.88 m.
+    g.userData.pose = (phase, amount) => {
+      const push = Math.sin(phase*1.2), roll = -phase*.65/Math.PI/.30;
+      for (const w of wheels) w.rotation.z = roll;
+      body.position.set(-.20,.57,0);
+      pelvis.rotation.set(0,0,0);
+      chest.rotation.set(0,0,-.06-.07*amount*(1+push));
+      head.quaternion.copy(chest.quaternion).invert();
+      nod = 0;
+      phone.visible = false;
+      for (const {side,arm,elbow,hip,knee,foot} of limbs) {
+        hip.position.set(0,0,side*.09);
+        hip.rotation.z = legs-.02; knee.rotation.z = -1.25; foot.rotation.z = -.30;
+        arm.position.set(0,.436,side*shoulderZ);
+        arm.rotation.set(-side*.22,0,-.42+.42*amount*push);
+        elbow.position.y = -.3;
+        elbow.rotation.set(side*.10,0,.95-.30*amount*push);
+      }
+    };
+    g.userData.gesture = null;
+  }
 }
 
 // ---------------------------------------------------------------- furniture

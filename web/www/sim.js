@@ -292,6 +292,10 @@ function person(ax, ay, bx, by, v = 1.0, phase = 0) {
 function turner(ax, ay, cx, cy, bx, by, v, ways) {
   return { ...person(ax, ay, bx, by, v, 0), poly: [[ax, ay], [cx, cy], [bx, by]], ways };
 }
+// Someone in a wheelchair: wider (a 0.84 m circle), and stops for no one.
+function wheeler(ax, ay, bx, by, v) {
+  return { ...person(ax, ay, bx, by, v, 0), r: 0.42, once: true, chair: true };
+}
 const unit = ([x0, y0], [x1, y1]) => { const l = Math.hypot(x1 - x0, y1 - y0); return [(x1 - x0) / l, (y1 - y0) / l]; };
 // Someone in the lift: stands till `leaves` s, then walks out to c and
 // off to b, and stays there. In sight once the door is part open.
@@ -682,6 +686,19 @@ const SCENES = {
       for (const x of [0, W - 0.1]) box(x, 3.3, x + 0.1, 4.7, TOP, 0);
       people = [walker([[-0.6, 4], [W + 0.6, 4]], v, (1 - (late * v) / (W + 1.2)) % 1, true)];
       return { shape: "round", start: [2.6, 4.0, 0], goal: [13.0, 6.8, null] };
+    },
+  },
+  wheelchair: {
+    floor: "tiles",
+    label: JA ? "ドアを通る車いすの人" : "A wheelchair user at a door",
+    build() {
+      border();
+      // A 1 m door, room for one. Someone in a wheelchair comes through
+      // it towards the robot at 0.8 m/s, at the door `late` s after 4 s.
+      box(6.9, 0.1, 7.1, 3.5); box(6.9, 4.5, 7.1, H - 0.1);
+      const late = Number(Q.get("late") || 1.5);
+      people = [wheeler(10.4 + 0.8 * late, 4.0, 1.2, 4.0, 0.8)];
+      return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null] };
     },
   },
   bays: {
@@ -1795,7 +1812,13 @@ function syncPeople() {
     g.children[0].material = n === meet ? M.goal : p.unseen ? M.ghost : M.personRing;
     if (!g.visible) { u.last = null; return; }
     // The body, made when first seen; it walks as far as they moved.
-    if (!u.model) { u.model = makePerson(n); g.add(u.model); }
+    if (u.model && u.chair !== !!p.chair) { g.remove(u.model); u.model = null; }
+    if (!u.model) { 
+      u.model = makePerson(n, !!p.chair); u.chair = !!p.chair; g.add(u.model);
+      // A wheelchair does not turn on the spot to set off.
+      if (p.chair) u.heading = Math.atan2(p.vy, p.vx);
+    }
+    g.children[0].scale.set(p.r / 0.25, 1, p.r / 0.25);
     const moved = u.last ? Math.hypot(p.x - u.last[0], p.y - u.last[1]) : 0;
     u.last = [p.x, p.y];
     g.position.copy(V(p.x, p.y, groundAt(p.x, p.y)));
