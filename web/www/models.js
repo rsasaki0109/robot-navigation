@@ -159,7 +159,9 @@ const crossedRight = { shoulder:.41, spread:.19, length:.79, lift:2.84, inward:.
 const wavingArm = { shoulder:.42, spread:.16, length:.73, lift:3.065, inward:.075, reach:1,
   arc:-.19, stagger:.055, roll:1.4 };
 
-export function makePerson(n, seated = false) {
+// `kind`: "chair" for someone in a wheelchair, "load" for someone
+// carrying a wide box.
+export function makePerson(n, kind = "") {
   const g = new THREE.Group();
   const build = [.91,1,1.07,.97,1.04,.94][n % 6];
   g.scale.y = .94 + .01 * ((7*n) % 13);
@@ -348,9 +350,33 @@ export function makePerson(n, seated = false) {
     target.setFromEuler(rotation);
     head.quaternion.copy(chest.quaternion).invert().multiply(target);
   };
-  if (seated) seat();
+  if (kind === "chair") seat();
+  if (kind === "load") load();
   g.userData.pose(0,0);
   return g;
+
+  // A flat box 0.84 m wide held in front in both arms.
+  function load() {
+    g.scale.y = 1;
+    const card = cached("#c39a63",{roughness:.9}), tape = cached("#e4d3a8",{roughness:.6});
+    const carried = joint(g,.27,1.12,0);
+    block(carried,card,0,0,0,.14,.58,.84,true);
+    block(carried,tape,0,0,0,.144,.584,.06);
+    for (const z of [-.27,.27]) block(carried,cached("#4d5a68"),.071,-.16,z,.004,.10,.14);
+    const walk = g.userData.pose;
+    g.userData.pose = (phase, amount) => {
+      walk(phase, amount);
+      chest.rotation.set(0,0,.05);
+      head.quaternion.copy(chest.quaternion).invert();
+      carried.position.y = 1.12+(body.position.y-.91);
+      // Hands under its lower edge, arms wide.
+      for (const {side,arm,elbow} of limbs) {
+        arm.rotation.set(-side*.34,0,-.12);
+        elbow.rotation.set(-side*.20,0,1.05);
+      }
+    };
+    g.userData.gesture = null;
+  }
 
   // In a wheelchair, pushing its rims: 0.66 m wide, 1.05 m long.
   function seat() {
