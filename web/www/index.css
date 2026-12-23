@@ -100,7 +100,7 @@ body.embed .hud { display: none; }
 .why .real { margin: 6px 0 8px; }
 .why .real video { display: block; width: 100%; max-width: 960px; border-radius: 8px; background: #000; }
 .why .real figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 4px; max-width: 960px; }
-/* Memory: bars on one scale, 0 to 992 MB, in both tables. */
+/* Memory and CPU: bars on one scale each, 0 to 1164 MB and 0 to 152 %. */
 .memory { margin: 12px 0 14px; max-width: 960px; }
 .memory h3 { font-size: 0.95rem; margin: 0 0 2px; }
 .memory .maps { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 28px; }
@@ -109,8 +109,10 @@ body.embed .hud { display: none; }
 .memory th, .memory td { border: 0; padding: 3px 0; white-space: normal; line-height: 1.3; }
 .memory th { width: 38%; padding-right: 10px; font-weight: 400; }
 .memory td { border-left: 1px solid var(--line); }
-.memory i { display: inline-block; height: 14px; width: calc((100% - 92px) * var(--mb) / 992); background: var(--muted);
+.memory i { display: inline-block; height: 14px; width: calc((100% - 116px) * var(--part)); background: var(--muted);
   opacity: 0.55; border-radius: 0 4px 4px 0; vertical-align: middle; margin-right: 6px; }
+.memory i[style*="--mb"] { --part: var(--mb) / 1164; }
+.memory i[style*="--cpu"] { --part: var(--cpu) / 152; }
 .memory b { font-weight: 500; white-space: nowrap; vertical-align: middle; }
 .memory .ours th, .memory .ours b { color: var(--text); font-weight: 700; }
 .memory .ours i { background: var(--accent); opacity: 1; }

@@ -137,26 +137,37 @@
       <li><b>先に行くか、待つかを選べる。</b>止まってくれる人、横へよける人を前提に計画し、相手を待たせるか自分が待つかを決められます。コストマップにはどちらの考えもありません。ロボット同士も同じ時空間を分け合います。「4台のロボットと1つのドア」では、各ロボットが先に計画したロボットの経路を避け、互いに一度も触れません。互いを今の位置でしか見ないと 5 回触れます。計画ごとに、道中で人と接触する確率も示し、誰に対して何をしているかも表示します（「2.9 秒待ちます: 人が通り過ぎるまで」「人の後ろを通ります」。その人へ点線を引きます）。歩いている人に会いに行く時（「歩いている人に会いに行く」）は、相手がこれから居る所へ先回りして 5.4 秒で会えます。動くゴールを追う方式のように今の位置を目指すと、後を追って 11.5 秒かかります。立ち話の輪（「立ち話の輪」）では会話の外を回り、人をその場に留まるものとして見ると両方の輪を横切ります。通り道をはさんで話す 2 人を立ち位置と向きから見つけると（「通路をはさんで立ち話」）その外を回り、探さないとコストマップの見方と同じく間を通ります。自動ドアがいつ閉まるかを教えられると（「時間で開く自動ドア」）、閉まったドアの前まで行かずに最初から遠回りします。十字路でどちらへ曲がるか分からない人（「どちらへ曲がるか分からない人」）は、行きうる道それぞれで予測します。先のドアの向こうが見えない所（「見えないドアの陰」）では減速し、急に出てきた人とも 0.3 m 以上の間を保ちます。見えない曲がり角（「見えない曲がり角」）では、30 通りのタイミングで減速は役に立たず、効いたのは角から来る人を廊下に沿って予測することでした。接触 0 回、コストマップの見方では 30 通り中 18 回です。人が両方向に歩く廊下（「対面通行の廊下」）では、7 通りのタイミングすべてで誰にも触れずに流れの間を抜けます（1〜3 秒遅くなります）。コストマップの見方では毎回 3〜7 回ぶつかります。立ち位置と向きから行列を見つけると（「カウンターの行列」）、20 通りすべてで最後尾を回ります。コストマップの見方では 20 通りすべてで行列を横切ります。</li>
       <li><b>ROS 2 で Nav2 と差し替えられる。</b><code>NavigateToPose</code>・<code>NavigateThroughPoses</code>・<code>ComputePathToPose</code>・<code>FollowPath</code>・<code>Spin</code>・<code>BackUp</code> に応えます。<code>BasicNavigator</code>、RViz の Nav2 パネル、Behavior Tree がそのまま動きます。</li>
       <li><b>人がいなくても速い。</b>Nav2 公式の TurtleBot3 サンドボックスで、5 つのゴールを 49.6 秒（Nav2 は 85.9 秒）。壁からの距離は同じです。</li>
-      <li><b>使用メモリが少ない。</b>同じ走行で、ナビゲーションと自己位置推定の最大値は合わせて 84 MB（Nav2 は 220 MB）。100 m の地図では 161 MB（Nav2 は 992 MB）です（<a href="#memory">下の図</a>）。</li>
+      <li><b>メモリも CPU も少ない。</b>同じ走行で、ナビゲーションと自己位置推定を合わせて最大 51〜61 MB（Nav2 は 220〜226 MB）、CPU は1コアの 22 %（Nav2 は 97〜104 %）。100 m の地図では 143 MB（Nav2 は 992〜1164 MB）です（<a href="#memory">下の図</a>）。</li>
       <li><b>1 枚の平面地図の外へ。</b>人が行き来する階段を四足ロボットが登って中2階へ（下のシーン「階段と中2階」。コストマップのような 1 フロアの地図では、階段は壁です）。しゃがんで低いテーブルの下をくぐる（「低いテーブルの下」）。人や家具の上を飛ぶドローン、言葉でのゴール、3D スキャンの地形。</li>
     </ul>
     <figure class="memory" id="memory">
-      <h3>同じ走行での使用メモリ</h3>
+      <h3>同じ走行での使用メモリと CPU</h3>
       <div class="maps">
         <table>
-          <caption>20 m の地図</caption>
-          <tr class="ours"><th scope="row">このプランナー</th><td><i style="--mb:84"></i><b>84 MB</b></td></tr>
-          <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:224"></i><b>220〜224 MB</b></td></tr>
-          <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--mb:317"></i><b>317 MB</b></td></tr>
+          <caption>メモリ、20 m の地図</caption>
+          <tr class="ours"><th scope="row">このプランナー</th><td><i style="--mb:55"></i><b>51〜61 MB</b></td></tr>
+          <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:226"></i><b>220〜226 MB</b></td></tr>
+          <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--mb:319"></i><b>317〜319 MB</b></td></tr>
         </table>
         <table>
-          <caption>100 m の地図</caption>
-          <tr class="ours"><th scope="row">このプランナー</th><td><i style="--mb:161"></i><b>161 MB</b></td></tr>
-          <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:992"></i><b>992 MB</b></td></tr>
+          <caption>メモリ、100 m の地図</caption>
+          <tr class="ours"><th scope="row">このプランナー</th><td><i style="--mb:143"></i><b>143 MB</b></td></tr>
+          <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:1164"></i><b>992〜1164 MB</b></td></tr>
           <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--mb:517"></i><b>517 MB</b></td></tr>
         </table>
+        <table>
+          <caption>CPU、20 m の地図（1コアに対する %）</caption>
+          <tr class="ours"><th scope="row">このプランナー</th><td><i style="--cpu:22"></i><b>22 %</b></td></tr>
+          <tr><th scope="row">Nav2（標準構成）</th><td><i style="--cpu:104"></i><b>97〜104 %</b></td></tr>
+          <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--cpu:152"></i><b>152 %</b></td></tr>
+        </table>
+        <table>
+          <caption>CPU、100 m の地図（1コアに対する %）</caption>
+          <tr class="ours"><th scope="row">このプランナー</th><td><i style="--cpu:24"></i><b>24 %</b></td></tr>
+          <tr><th scope="row">Nav2（標準構成）</th><td><i style="--cpu:100"></i><b>100 %</b></td></tr>
+        </table>
       </div>
-      <figcaption>ナビゲーションと自己位置推定を合わせた専有メモリの最大値です。Nav2 の TurtleBot3 シミュレーション（ROS 2 Jazzy）で 5 つのゴールを回り、シミュレータは除きました。84 MB のうち、どちらも Rust で書いたプランナーと ROS 2 ノードは 22 MB です。残りの大半は、Nav2 も使う地図サーバーと AMCL です。条件は完全に同じではありません。Nav2 の標準構成は、こちらにはないドッキング、経路、平滑化のサーバーも動かします（プロセスを分けた場合、小さい地図で 60 MB、大きい地図で 94 MB）。大きい地図は各 1 回の測定です。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt">全プロセスの内訳</a>。</figcaption>
+      <figcaption>ナビゲーションと自己位置推定を合わせた、専有メモリの最大値と走行中の CPU 使用率です。Nav2 の TurtleBot3 シミュレーション（ROS 2 Jazzy）で 5 つのゴールを回り、シミュレータは除きました。どちらも Rust で書いたプランナーと ROS 2 ノードは 22 MB・7 % です。残りは地図サーバーと AMCL で、両方とも Nav2 のものを使っています。条件は完全に同じではありません。Nav2 の標準構成は、こちらにはないドッキング、経路、平滑化のサーバーも動かします（プロセスを分けた場合、小さい地図で 60 MB、大きい地図で 94 MB）。Nav2 の CPU は標準のコントローラーと周期での値です。数字が1つだけの所は1回の測定です（このプランナーの 22 % は4回）。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt">全プロセスの内訳</a>。</figcaption>
     </figure>
     <figure class="real">
       <video autoplay muted loop playsinline poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="THÖR の記録された横断1回を3通りで: 本物の Nav2 の DWB は5.0秒で、MPPI は3.0秒で人に当たり、このプランナーは自分のレーザーだけで人を見て、接触なしで8.0秒で着く"></video>

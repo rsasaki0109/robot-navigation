@@ -42,9 +42,10 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   ([robot-autonomy](https://github.com/rsasaki0109/robot-autonomy#in-ros-2-in-nav2s-place)).
 - **Quicker with nobody around too.** In Nav2's own TurtleBot3 sandbox,
   five goals in 49.6 s against Nav2's 85.9 s, keeping as far from the walls.
-- **Less memory.** On that drive, navigation and localisation together peak
-  at 84 MB against Nav2's 220-224 MB; on a 100 m map, at 161 MB against
-  992 MB (517 MB with Nav2 as separate processes). Nav2's default also runs
+- **Less memory and CPU.** On that drive, navigation and localisation
+  together peak at 51-61 MB against Nav2's 220-226 MB and take 22 % of one
+  core against 97-104 %; on a 100 m map, 143 MB against 992-1164 MB (517 MB
+  with Nav2 as separate processes). Nav2's default also runs
   docking, route and smoother servers, which this lacks
   ([every process](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt)).
 - **Beyond one flat map.** A quadruped up stairs to a loft and crouching
