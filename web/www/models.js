@@ -160,7 +160,7 @@ const wavingArm = { shoulder:.42, spread:.16, length:.73, lift:3.065, inward:.07
   arc:-.19, stagger:.055, roll:1.4 };
 
 // `kind`: "chair" for someone in a wheelchair, "load" for someone
-// carrying a wide box.
+// carrying a wide box, "child" for a child of about six.
 export function makePerson(n, kind = "") {
   const g = new THREE.Group();
   const build = [.91,1,1.07,.97,1.04,.94][n % 6];
@@ -352,8 +352,18 @@ export function makePerson(n, kind = "") {
   };
   if (kind === "chair") seat();
   if (kind === "load") load();
+  if (kind === "child") child();
   g.userData.pose(0,0);
   return g;
+
+  // About 1.15 m tall: a bigger head for the body, and quicker steps.
+  function child() {
+    g.scale.setScalar(.66);
+    head.scale.setScalar(1.28);
+    const walk = g.userData.pose;
+    g.userData.pose = (phase, amount) => walk(phase*1.5, amount);
+    g.userData.gesture = null;
+  }
 
   // A flat box 0.84 m wide held in front in both arms.
   function load() {

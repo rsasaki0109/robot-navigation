@@ -296,6 +296,13 @@ function turner(ax, ay, cx, cy, bx, by, v, ways) {
 function wheeler(ax, ay, bx, by, v) {
   return { ...person(ax, ay, bx, by, v, 0), r: 0.42, once: true, kind: "chair" };
 }
+// A child who stands till `leaves` s, then runs off to b and stays there.
+function runner(ax, ay, bx, by, v, leaves) {
+  return { ...person(ax, ay, bx, by, v, 0), r: 0.2, once: true, wait0: leaves, wait: leaves, kind: "child", face: Math.atan2(by - ay, bx - ax) };
+}
+const DASH = 2.2;
+// How much wider a berth a child standing there gets (m).
+const BERTH = 1.6;
 // Someone carrying a flat box 0.84 m wide: a 1.1 m circle takes in both.
 function carrier(ax, ay, bx, by, v) {
   return { ...person(ax, ay, bx, by, v, 0), r: 0.55, once: true, kind: "load" };
@@ -725,6 +732,20 @@ const SCENES = {
       for (const e of [2.6, 11.3]) { box(e, 0.1, e + 0.1, y0); box(e, y1, e + 0.1, H - 0.1); }
       people = [carrier(cx, 4.0, 1.0, 4.0, 0.8)];
       return { shape: "round", start: [1.0, 5.4, 0], goal: [13.0, 5.4, null] };
+    },
+  },
+  child: {
+    floor: "tiles",
+    label: JA ? "急に走り出す子ども" : "A child who may run",
+    build() {
+      border();
+      // A hall 4 m wide. A child stands at one side with someone, and at
+      // `late` s runs across it at 2.2 m/s, `da` degrees off straight.
+      const late = Number(Q.get("late") || 5.4), off = 3.2 * Math.tan((Number(Q.get("da") || 0) * Math.PI) / 180);
+      box(0.1, 1.9, W - 0.1, 2.0); box(0.1, 6.0, W - 0.1, 6.1);
+      const adult = { ...person(6.1, 5.6, 6.1, 5.5, 0, 0), once: true, wait: Infinity, wait0: Infinity, face: -Math.PI / 2 };
+      people = [runner(7.0, 5.6, 7.0 + off, 2.4, DASH, late), adult];
+      return { shape: "round", start: [1.0, 4.0, 0], goal: [13.0, 4.0, null] };
     },
   },
   bays: {
@@ -1237,6 +1258,9 @@ function requestPlan() {
     const s = sent[i];
     s[0] -= offsets[i][0]; s[1] -= offsets[i][1]; s[2] -= p.ovx; s[3] -= p.ovy; s[4] += AMARGIN;
   });
+  // A child standing there may run any moment: a wide berth, so that there
+  // is time to get out of the way once they do.
+  if (forecastOn && !Q.has("untold")) on.forEach((p, i) => { if (p.kind === "child" && !p.vx && !p.vy) sent[i][4] += BERTH; });
   // Recorded people about to come into the room: a robot's sensors see
   // past the floor shown.
   for (const p of people) {
@@ -1842,7 +1866,7 @@ function syncPeople() {
     if (!u.model) {
       u.model = makePerson(n, p.kind); u.is = p.kind; g.add(u.model);
       // Neither a wheelchair nor a wide load turns on the spot to set off.
-      if (p.kind) u.heading = Math.atan2(p.vy, p.vx);
+      if (p.kind) u.heading = p.face ?? Math.atan2(p.vy, p.vx);
     }
     g.children[0].scale.set(p.r / 0.25, 1, p.r / 0.25);
     const moved = u.last ? Math.hypot(p.x - u.last[0], p.y - u.last[1]) : 0;
