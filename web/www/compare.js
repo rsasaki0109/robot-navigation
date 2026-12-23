@@ -176,8 +176,32 @@ function checkRound() {
 function send(which, m) { frames[which].contentWindow.postMessage(m, location.origin); }
 function both(m) { for (const k of Object.keys(frames)) send(k, m); }
 function layers() { both({ cmd: "layers", st: $("st").checked, cost: $("cost").checked }); }
+// The scenes as buttons, by kind, from the select's own groups.
+const chips = new Map();
+for (const g of $("scene").querySelectorAll("optgroup")) {
+  const row = document.createElement("div"), kind = document.createElement("b");
+  kind.textContent = g.label;
+  row.append(kind);
+  for (const o of g.querySelectorAll("option")) {
+    const b = document.createElement("button");
+    b.textContent = o.textContent;
+    b.dataset.pick = o.value;
+    b.setAttribute("aria-pressed", o.selected);
+    b.addEventListener("click", () => { loadScene(o.value); startRound(); });
+    chips.set(o.value, b);
+    row.append(b);
+  }
+  $("scenes").append(row);
+}
+function markScene(name) {
+  for (const [v, b] of chips) b.setAttribute("aria-pressed", v === name);
+  // On a phone they are one long row: bring the one playing into it.
+  const box = $("scenes"), a = chips.get(name)?.getBoundingClientRect(), r = box.getBoundingClientRect();
+  if (a) box.scrollLeft += a.left - r.left - (r.width - a.width) / 2;
+}
 function loadScene(name) {
   $("scene").value = name;
+  markScene(name);
   $("react").value = REACT[name] ?? "0";
   $("watch").textContent = W[name] ?? "";
   // One option compares knowing people step aside with not, both on a
@@ -228,7 +252,6 @@ window.addEventListener("message", (e) => {
   else if (m.ev === "remove") send(other, { cmd: "remove", k: m.k });
 });
 
-$("scene").addEventListener("change", () => { loadScene($("scene").value); startRound(); });
 $("next").addEventListener("click", nextRound);
 $("autoround").addEventListener("change", () => { if ($("autoround").checked && !round) nextRound(); });
 // From behind each robot at eye height; the space-time tubes would only
@@ -255,6 +278,6 @@ document.querySelectorAll("[data-tool]").forEach((b) =>
   })
 );
 document.querySelectorAll("[data-scene]").forEach((b) =>
-  b.addEventListener("click", () => { loadScene(b.dataset.scene); startRound(); $("scene").scrollIntoView({ behavior: "smooth", block: "center" }); })
+  b.addEventListener("click", () => { loadScene(b.dataset.scene); startRound(); document.querySelector(".panes").scrollIntoView({ behavior: "smooth", block: "center" }); })
 );
 $("watch").textContent = W.lobby;

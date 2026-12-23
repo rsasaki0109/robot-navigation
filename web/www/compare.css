@@ -22,13 +22,19 @@ p { max-width: 80ch; }
 .lede { margin: 0 0 14px; color: var(--muted); }
 a { color: var(--accent); }
 .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
 .group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 label { color: var(--muted); font-size: 0.85rem; }
 .check { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
 select, button { font: inherit; font-size: 0.9rem; background: var(--bg); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
 button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.scenes { display: grid; gap: 6px; margin: 0 0 10px; }
+.scenes div { position: relative; padding-left: 11.5em; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.scenes b { position: absolute; left: 0; top: 0.45em; color: var(--muted); font-size: 0.82rem; font-weight: 600; }
+.scenes button { flex: none; font-size: 0.85rem; background: var(--panel); }
+.scenes button:hover { border-color: var(--accent); }
+.scenes button[aria-pressed="true"] { background: var(--accent); }
 .watch { margin: 0 0 12px; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--panel); border-radius: 0 8px 8px 0; max-width: none; }
 .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 820px) { .panes { grid-template-columns: 1fr; } }
@@ -70,7 +76,10 @@ button[aria-pressed="true"] { background: var(--accent); border-color: var(--acc
   h1 { font-size: 1.2rem; }
   /* The score and both views first, then the controls, then the words. */
   main > * { order: 10; }
-  main > h1 { order: 0; } main > .score { order: 1; } main > .panes { order: 2; } main > .bar { order: 3; }
+  .scenes { display: flex; gap: 14px; overflow-x: auto; margin: 4px -10px 10px; padding: 0 10px 4px; scrollbar-width: none; }
+  .scenes div { flex: none; flex-wrap: nowrap; padding: 0; }
+  .scenes b { position: static; }
+  main > h1, main > .scenes { order: 0; } main > .score { order: 1; } main > .panes { order: 2; } main > .bar { order: 3; }
   main > .watch { order: 4; } main > #rounds { order: 5; } main > .lede { order: 6; }
   .score .side b { font-size: 1.4rem; }
   .nums b { font-size: 1rem; }
