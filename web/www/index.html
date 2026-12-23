@@ -34,6 +34,23 @@
   </header>
   <figure class="top">
     <video autoplay muted loop playsinline controls preload="auto" poster="short.jpg" src="short.mp4" aria-label="Six scenes in 30 seconds, one above the other: planning for where people will be on top, seeing them where they are now below: blind doorways, two-way foot traffic in a corridor, a queue at a counter, people getting out of a lift, a busy walkway to cross, and a wheelchair user coming through a door"></video>
+    <nav class="chapters" aria-label="All thirteen scenes: the whole video, by scene">
+      <a href="short.mp4#t=0" data-loop data-label="Six scenes in 30 seconds">30 s cut</a>
+      <a href="seven_more.mp4#t=7.03"><span>0:07</span> Blind corner</a>
+      <a href="seven_more.mp4#t=16.33"><span>0:16</span> Two-way traffic</a>
+      <a href="seven_more.mp4#t=29.30"><span>0:29</span> Which way will they turn?</a>
+      <a href="seven_more.mp4#t=38.26"><span>0:38</span> Groups talking</a>
+      <a href="seven_more.mp4#t=47.83"><span>0:47</span> A pair talking</a>
+      <a href="seven_more.mp4#t=57.63"><span>0:57</span> A queue</a>
+      <a href="seven_more.mp4#t=67.76"><span>1:07</span> Out of a lift</a>
+      <a href="seven_more.mp4#t=77.90"><span>1:17</span> A busy walkway</a>
+      <a href="seven_more.mp4#t=88.70"><span>1:28</span> In a hurry behind</a>
+      <a href="seven_more.mp4#t=98.76"><span>1:38</span> Wheelchair at a door</a>
+      <a href="seven_more.mp4#t=108.83"><span>1:48</span> Meet someone walking</a>
+      <a href="seven_more.mp4#t=117.40"><span>1:57</span> A door on a timer</a>
+      <a href="seven_more.mp4#t=127.96"><span>2:07</span> Blind doorways</a>
+      <a href="seven_more.mp4#t=138.03"><span>2:18</span> To be fair</a>
+    </nav>
     <figcaption>In 30 s: the same planner and people, on top planning for where people will be, below seeing them only where they are now, as a costmap does. Six clips in simulation, picked for where the difference shows. <a href="seven_more.mp4">All thirteen scenes, whole</a> (153 s) end with where it is close or slower, and every number is on the <a href="compare.html">side-by-side page</a>. Upright, for phones: <a href="short_vertical.mp4">30 s</a>, <a href="seven_more_vertical.mp4">153 s</a>.</figcaption>
   </figure>
   <div class="picks" role="group" aria-label="Scenes">
@@ -169,6 +186,7 @@
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
 } }
 </script>
+<script type="module" src="film.js"></script>
 <script type="module" src="sim.js"></script>
 </body>
 </html>
