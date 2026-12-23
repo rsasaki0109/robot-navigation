@@ -56,7 +56,9 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
 Where it is not ahead: nothing has run on a real robot yet. In CrowdBot's
 dense market it is not significantly better than a Nav2-style navigator
 (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and with
-people walking in Nav2's own Gazebo world, Nav2 did better.
+people walking in Nav2's own Gazebo world, Nav2 is faster: 55 s against 70 s
+for five goals where they give way (neither touching anyone), 64 s against
+84 s where they do not, there touching people less too.
 
 **Try it in your browser:** [rsasaki0109.github.io/robot-navigation](https://rsasaki0109.github.io/robot-navigation/) ([日本語](https://rsasaki0109.github.io/robot-navigation/ja.html)).
 The space-time planner, compiled to WebAssembly (`web/`), in a 3D room: fly
