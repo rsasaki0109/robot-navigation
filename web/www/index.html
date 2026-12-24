@@ -135,8 +135,9 @@
       <li><b>People where they will be, not where they stand.</b> Nav2's costmap keeps each person as an obstacle where they are now. Given people that way, this same planner collides in 26 % of those crossings; given their forecast, in 0.5 %, and arrives just as soon (7.6 s on average).</li>
       <li><b>Goes first or waits, on purpose.</b> It can plan on people who stop for it or step aside, and choose to make them wait or to wait itself. A costmap has no notion of either. Robots share the same space-time too: in “Four robots, one door” each keeps out of the plans of those before it, and none touches another; seeing each other only where they are, they touch 5 times. Every plan also comes with its chance of touching someone along the way, and it says what it is doing about whom: “Waiting 2.9 s for someone to pass”, “Passing behind someone”, with a dashed line to them. Sent to meet someone walking (“Meet someone walking”), it goes to where they will be and meets them in 5.4 s; aiming at where they are now, as following a moving goal does, it chases them for 11.5 s. Among people talking in groups (“People talking in groups”) it goes round the conversations; seeing people as staying put, it cuts through both. Finding two people talking across its way from how they stand and face (“A pair talking across the way”), it goes round them; not looking, it walks between them, as the costmap view does. And told when an automatic door shuts (“A door on a timer”), it takes the long way at once rather than find the door shut. Someone who may turn either way at a crossroads (“Which way will they turn?”) is forecast along each way. Where it cannot see through a doorway ahead (“Blind doorways”) it slows down, and keeps 0.3 m or more from someone who steps out. Round a blind corner (“Blind corners”) slowing bought nothing in 30 timings; forecasting whoever comes round along the corridor did: no contact in any, against 18 of 30 for the costmap view. In a corridor with people walking both ways (“Two-way foot traffic”) it threads between the streams untouched in 7 timings of 7, 1 to 3 s slower; the costmap view walks into them 3 to 7 times every time. Finding a queue from how people stand and face (“A queue at a counter”), it goes round its end in 20 timings of 20; the costmap view goes through it in all 20.</li>
       <li><b>A drop-in for Nav2 on ROS 2.</b> It answers <code>NavigateToPose</code>, <code>NavigateThroughPoses</code>, <code>ComputePathToPose</code>, <code>FollowPath</code>, <code>Spin</code> and <code>BackUp</code>: <code>BasicNavigator</code>, RViz's Nav2 panel and behaviour trees drive it unchanged.</li>
-      <li><b>Quicker with nobody around too.</b> In Nav2's own TurtleBot3 sandbox, five goals in 50 s against Nav2's 85.9 s, though nearer the walls (its centre to 0.17 m, Nav2's to 0.29 m).</li>
-      <li><b>Less memory and CPU.</b> On that drive, navigation and localisation peak at 51–61 MB against Nav2's 220–226 and take 22 % of one core against 97–104 %; on a 100 m map, 143 MB against 992–1164 (<a href="#memory">below</a>).</li>
+      <li><b>Quicker with nobody around too.</b> In Nav2's own TurtleBot3 sandbox, five goals in 48 s against Nav2's 85.9 s, though nearer the walls (its centre to 0.17 m, Nav2's to 0.29 m).</li>
+      <li><b>Less memory and CPU.</b> On that drive, navigation and localisation peak at 45–46 MB against Nav2's 220–226 and take 19 % of one core against 97–104 %; on a 100 m map, 67 MB against 992–1164 (<a href="#memory">below</a>).</li>
+      <li><b>Pushed, it still knows where it is.</b> AMCL, which Nav2 finds its place with, looks at the laser only once the wheels have turned; a robot shoved by a person has moved without. The ROS 2 node here fits every scan to the map. With people walking into the robot in Nav2's own Gazebo world it lost its place in 2 of 16 runs, both times tipped right over, and found it again; Nav2 lost it in 8 (<a href="https://github.com/rsasaki0109/robot-autonomy#pushed-by-a-person">details</a>).</li>
       <li><b>Beyond one flat map.</b> A quadruped up the stairs to a loft, among people on them (scene “Stairs to a loft” below: on a one-floor map, as a costmap has it, the stairs are a wall), and crouching under low tables (“Under the low tables”). A drone over heads and furniture, goals in words, scanned 3D ground.</li>
     </ul>
     <figure class="memory" id="memory">
@@ -144,29 +145,29 @@
       <div class="maps">
         <table>
           <caption>Memory, 20 m map</caption>
-          <tr class="ours"><th scope="row">This planner</th><td><i style="--mb:55"></i><b>51–61 MB</b></td></tr>
+          <tr class="ours"><th scope="row">This planner</th><td><i style="--mb:45"></i><b>45–46 MB</b></td></tr>
           <tr><th scope="row">Nav2, one process (default)</th><td><i style="--mb:226"></i><b>220–226 MB</b></td></tr>
           <tr><th scope="row">Nav2, separate processes</th><td><i style="--mb:319"></i><b>317–319 MB</b></td></tr>
         </table>
         <table>
           <caption>Memory, 100 m map</caption>
-          <tr class="ours"><th scope="row">This planner</th><td><i style="--mb:143"></i><b>143 MB</b></td></tr>
+          <tr class="ours"><th scope="row">This planner</th><td><i style="--mb:67"></i><b>67 MB</b></td></tr>
           <tr><th scope="row">Nav2, one process (default)</th><td><i style="--mb:1164"></i><b>992–1164 MB</b></td></tr>
           <tr><th scope="row">Nav2, separate processes</th><td><i style="--mb:517"></i><b>517 MB</b></td></tr>
         </table>
         <table>
           <caption>CPU, 20 m map (% of one core)</caption>
-          <tr class="ours"><th scope="row">This planner</th><td><i style="--cpu:22"></i><b>22 %</b></td></tr>
+          <tr class="ours"><th scope="row">This planner</th><td><i style="--cpu:19"></i><b>19 %</b></td></tr>
           <tr><th scope="row">Nav2, one process (default)</th><td><i style="--cpu:104"></i><b>97–104 %</b></td></tr>
           <tr><th scope="row">Nav2, separate processes</th><td><i style="--cpu:152"></i><b>152 %</b></td></tr>
         </table>
         <table>
           <caption>CPU, 100 m map (% of one core)</caption>
-          <tr class="ours"><th scope="row">This planner</th><td><i style="--cpu:24"></i><b>24 %</b></td></tr>
+          <tr class="ours"><th scope="row">This planner</th><td><i style="--cpu:19"></i><b>19 %</b></td></tr>
           <tr><th scope="row">Nav2, one process (default)</th><td><i style="--cpu:100"></i><b>100 %</b></td></tr>
         </table>
       </div>
-      <figcaption>Navigation and localisation together, five goals in Nav2's TurtleBot3 simulation (ROS 2 Jazzy), the simulator left out: the most private memory held at once, and the processor time while driving. The planner and its ROS 2 node, both in Rust, take 22 MB and 8 %; the rest is the map server and AMCL, which are Nav2's own on both sides. Not quite like for like: Nav2's default also starts docking, route and smoother servers this has no counterpart of (60 MB as separate processes on the small map, 94 on the large), and its CPU is that of its default controller and rates. Where one number stands, it is of one run, except this planner's 22 % (four). <a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt">Every process</a>.</figcaption>
+      <figcaption>Navigation and localisation together, five goals in Nav2's TurtleBot3 simulation (ROS 2 Jazzy), the simulator left out: the most private memory held at once, and the processor time while driving. The planner and its ROS 2 node, both in Rust, take 23 MB and 11 %, finding the robot on the map included; the rest is Nav2's own map server. Not quite like for like: Nav2's default also starts docking, route and smoother servers this has no counterpart of (60 MB as separate processes on the small map, 94 on the large), and its CPU is that of its default controller and rates. Where one number stands, it is of one run, except this planner's 19 % on the small map (three). <a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt">Every process</a>.</figcaption>
     </figure>
     <figure class="real">
       <video autoplay muted loop playsinline poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="One recorded THÖR crossing three times: real Nav2 with DWB is hit at 5.0 s, real Nav2 with MPPI at 3.0 s, and this planner, seeing people only through its own laser, arrives in 8.0 s without contact"></video>
@@ -176,7 +177,7 @@
       <video controls muted playsinline preload="none" poster="beyond_flat.jpg" src="beyond_flat.mp4" aria-label="Three scenes side by side, this planner on the left and a costmap's view on the right: a quadruped up stairs to a loft, four robots through one door, and a quadruped crouching under low tables"></video>
       <figcaption>What a flat costmap cannot plan (71 s): stairs to a loft, four robots through one door, crouching under 0.5 m tables. Left this planner, right the same planner with a costmap's view; one run each, the numbers in the video. Scenes where the costmap view does as well are on the <a href="compare.html">side-by-side page</a>.</figcaption>
     </figure>
-    <p class="hint">Where it is not ahead: nothing has run on a real robot yet; every number is simulation on recorded people. In CrowdBot's dense market it is not significantly better than a Nav2-style navigator (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and with people walking in Nav2's own Gazebo world, Nav2 is faster: 55 s against 63 s for five goals where they give way (neither touching anyone), and 58 s against 72 s where they do not, in the runs that reach every goal. There both still touch people, this on 18 of 80 legs and Nav2 on 29 of 76 (not a sure difference); this reaches 77 of 80 goals, Nav2 59. Details and every number: <a href="https://github.com/rsasaki0109/robot-autonomy#readme">robot-autonomy</a>.</p>
+    <p class="hint">Where it is not ahead: nothing has run on a real robot yet; every number is simulation on recorded people. In CrowdBot's dense market it is not significantly better than a Nav2-style navigator (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and with people walking in Nav2's own Gazebo world, Nav2 is faster: 55 s against 70 s for five goals where they give way (neither touching anyone), and 58 s against 78 s where they do not, in the runs that reach every goal. There both still touch people, this on 19 of 80 legs and Nav2 on 29 of 76 (not a sure difference); this reaches all 80 goals, Nav2 59. Details and every number: <a href="https://github.com/rsasaki0109/robot-autonomy#readme">robot-autonomy</a>.</p>
   </section>
 
   <section class="game">
