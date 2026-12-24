@@ -46,14 +46,13 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   centre to 0.17 m, Nav2's to 0.29 m).
 - **Less memory and CPU.** On that drive, navigation and localisation
   together peak at 45-46 MB against Nav2's 220-226 MB and take 19 % of one
-  core against 97-104 %; on a 100 m map, 67 MB against 992-1164 MB (517 MB
+  core against 97-104 %; on a 100 m map, 71 MB against 992-1164 MB (517 MB
   with Nav2 as separate processes). Nav2's default also runs
   docking, route and smoother servers, which this lacks
   ([every process](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt)).
 - **Pushed, it still knows where it is.** With people walking into the robot
-  in Nav2's own Gazebo world, the ROS 2 node lost its place on the map in 2
-  of 16 runs, both times tipped right over, and found it again; Nav2 (AMCL)
-  lost it in 8
+  in Nav2's own Gazebo world, the ROS 2 node lost its place on the map in none
+  of 16 runs; Nav2 (AMCL) lost it in 8
   ([robot-autonomy](https://github.com/rsasaki0109/robot-autonomy#pushed-by-a-person)).
 - **Beyond one flat map.** A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
@@ -62,12 +61,13 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
 
 Where it is not ahead: nothing has run on a real robot yet. In CrowdBot's
 dense market it is not significantly better than a Nav2-style navigator
-(31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and with
-people walking in Nav2's own Gazebo world, Nav2 is faster: 55 s against 70 s
-for five goals where they give way (neither touching anyone), and 58 s
-against 78 s where they do not, in the runs that reach every goal. There
-both still touch people, this on 19 of 80 legs and Nav2 on 29 of 76 (not a
-sure difference); this reaches all 80 goals, Nav2 59.
+(31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and it
+still touches people who walk on regardless: in Nav2's own Gazebo world on
+15 of 80 legs (Nav2 29 of 76), and in a corridor one person fills, on 49 of
+60. It is level with Nav2 on time there, not ahead: 57 s for five goals
+against 58 s in the runs where Nav2 reaches all five (this reaches all 80
+goals of 16 runs, Nav2 59), and where people give way about 54 s against
+55 s.
 
 **Try it in your browser:** [rsasaki0109.github.io/robot-navigation](https://rsasaki0109.github.io/robot-navigation/) ([日本語](https://rsasaki0109.github.io/robot-navigation/ja.html)).
 The space-time planner, compiled to WebAssembly (`web/`), in a 3D room: fly
