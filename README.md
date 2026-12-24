@@ -41,7 +41,8 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   and behaviour trees drive it unchanged
   ([robot-autonomy](https://github.com/rsasaki0109/robot-autonomy#in-ros-2-in-nav2s-place)).
 - **Quicker with nobody around too.** In Nav2's own TurtleBot3 sandbox,
-  five goals in 49.6 s against Nav2's 85.9 s, keeping as far from the walls.
+  five goals in 50 s against Nav2's 85.9 s, though nearer the walls (its
+  centre to 0.17 m, Nav2's to 0.29 m).
 - **Less memory and CPU.** On that drive, navigation and localisation
   together peak at 51-61 MB against Nav2's 220-226 MB and take 22 % of one
   core against 97-104 %; on a 100 m map, 143 MB against 992-1164 MB (517 MB
@@ -56,9 +57,11 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
 Where it is not ahead: nothing has run on a real robot yet. In CrowdBot's
 dense market it is not significantly better than a Nav2-style navigator
 (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and with
-people walking in Nav2's own Gazebo world, Nav2 is faster: 55 s against 70 s
-for five goals where they give way (neither touching anyone), 64 s against
-84 s where they do not, there touching people less too.
+people walking in Nav2's own Gazebo world, Nav2 is faster: 55 s against 63 s
+for five goals where they give way (neither touching anyone), and 58 s
+against 72 s where they do not, in the runs that reach every goal. There
+both still touch people, this on 18 of 80 legs and Nav2 on 29 of 76 (not a
+sure difference); this reaches 77 of 80 goals, Nav2 59.
 
 **Try it in your browser:** [rsasaki0109.github.io/robot-navigation](https://rsasaki0109.github.io/robot-navigation/) ([日本語](https://rsasaki0109.github.io/robot-navigation/ja.html)).
 The space-time planner, compiled to WebAssembly (`web/`), in a 3D room: fly
