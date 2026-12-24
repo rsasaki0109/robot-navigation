@@ -176,32 +176,26 @@ impl VoxelGrid {
         let r = (radius_m / self.resolution_m).ceil() as i64;
         let r2 = (radius_m / self.resolution_m).powi(2);
         let d = self.dims.map(|v| v as i64);
-        for z in 0..d[2] {
-            for y in 0..d[1] {
-                for x in 0..d[0] {
-                    if !self.occupied[self.index([x as usize, y as usize, z as usize])] {
-                        continue;
+        // A layer further off than the grid is deep reaches nothing.
+        let rz = r.min(d[2] - 1);
+        let mut ball = Vec::new();
+        for dz in -rz..=rz {
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    if ((dx * dx + dy * dy + dz * dz) as f64) <= r2 {
+                        ball.push([dx, dy, dz]);
                     }
-                    for dz in -r..=r {
-                        for dy in -r..=r {
-                            for dx in -r..=r {
-                                if ((dx * dx + dy * dy + dz * dz) as f64) > r2 {
-                                    continue;
-                                }
-                                let (nx, ny, nz) = (x + dx, y + dy, z + dz);
-                                if nx >= 0
-                                    && ny >= 0
-                                    && nz >= 0
-                                    && nx < d[0]
-                                    && ny < d[1]
-                                    && nz < d[2]
-                                {
-                                    let i = out.index([nx as usize, ny as usize, nz as usize]);
-                                    out.occupied[i] = true;
-                                }
-                            }
-                        }
-                    }
+                }
+            }
+        }
+        for (i, _) in self.occupied.iter().enumerate().filter(|(_, o)| **o) {
+            let i = i as i64;
+            let c = [i % d[0], i / d[0] % d[1], i / d[0] / d[1]];
+            for by in &ball {
+                let n = [c[0] + by[0], c[1] + by[1], c[2] + by[2]];
+                if (0..3).all(|a| n[a] >= 0 && n[a] < d[a]) {
+                    let i = out.index(n.map(|v| v as usize));
+                    out.occupied[i] = true;
                 }
             }
         }

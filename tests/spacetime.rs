@@ -623,6 +623,55 @@ fn a_cost_field_keeps_the_plan_out_of_where_people_walk() {
     assert!(field.at(DVec3::new(-1.0, 3.0, 1.0)).abs() < 1e-12);
 }
 
+#[test]
+fn moves_dropped_before_their_risk_is_known_change_no_plan() {
+    // With a cost field a move's cost is not bounded by its time, so
+    // nothing is dropped early: a field of zeros gives the plan without.
+    let zeros = CostField::zeros([0.0, 0.0], 0.25, 48, 24);
+    let lag = SpaceTimeAstar {
+        response_s: 0.3,
+        body_limits: Some(robot_navigation::BodyLimits {
+            forward_mps: 2.0,
+            sideways_mps: 0.0,
+            backward_mps: 2.0,
+            turn_rate_rps: 1.9,
+        }),
+        fallback_risk_weight_s: 50.0,
+        ..SpaceTimeAstar::default()
+    };
+    let round = SpaceTimeAstar {
+        response_s: 0.0,
+        body_limits: None,
+        ..lag
+    };
+    let yielding = SpaceTimeAstar {
+        give_way_m: 0.8,
+        ..round
+    };
+    let (mut plans, mut least_risk) = (0, 0);
+    for (y0, speed) in [(-2.0, 1.0), (-1.0, 0.7), (1.0, 0.5), (3.0, 0.0)] {
+        let mut p = problem(room(), walker(y0, speed));
+        // A narrow corridor the person crosses, or stands in.
+        let mut map = room();
+        map.fill_box(DVec3::ZERO, DVec3::new(9.0, 2.45, 4.0));
+        map.fill_box(DVec3::new(0.0, 3.55, 0.0), DVec3::new(12.0, 6.0, 4.0));
+        p.map = Arc::new(map);
+        p.limits.max_vertical_speed_mps = 0.0;
+        for planner in [lag, round, yielding] {
+            let plan = |f| planner.plan_from_pose_with(&p, DVec3::ZERO, 0.0, f);
+            let with = plan(None);
+            assert_eq!(with, plan(Some(&zeros)), "from {y0} at {speed}");
+            plans += usize::from(with.is_ok());
+            let strict = SpaceTimeAstar {
+                fallback_risk_weight_s: 0.0,
+                ..planner
+            };
+            least_risk += usize::from(strict.plan_from_pose(&p, DVec3::ZERO, 0.0).is_err());
+        }
+    }
+    assert!(plans >= 10 && least_risk >= 1, "{plans}, {least_risk}");
+}
+
 /// A person walking +y along x = 6 m at `speed`, from y = `y0`.
 fn walker(y0: f64, speed: f64) -> ForecastSet {
     ForecastSet {

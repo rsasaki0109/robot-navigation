@@ -1,13 +1,13 @@
 //! Space-time A*: search over `(voxel, time)` against the forecast.
 
+use std::cell::RefCell;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{hash_map::Entry, BinaryHeap, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 
 use glam::DVec3;
 use robot_foresight::{
-    AgentForecast, ForecastSet, ForesightError, ProposalContext, Proposer, Provenance,
-    WorldForecast,
+    AgentForecast, ForecastAt, ForecastSet, ForesightError, ProposalContext, Proposer, Provenance,
 };
 use serde::{Deserialize, Serialize};
 
@@ -336,7 +336,13 @@ struct Yielders<'a> {
     aside: Option<StepAside>,
     offsets: &'a [[f64; 4]],
     robot_radius_m: f64,
+    /// The forecast at the times last asked about, by their bits: a move's
+    /// neighbours ask about the same ones.
+    at: RefCell<Vec<Option<(u64, ForecastAt)>>>,
 }
+
+/// How many times [`Yielders`] keeps the forecast at.
+const TIMES: usize = 256;
 
 impl<'a> Yielders<'a> {
     fn new(
@@ -371,6 +377,7 @@ impl<'a> Yielders<'a> {
             aside,
             offsets,
             robot_radius_m: problem.robot_radius_m,
+            at: RefCell::new(vec![None; TIMES]),
         }
     }
 
@@ -484,7 +491,13 @@ impl<'a> Yielders<'a> {
         (held, pushed): (&Held, &Pushed),
     ) -> f64 {
         if self.slot.iter().all(Option::is_none) && self.offsets.is_empty() {
-            return self.forecast.collision_probability(center_m, radius_m, t_s);
+            let bits = t_s.to_bits();
+            let mut hasher = CellHasher::default();
+            hasher.write_u64(bits);
+            let slot = &mut self.at.borrow_mut()[(hasher.finish() >> 32) as usize % TIMES];
+            let known = slot.take().filter(|(t, _)| *t == bits);
+            let (_, at) = slot.insert(known.unwrap_or_else(|| (bits, self.forecast.at(t_s))));
+            return at.collision_probability(center_m, radius_m);
         }
         let free: f64 = self
             .forecast
@@ -558,6 +571,16 @@ fn held_after(held: &Held, standing: &[bool; YIELDERS], dt: f64) -> Held {
 struct Budget {
     search_s: f64,
     partial: bool,
+}
+
+/// The error of a search out of time, or else of expansions.
+fn spent_budget(out_of_time: bool) -> ForesightError {
+    let spent = if out_of_time {
+        "search time"
+    } else {
+        "expansion"
+    };
+    ForesightError::NoSolution(format!("{spent} budget exhausted"))
 }
 
 /// Total order on non-negative finite costs.
@@ -815,8 +838,15 @@ impl SpaceTimeAstar {
         }];
         let mut open = BinaryHeap::new();
         open.push(Reverse((key(h(problem.start_m)), Reverse(0u64), 0usize)));
-        let mut closed: HashSet<([usize; 3], i64, u64, u8), BuildHasherDefault<CellHasher>> =
-            HashSet::default();
+        // The first in `open`'s order that reached each state, `CLOSED` once
+        // expanded: a later one would only be popped after it, and dropped.
+        let mut reached: HashMap<StateKey, Rank, BuildHasherDefault<CellHasher>> =
+            HashMap::default();
+        // A move's cost is at least its time, so what it leads to can be
+        // dropped before its risk is worked out; with a goal heading its
+        // state is known only after.
+        let bounded =
+            !headed && self.risk_weight >= 0.0 && field.is_none() && soft.is_none_or(|w| w >= 0.0);
         let mut expansions = 0usize;
         let started = Stopwatch::start();
         let mut room: CellMap<f64> = HashMap::default();
@@ -825,7 +855,8 @@ impl SpaceTimeAstar {
 
         while let Some(Reverse((_, _, idx))) = open.pop() {
             let node = nodes[idx];
-            if !closed.insert(state(node.cell, node.t_s, &node.held, node.facing)) {
+            let popped = state(node.cell, node.t_s, &node.held, node.facing);
+            if reached.insert(popped, CLOSED) == Some(CLOSED) {
                 continue;
             }
             if self.arrived(problem, outline.as_mut(), &node, goal_cell) {
@@ -841,14 +872,7 @@ impl SpaceTimeAstar {
                         return Ok(self.finish_partial(&nodes, best));
                     }
                 }
-                let spent = if out_of_time {
-                    "search time"
-                } else {
-                    "expansion"
-                };
-                return Err(ForesightError::NoSolution(format!(
-                    "{spent} budget exhausted"
-                )));
+                return Err(spent_budget(out_of_time));
             }
             let here = (h(node.pos), -node.g, idx);
             if nearest.is_none_or(|n| (here.0, here.1) < (n.0, n.1)) {
@@ -869,38 +893,31 @@ impl SpaceTimeAstar {
                 if t > t_max {
                     continue;
                 }
+                // What this state was reached with before, and whether a
+                // move of at least cost `g` in all is no use after that.
+                let known = bounded
+                    .then(|| reached.get(&state(cell, t, &held, 0.0)).copied())
+                    .flatten();
+                let to_go = h(pos);
+                let late = |g: f64| known.is_some_and(|k| k == CLOSED || k.0 < key(g + to_go));
+                if late(node.g + dt) {
+                    continue;
+                }
                 let half = held_after(&node.held, &standing, dt * 0.5);
-                let bodies = self.bodies(&node, pos, dt);
-                // The people stepping aside, pushed by the body (the plan's
-                // position without one) through each half of the move.
-                let (mid_at, end_at) =
-                    bodies.map_or((node.pos.lerp(pos, 0.5), pos), |b| (b.0 .0, b.1 .0));
-                let (half_pushed, pushed) = yielders.through(&node, (mid_at, end_at), dt, &half);
-                let mut mid = risk_at(
-                    node.pos.lerp(pos, 0.5),
-                    node.t_s + dt * 0.5,
-                    (&half, &half_pushed),
-                );
-                let mut end = risk_at(pos, t, (&held, &pushed));
-                let (body, vel, heading) = if let Some((mb, eb)) = bodies {
-                    mid = mid.max(risk_at(mb.0, node.t_s + dt * 0.5, (&half, &half_pushed)));
-                    end = end.max(risk_at(eb.0, t, (&held, &pushed)));
-                    eb
-                } else if pos != node.pos {
-                    let d = pos - node.pos;
-                    (pos, DVec3::ZERO, d.y.atan2(d.x))
-                } else {
-                    (pos, DVec3::ZERO, node.heading)
-                };
-                let Some(over) = self.over(problem.risk_threshold, soft, (mid, end), risk_here, dt)
-                else {
+                let Some((base, (body, vel, heading), pushed)) = self.moved(
+                    problem,
+                    (&yielders, soft, risk_here),
+                    (&node, pos, dt),
+                    (&half, &held),
+                    late,
+                ) else {
                     continue;
                 };
-                let extra = field.map_or(0.0, |f| f.at(pos) * dt);
-                let base = node.g + dt + self.risk_weight * (mid + end) * 0.5 * dt + over + extra;
+                let base = base + field.map_or(0.0, |f| f.at(pos) * dt);
                 let ends = self.ends(&node, pos, heading, outline.is_some());
                 for (heading, facing, slow_s_per_s) in ends.into_iter().flatten() {
-                    if closed.contains(&state(cell, t, &held, facing))
+                    let state = state(cell, t, &held, facing);
+                    if reached.get(&state) == Some(&CLOSED)
                         || outline
                             .as_mut()
                             .is_some_and(|o| o.turns(&problem.map, &node, (cell, pos, facing)))
@@ -911,6 +928,13 @@ impl SpaceTimeAstar {
                         self.room_cost(problem, (&mut room, outline.as_mut()), (cell, pos, facing))
                             * dt;
                     let g = base + dt * slow_s_per_s + near;
+                    // Ties go to the larger g (deeper), then to insertion order.
+                    let rank = (key(g + h(pos)), Reverse(key(g)));
+                    match reached.entry(state) {
+                        Entry::Occupied(known) if *known.get() <= rank => continue,
+                        Entry::Occupied(mut known) => _ = known.insert(rank),
+                        Entry::Vacant(new) => _ = new.insert(rank),
+                    }
                     nodes.push(Node {
                         cell,
                         pos,
@@ -924,12 +948,63 @@ impl SpaceTimeAstar {
                         held,
                         pushed,
                     });
-                    // Ties go to the larger g (deeper), then to insertion order.
-                    open.push(Reverse((key(g + h(pos)), Reverse(key(g)), nodes.len() - 1)));
+                    open.push(Reverse((rank.0, rank.1, nodes.len() - 1)));
                 }
             }
         }
         Err(ForesightError::NoSolution("search space exhausted".into()))
+    }
+
+    /// A `dt`-second move from `node` to `pos`: its cost so far, the body
+    /// and the people pushed at its end, with the people `half`way and at
+    /// its end having stood for the robot that long. `None` when its risk is
+    /// refused, or when it is `late` whatever is still to be worked out:
+    /// the body's part, the costly one, comes last.
+    fn moved(
+        &self,
+        problem: &NavProblem,
+        (yielders, soft, risk_here): (&Yielders<'_>, Option<f64>, f64),
+        (node, pos, dt): (&Node, DVec3, f64),
+        (half, held): (&Held, &Held),
+        late: impl Fn(f64) -> bool,
+    ) -> Option<(f64, Body, Pushed)> {
+        let threshold = problem.risk_threshold;
+        let (mid_t, t) = (node.t_s + dt * 0.5, node.t_s + dt);
+        let mid_pos = node.pos.lerp(pos, 0.5);
+        // The people stepping aside, pushed by the body (the plan's
+        // position without one) through each half of the move.
+        let bodies = || self.bodies(node, pos, dt);
+        let pushing = self.step_aside.and_then(|_| bodies());
+        let at = pushing.map_or((mid_pos, pos), |b| (b.0 .0, b.1 .0));
+        let (half_pushed, pushed) = yielders.through(node, at, dt, half);
+        let mid_risk =
+            |p: DVec3| yielders.risk(p, problem.robot_radius_m, mid_t, (half, &half_pushed));
+        let end_risk = |p: DVec3| yielders.risk(p, problem.robot_radius_m, t, (held, &pushed));
+        let cost = |mid: f64, end: f64| {
+            let over = self.over(threshold, soft, (mid, end), risk_here, dt)?;
+            Some(node.g + dt + self.risk_weight * (mid + end) * 0.5 * dt + over)
+        };
+        let refused = |risk: f64| soft.is_none() && risk > threshold;
+        let mut mid = mid_risk(mid_pos);
+        if refused(mid) {
+            return None;
+        }
+        let mut end = end_risk(pos);
+        // The body's risk only adds to that of the plan's positions.
+        if refused(end) || cost(mid, end).is_some_and(&late) {
+            return None;
+        }
+        let body = if let Some((mb, eb)) = pushing.or_else(bodies) {
+            mid = mid.max(mid_risk(mb.0));
+            end = end.max(end_risk(eb.0));
+            eb
+        } else if pos != node.pos {
+            let d = pos - node.pos;
+            (pos, DVec3::ZERO, d.y.atan2(d.x))
+        } else {
+            (pos, DVec3::ZERO, node.heading)
+        };
+        Some((cost(mid, end)?, body, pushed))
     }
 
     /// The extra cost of a move whose collision probability is `mid` and
@@ -965,7 +1040,7 @@ impl SpaceTimeAstar {
         problem: &NavProblem,
         headed: bool,
         (cell, t, held, facing): ([usize; 3], f64, &Held, f64),
-    ) -> ([usize; 3], i64, u64, u8) {
+    ) -> StateKey {
         let held = held.iter().fold(0u64, |k, h| {
             (k << 16) | ((f64::from(*h) / self.time_bucket_s).round() as u64).min(0xffff)
         });
@@ -1244,6 +1319,14 @@ impl SpaceTimeAstar {
         (rev, facing)
     }
 }
+
+/// A state of the search: see `SpaceTimeAstar::state_key`.
+type StateKey = ([usize; 3], i64, u64, u8);
+/// Where a node stands in the open list: its estimated total cost and its
+/// cost so far, as [`key`]s.
+type Rank = (u64, Reverse<u64>);
+/// The rank of a state already expanded: before all others.
+const CLOSED: Rank = (0, Reverse(u64::MAX));
 
 /// Values by cell, with [`CellHasher`].
 type CellMap<V> = HashMap<[usize; 3], V, BuildHasherDefault<CellHasher>>;
