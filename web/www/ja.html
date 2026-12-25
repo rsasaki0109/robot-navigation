@@ -165,6 +165,10 @@
         <tr><th scope="row">AMCL（Nav2 の設定）</th><td><i style="--of:0.542"></i><b>39 回</b></td></tr>
         <tr class="ours"><th scope="row">こちらのノード</th><td><i style="--of:1.000"></i><b>72 回</b></td></tr>
       </table>
+      <figure class="real" id="located">
+        <video controls muted loop playsinline preload="none" poster="located.jpg" src="located.mp4" aria-label="Nav2 付属の倉庫の地図で、同じ場所から同じ動きを2回。どちらも居場所を教えられていない。AMCL は何 m も離れた場所を答える。こちらのノードは「分からない」と答え、数 m 走って見つけ、別の場所へ運ばれた後も見つけ直す。最後に 72 回すべての正解と間違いをマス目で示す"></video>
+        <figcaption>何も教えずに置いた場面（32秒、英語字幕）。Nav2 付属の倉庫の地図で、両方とも同じ場所から同じ動きをします。AMCL には、地図全体を探すよう頼んであります。赤い点はレーザーで見えたもので、ロボットが「自分はここだ」と思っている場所から描いています。壁に重なっていれば、位置は合っています。こちらのノードは最初「分からない」と答え、走りながら見つけます。AMCL は間違った場所を答えます。次に両方を持ち上げて、別の場所へ置きます。最初はどちらも間違えますが、こちらは見つけ直します。AMCL が失敗する回を1つ選びました。最後のマス目は 72 回すべてで、AMCL が正解した回も、こちらが間違えた回も入っています。</figcaption>
+      </figure>
     </article>
     <article class="pain" id="pushed-place">
       <h3>押されると位置を見失う</h3>

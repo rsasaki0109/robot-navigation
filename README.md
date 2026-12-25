@@ -26,6 +26,7 @@ six robots too. The details, and where this is not ahead, are
 · [Side by side with a costmap](https://rsasaki0109.github.io/robot-navigation/compare.html)
 · [71 s video: what a flat costmap cannot plan](https://rsasaki0109.github.io/robot-navigation/beyond_flat.mp4)
 · [30 s video: pushed by people, Nav2 loses its place](https://rsasaki0109.github.io/robot-navigation/pushed.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/pushed_vertical.mp4))
+· [32 s video: set down anywhere, does it know where it is?](https://rsasaki0109.github.io/robot-navigation/located.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/located_vertical.mp4))
 · [30 s video](https://rsasaki0109.github.io/robot-navigation/short.mp4)
 · [177 s video: fifteen more things a costmap cannot do](https://rsasaki0109.github.io/robot-navigation/seven_more.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/seven_more_vertical.mp4))
 

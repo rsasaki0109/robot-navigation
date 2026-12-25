@@ -164,6 +164,10 @@
         <tr><th scope="row">AMCL, Nav2's parameters</th><td><i style="--of:0.542"></i><b>39</b></td></tr>
         <tr class="ours"><th scope="row">This node</th><td><i style="--of:1.000"></i><b>72</b></td></tr>
       </table>
+      <figure class="real" id="located">
+        <video controls muted loop playsinline preload="none" poster="located.jpg" src="located.mp4" aria-label="The same start and drive on Nav2's depot map, twice, nobody told where: AMCL takes itself to be metres away from where it is; this node says it does not know, finds its place after a few metres, and again after being carried elsewhere. Then all 72 tries as squares, right or wrong"></video>
+        <figcaption>Set down and told nothing (32 s), on Nav2's own depot map: the same start and the same drive for both, AMCL asked to search the whole map. The red dots are the laser's view, put where the robot believes it is; on the walls, it is right. This node first says it does not know, and finds its place as it drives; AMCL gives a wrong one. Then both are picked up and set down elsewhere: both are wrong at first, this node finds itself again. One try, picked because AMCL fails in it; the squares at the end are all 72, those where AMCL is right and those where this is wrong among them.</figcaption>
+      </figure>
     </article>
     <article class="pain" id="pushed-place">
       <h3>Pushed, it loses its place</h3>
