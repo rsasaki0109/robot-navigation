@@ -45,10 +45,10 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   five goals in 48 s against Nav2's 85.9 s, though nearer the walls (its
   centre to 0.17 m, Nav2's to 0.29 m).
 - **Less memory and CPU.** On that drive, navigation and localisation
-  together peak at 42-46 MB against Nav2's 222-227 MB and take 11-13 % of one
-  core against 78-83 %; on a 100 m map, 71 MB (up to 107 in the first second)
+  together peak at 23 MB against Nav2's 222-227 MB and take 5-6 % of one
+  core against 78-83 %; on a 100 m map, 26-31 MB
   against 965-1153 MB (517 MB with Nav2 as separate processes). With people
-  about, 54-71 MB and 13-21 % (Nav2 232-240 MB, 73-86 %). Nav2's default also runs
+  about, 31-52 MB and 7-18 % (Nav2 232-240 MB, 73-86 %). Nav2's default also runs
   docking, route and smoother servers, which this lacks
   ([every process](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt)).
 - **Pushed, it still knows where it is.** With people walking into the robot
