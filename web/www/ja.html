@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>人がこれから居る場所を見て進むロボットナビゲーション</title>
-<meta name="description" content="ブラウザでそのまま動く時空間プランナー。人がこれから居る場所を避け、階段を登り、机の下をくぐり、ロボット同士で順番を譲ります。記録された人混みの横断197回で、本物の Nav2 の衝突54回に対し3回。">
+<title>Nav2 の困りごとを解決するために作ったロボットナビゲーション</title>
+<meta name="description" content="人にぶつかる、毎回いる場所を教える、設定が何百個もある、メモリを食う。Nav2 の困りごとを1つずつ、このプランナーがどうするかと計測した数字で見せます。ブラウザでそのまま動きます。">
 <link rel="alternate" hreflang="en" href="./">
 <meta property="og:type" content="website">
-<meta property="og:title" content="人がこれから居る場所を見て進むロボットナビゲーション">
-<meta property="og:description" content="ブラウザでそのまま動く時空間プランナー。人がこれから居る場所を避け、階段を登り、机の下をくぐり、ロボット同士で順番を譲ります。記録された人混みの横断197回で、本物の Nav2 の衝突54回に対し3回。">
+<meta property="og:title" content="Nav2 の困りごとを解決するために作ったロボットナビゲーション">
+<meta property="og:description" content="人にぶつかる、毎回いる場所を教える、設定が何百個もある、メモリを食う。Nav2 の困りごとを1つずつ、このプランナーがどうするかと計測した数字で見せます。ブラウザでそのまま動きます。">
 <meta property="og:url" content="https://rsasaki0109.github.io/robot-navigation/ja.html">
 <meta property="og:image" content="https://rsasaki0109.github.io/robot-navigation/og.jpg?v=3">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="人がこれから居る場所を見て進むロボットナビゲーション">
-<meta name="twitter:description" content="ブラウザでそのまま動く時空間プランナー。人がこれから居る場所を避け、階段を登り、机の下をくぐり、ロボット同士で順番を譲ります。記録された人混みの横断197回で、本物の Nav2 の衝突54回に対し3回。">
+<meta name="twitter:title" content="Nav2 の困りごとを解決するために作ったロボットナビゲーション">
+<meta name="twitter:description" content="人にぶつかる、毎回いる場所を教える、設定が何百個もある、メモリを食う。Nav2 の困りごとを1つずつ、このプランナーがどうするかと計測した数字で見せます。ブラウザでそのまま動きます。">
 <meta name="twitter:image" content="https://rsasaki0109.github.io/robot-navigation/og.jpg?v=3">
 <link rel="stylesheet" href="index.css">
 <style>body { font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }</style>
@@ -25,13 +25,8 @@
   <a class="lang" href="./" hreflang="en" lang="en">English</a>
   <header class="hero">
     <p class="eyebrow">オープンソース · Rust · ブラウザでそのまま動きます</p>
-    <h1>人が<em>これから</em>居る場所を<wbr>見て進む<wbr>ロボットナビゲーション</h1>
-    <p class="lede">Nav2 は、人が今いる場所を平面の地図に載せて計画します。このプランナーは空間と時間の中を探します。すき間を待ち、人を先に通し、階段を登り、机の下をくぐり、ロボット同士で順番を譲ります。下の画面はすべて本物のプランナーを WebAssembly にしたものです。</p>
-    <ul class="proof">
-      <li><b>3 <small>対</small> 54</b><span>本物の Nav2（ROS 2）との衝突回数。記録された人混みの横断 197 回</span></li>
-      <li><b>0.5 %</b><span>人の動きを予測すると衝突は 0.5 %、今の位置だけだと 26 %</span></li>
-      <li><b>平面の外へ</b><span>階段、しゃがむ、人の頭上を飛ぶ、ロボット同士で譲り合う</span></li>
-    </ul>
+    <h1>Nav2 の<em>困りごと</em>を<wbr>解決するために作った<wbr>ロボットナビゲーション</h1>
+    <p class="lede">人にぶつかる。起動のたびに、いる場所を教える。設定が何百個もある。メモリを食う。これは、人がこれから居る場所を空間と時間の中で見て進むプランナーと、Nav2 と差し替えて使える ROS 2 ノードです。困りごとごとに数字を並べました。下では、本物のプランナーを WebAssembly にしたものを触れます。</p>
   </header>
   <figure class="top">
     <video autoplay muted loop playsinline controls preload="auto" poster="short.jpg" src="short.mp4" aria-label="6つのシーンを30秒で上下に比較: 上は人がこれから居る所を知るプランナー、下は人を今の位置で見るもの。死角の出入り口、対面通行の廊下、カウンターの行列、エレベーターから降りる人、ドアを通る車いすの人、急に走り出す子ども"></video>
@@ -57,6 +52,15 @@
     <a class="try" href="compare.ja.html" data-one="この場面を自分で動かす: {} →">場面を左右に並べて試す →</a>
     <figcaption>30秒の見どころ（英語字幕）。同じプランナー、同じ人です。上は人がこれから居る所を見て計画し、下はコストマップと同じく人を今の位置でしか見ません。シミュレーションから、差がよく見える6場面を抜き出しました。<a href="seven_more.mp4">全15場面の通し</a>（177秒）では、差が小さい所や遅くなる所も最後に示しています。すべての数字は<a href="compare.ja.html">左右比較のページ</a>にあります。スマホ向けの縦長版: <a href="short_vertical.mp4">30秒</a>、<a href="seven_more_vertical.mp4">177秒</a>。</figcaption>
   </figure>
+  <ul class="pains" aria-label="Nav2 の困りごとと、こちら">
+    <li><a href="#people"><strong>人にぶつかる</strong><span class="n"><span><small>Nav2</small>54 回</span><b><small>こちら</small>3 回</b></span><span class="s">記録された人混みの横断 197 回での衝突</span></a></li>
+    <li><a href="#start"><strong>起動のたびに居場所を教える</strong><span class="n"><span><small>Nav2</small>39 回</span><b><small>こちら</small>72 回</b></span><span class="s">72 回中、10 m 走って自分で居場所が分かった回数</span></a></li>
+    <li><a href="#pushed-place"><strong>押されると位置を見失う</strong><span class="n"><span><small>Nav2</small>16 回</span><b><small>こちら</small>0 回</b></span><span class="s">人がぶつかってくる走行 32 回で見失った回数</span></a></li>
+    <li><a href="#settings"><strong>ロボットごとに設定が山ほど</strong><span class="n"><span><small>Nav2</small>1 種類</span><b><small>こちら</small>6 種類</b></span><span class="s">違うロボット 6 種類のうち、地図と大きさだけで走れた数</span></a></li>
+    <li><a href="#memory-cpu"><strong>小さなコンピュータには重い</strong><span class="n"><span><small>Nav2</small>222 MB</span><b><small>こちら</small>23 MB</b></span><span class="s">同じ走行での最大メモリ。CPU は 1 コアの 78 % と 5 %</span></a></li>
+    <li><a href="#flat"><strong>平らな地図 1 枚しか知らない</strong><span class="n"><span><small>Nav2</small>–</span><b><small>こちら</small>階段も</b></span><span class="s">机の下、人の頭上、ドアでの譲り合いも</span></a></li>
+  </ul>
+  <h2 class="live" id="live">触ってみる: 本物のプランナー</h2>
   <div class="picks" role="group" aria-label="シーン">
     <button data-pick="loft">階段と中2階</button>
     <button data-pick="lobby">人の多いロビー</button>
@@ -71,7 +75,7 @@
   <p id="status" role="status"></p>
   <div class="links">
     <a class="cta" href="compare.ja.html">コストマップと並べて比較 →</a>
-    <a class="cta ghost" href="#why">なぜ Nav2 ではないのか</a>
+    <a class="cta ghost" href="#why">Nav2 の困りごとを1つずつ</a>
     <a class="cta ghost" href="https://github.com/rsasaki0109/robot-navigation">GitHub</a>
   </div>
 
@@ -130,61 +134,119 @@
   </div>
 
   <section class="game why" id="why">
-    <h2>Nav2 と何が違うのか</h2>
-    <ul>
-      <li><b>本物の Nav2 が 54 回ぶつかる場面で 3 回。</b>実際に記録された人の流れを 197 回横切るテスト（THÖR）で、本物の Nav2（ROS 2 Jazzy、DWB）は 54 回人に当たりました。このプランナーは自分のレーザーとトラッカーだけで見て 3 回です。</li>
-      <li><b>人の「今」ではなく「これから」を見る。</b>Nav2 のコストマップは人を今いる場所の障害物として持ちます。同じプランナーに人をそう渡すと衝突は 26 %、予測を渡すと 0.5 % で、到着時間は同じです（平均 7.6 秒）。</li>
-      <li><b>先に行くか、待つかを選べる。</b>止まってくれる人、横へよける人を前提に計画し、相手を待たせるか自分が待つかを決められます。コストマップにはどちらの考えもありません。ロボット同士も同じ時空間を分け合います。「4台のロボットと1つのドア」では、各ロボットが先に計画したロボットの経路を避け、互いに一度も触れません。互いを今の位置でしか見ないと 5 回触れます。計画ごとに、道中で人と接触する確率も示し、誰に対して何をしているかも表示します（「2.9 秒待ちます: 人が通り過ぎるまで」「人の後ろを通ります」。その人へ点線を引きます）。歩いている人に会いに行く時（「歩いている人に会いに行く」）は、相手がこれから居る所へ先回りして 5.4 秒で会えます。動くゴールを追う方式のように今の位置を目指すと、後を追って 11.5 秒かかります。立ち話の輪（「立ち話の輪」）では会話の外を回り、人をその場に留まるものとして見ると両方の輪を横切ります。通り道をはさんで話す 2 人を立ち位置と向きから見つけると（「通路をはさんで立ち話」）その外を回り、探さないとコストマップの見方と同じく間を通ります。自動ドアがいつ閉まるかを教えられると（「時間で開く自動ドア」）、閉まったドアの前まで行かずに最初から遠回りします。十字路でどちらへ曲がるか分からない人（「どちらへ曲がるか分からない人」）は、行きうる道それぞれで予測します。先のドアの向こうが見えない所（「見えないドアの陰」）では減速し、急に出てきた人とも 0.3 m 以上の間を保ちます。見えない曲がり角（「見えない曲がり角」）では、30 通りのタイミングで減速は役に立たず、効いたのは角から来る人を廊下に沿って予測することでした。接触 0 回、コストマップの見方では 30 通り中 18 回です。人が両方向に歩く廊下（「対面通行の廊下」）では、7 通りのタイミングすべてで誰にも触れずに流れの間を抜けます（1〜3 秒遅くなります）。コストマップの見方では毎回 3〜7 回ぶつかります。立ち位置と向きから行列を見つけると（「カウンターの行列」）、20 通りすべてで最後尾を回ります。コストマップの見方では 20 通りすべてで行列を横切ります。</li>
-      <li><b>ROS 2 で Nav2 と差し替えられる。</b><code>NavigateToPose</code>・<code>NavigateThroughPoses</code>・<code>ComputePathToPose</code>・<code>FollowPath</code>・<code>Spin</code>・<code>BackUp</code> に応えます。<code>BasicNavigator</code>、RViz の Nav2 パネル、Behavior Tree がそのまま動きます。</li>
-      <li><b>人がいなくても速い。</b>Nav2 公式の TurtleBot3 サンドボックスで、5 つのゴールを 48 秒（Nav2 は 85.9 秒）。ただし壁の近くを通ります（中心から壁まで最小 0.17 m、Nav2 は 0.29 m）。</li>
-      <li><b>メモリも CPU も少ない。</b>同じ走行で、ナビゲーションと自己位置推定を合わせて最大 23 MB（Nav2 は 222〜227 MB）、CPU は1コアの 5〜6 %（Nav2 は 78〜83 %）。100 m の地図では 26〜31 MB（Nav2 は 965〜1153 MB）です（<a href="#memory">下の図</a>）。</li>
-      <li><b>押されても、自分の位置を見失いにくい。</b>Nav2 が自己位置推定に使う AMCL は、車輪が回ってからでないとレーザーを見直しません。人に押されたロボットは、車輪が回らないまま動きます。こちらの ROS 2 ノードは、スキャンのたびに地図と照らし合わせます。Nav2 公式の Gazebo で人がロボットにぶつかってくる場面では、32 回のうち位置を見失った回はありませんでした。Nav2 は 32 回中 16 回見失いました（<a href="#pushed">下の動画</a>、<a href="https://github.com/rsasaki0109/robot-autonomy#pushed-by-a-person">詳細</a>）。</li>
-      <li><b>最初の位置を教えなくていい。</b>Nav2 は、ロボットが地図のどこにいるかを人が教えるまで待ちます。こちらの ROS 2 ノードは自分で見つけます。Nav2 付属の 3 枚の地図のどこに置いても、10 m 走ったあとは 72 回中 72 回、正しい場所が分かっていました。確信が持てるまでは、当てずっぽうを言わず「分からない」と答えます。地図全体を探すよう頼んだ AMCL は、Nav2 の設定で 72 回中 39 回、粒子を 10 倍にすると 48 回中 34 回でした。その場で回るだけなら、AMCL の方が早く分かることも多くあります（<a href="https://github.com/rsasaki0109/robot-autonomy#told-nothing-of-where-it-is">詳細</a>）。</li>
-      <li><b>設定は 2 つだけ。地図とロボットの大きさ。</b>残りは、こちらの ROS 2 ノードがロボットの出す情報から見つけます。トピック、座標系、時刻、速度指令の型、実際に出せる最高速度まで。足りないものは、何をすれば直るかと一緒に知らせます。これらがそれぞれ違うロボット 6 種類のうち、こちらは 6 種類とも目的地に着きました。Nav2 は、付属の設定（333 個の値）に半径だけ合わせた状態で 1 種類。ロボットごとに 2〜25 個の値を変え、3 種類では位置を補うフィルタも足すと、6 種類とも着きました（<a href="https://github.com/rsasaki0109/robot-autonomy#told-a-map-and-a-size">詳細</a>）。</li>
-      <li><b>1 枚の平面地図の外へ。</b>人が行き来する階段を四足ロボットが登って中2階へ（下のシーン「階段と中2階」。コストマップのような 1 フロアの地図では、階段は壁です）。しゃがんで低いテーブルの下をくぐる（「低いテーブルの下」）。人や家具の上を飛ぶドローン、言葉でのゴール、3D スキャンの地形。</li>
-    </ul>
-    <figure class="memory" id="memory">
-      <h3>同じ走行での使用メモリと CPU</h3>
-      <div class="maps">
-        <table>
-          <caption>メモリ、20 m の地図</caption>
-          <tr class="ours"><th scope="row">このプランナー</th><td><i style="--mb:23"></i><b>23 MB</b></td></tr>
-          <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:227"></i><b>222〜227 MB</b></td></tr>
-          <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--mb:319"></i><b>319 MB</b></td></tr>
-        </table>
-        <table>
-          <caption>メモリ、100 m の地図</caption>
-          <tr class="ours"><th scope="row">このプランナー</th><td><i style="--mb:31"></i><b>26〜31 MB</b></td></tr>
-          <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:1153"></i><b>965〜1153 MB</b></td></tr>
-          <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--mb:517"></i><b>517 MB</b></td></tr>
-        </table>
-        <table>
-          <caption>CPU、20 m の地図（1コアに対する %）</caption>
-          <tr class="ours"><th scope="row">このプランナー</th><td><i style="--cpu:6"></i><b>5〜6 %</b></td></tr>
-          <tr><th scope="row">Nav2（標準構成）</th><td><i style="--cpu:83"></i><b>78〜83 %</b></td></tr>
-          <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--cpu:118"></i><b>114〜118 %</b></td></tr>
-        </table>
-        <table>
-          <caption>CPU、100 m の地図（1コアに対する %）</caption>
-          <tr class="ours"><th scope="row">このプランナー</th><td><i style="--cpu:7"></i><b>6〜7 %</b></td></tr>
-          <tr><th scope="row">Nav2（標準構成）</th><td><i style="--cpu:76"></i><b>76 %</b></td></tr>
-        </table>
-      </div>
-      <figcaption>ナビゲーションと自己位置推定を合わせた、専有メモリの最大値と走行中の CPU 使用率です。Nav2 の TurtleBot3 シミュレーション（ROS 2 Jazzy）で 5 つのゴールを回り、シミュレータは除きました。こちらは、どちらも Rust で書いたプランナーと ROS 2 ノードの値で、地図の読み込みと自己位置推定も含みます。Nav2 の地図サーバーを一緒に使うと 42〜46 MB・11〜13 % です。これは人がいない場合で、人が歩いている場面では 31〜52 MB・7〜18 %（64回）、Nav2 は 232〜240 MB・73〜86 %（3回）になります。条件は完全に同じではありません。Nav2 の標準構成は、こちらにはないドッキング、経路、平滑化のサーバーも動かします（プロセスを分けた場合、小さい地図で 60 MB、大きい地図で 94 MB）。Nav2 の CPU は標準のコントローラーと周期での値です。どれも同じ機械で2〜6回ずつ測りました。Nav2 の 517 MB だけは、別の日の1回の測定です。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt">全プロセスの内訳</a>。</figcaption>
-    </figure>
-    <figure class="real" id="pushed">
-      <video controls muted loop playsinline preload="none" poster="pushed.jpg" src="pushed.mp4" aria-label="Nav2 公式の Gazebo で、同じ開始位置、同じ人の動きで2回：Nav2 は押されて自分の位置を取り違え、ゴールから3.8 m 離れた所で到着と報告する。このプランナーも押されるが、位置を保ち、5つのゴールすべてに着く"></video>
-      <figcaption>人に押される場面（30秒、英語字幕）：Nav2 とこのプランナーを、同じ開始位置、同じ人の動きで走らせました。赤い点はレーザーで見えたもので、ロボットが「自分はここだ」と思っている場所から描いています。壁に重なっていれば、位置は合っています。38 秒ごろ、両方がほぼ同時に人に押されます。このプランナーは位置を保ち（ずれは数 cm）、5 つのゴールすべてに着きます。Nav2 は位置を見失い、ゴールから 3.8 m 離れた所で「到着」と報告し、着いたのは 5 つのうち 3 つです。16 通りの開始位置のうち、両方が同時に押される1回を選びました。32 通りで走らせて位置を見失ったのは、Nav2 が 16 回、こちらは 0 回です（撮影した版では 2 回）。</figcaption>
-    </figure>
-    <figure class="real">
-      <video autoplay muted loop playsinline poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="THÖR の記録された横断1回を3通りで: 本物の Nav2 の DWB は5.0秒で、MPPI は3.0秒で人に当たり、このプランナーは自分のレーザーだけで人を見て、接触なしで8.0秒で着く"></video>
-      <figcaption>似せたものではなく本物の Nav2 です。THÖR に記録された人の中を横切る1回を、ROS 2 Jazzy の Nav2（DWB：5.0秒で接触、MPPI：3.0秒で接触）と、自分のシミュレーションのレーザーとトラッカーだけで人を見るこのプランナー（接触なし、8.0秒で到着）で走らせました。197回のうちの1回で、全体の数字は上のとおりです。</figcaption>
-    </figure>
-    <figure class="real">
-      <video controls muted playsinline preload="none" poster="beyond_flat.jpg" src="beyond_flat.mp4" aria-label="3つのシーンを左右で比較: 左がこのプランナー、右がコストマップの見方。四足ロボットが階段で中2階へ、4台のロボットが1つのドアを通る、四足ロボットが低いテーブルの下をしゃがんでくぐる"></video>
-      <figcaption>平面のコストマップでは計画できないこと（71秒、英語字幕）：階段で中2階へ、4台のロボットと1つのドア、高さ0.5 m のテーブルの下をしゃがんでくぐる。左がこのプランナー、右が同じプランナーにコストマップの見方をさせたもの。それぞれ1回ずつで、数字は動画の中にあります。コストマップ側でも十分な場面は<a href="compare.ja.html">左右比較のページ</a>にあります。</figcaption>
-    </figure>
-    <p class="hint">まだ勝っていない所：実機ではまだ動かしていません。数字はすべて記録された人を使ったシミュレーションです。CrowdBot の混んだ市場では Nav2 風ナビゲータとの差は有意ではなく（0.5 m/s で接触のあった横断 31.5 % 対 35.9 %）、譲らずに歩き続ける人には、まだ接触します。Nav2 公式の Gazebo では 160 区間中 28（Nav2 は 156 区間中 55）、人ひとりでふさがる狭い通路では 60 区間中 48 です。人がいる場面の速さは、Nav2 と同じくらいで、勝ってはいません。5つのゴールで 58 秒、Nav2 は全部に着いた回で 59 秒です（着いたゴールは 32 回の 160 のうち、このプランナーが 160、Nav2 が 120）。人が譲る場合は 57 秒対 55 秒です。詳細とすべての数字：<a href="https://github.com/rsasaki0109/robot-autonomy#readme">robot-autonomy</a>。</p>
+    <h2>Nav2 の困りごとを、1つずつ</h2>
+    <p class="intro">何に困るのか、Nav2 はどうするのか、こちらはどうするのか、そして計測した結果です。すべてシミュレーションで、一部は実際に記録された人を使っています。勝っていない所は最後に書きました。</p>
+    <article class="pain" id="people">
+      <h3>人にぶつかる</h3>
+      <p><b class="nav2">Nav2 では</b> コストマップは、人を今いる場所の障害物として持ち、それをよけて計画します。</p>
+      <p><b>こちらでは</b> 人がこれから居る場所を、空間と時間の中で見て計画します。だから、すき間を待つ、人を先に通す、先に行く、を選べます。同じプランナーでも、人の今の位置だけを渡すと横断の 26 % で衝突し、予測を渡すと 0.5 % です。到着の早さは変わりません（平均 7.6 秒）。 <a href="https://github.com/rsasaki0109/robot-autonomy#on-the-robots-own-laser-not-motion-capture">詳細</a></p>
+      <p class="what">衝突した横断（実験室で記録された 197 回のうち、THÖR）</p>
+      <table class="vs">
+        <tr><th scope="row">Nav2（ROS 2 Jazzy、DWB）</th><td><i style="--of:0.274"></i><b>54 回</b></td></tr>
+        <tr class="ours"><th scope="row">このプランナー（自分のレーザーで見る）</th><td><i style="--of:0.015"></i><b>3 回</b></td></tr>
+      </table>
+      <figure class="real">
+        <video autoplay muted loop playsinline poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="THÖR の記録された横断1回を3通りで: 本物の Nav2 の DWB は5.0秒で、MPPI は3.0秒で人に当たり、このプランナーは自分のレーザーだけで人を見て、接触なしで8.0秒で着く"></video>
+        <figcaption>似せたものではなく本物の Nav2 です。THÖR に記録された人の中を横切る1回を、ROS 2 Jazzy の Nav2（DWB：5.0秒で接触、MPPI：3.0秒で接触）と、自分のシミュレーションのレーザーとトラッカーだけで人を見るこのプランナー（接触なし、8.0秒で到着）で走らせました。197回のうちの1回で、全体の数字は上のとおりです。</figcaption>
+      </figure>
+      <details>
+        <summary>人の中でどう動くか、シーンごとに</summary>
+        <ul>
+        <li><b>先に行くか、待つかを選べる。</b>止まってくれる人、横へよける人を前提に計画し、相手を待たせるか自分が待つかを決められます。コストマップにはどちらの考えもありません。ロボット同士も同じ時空間を分け合います。「4台のロボットと1つのドア」では、各ロボットが先に計画したロボットの経路を避け、互いに一度も触れません。互いを今の位置でしか見ないと 5 回触れます。計画ごとに、道中で人と接触する確率も示し、誰に対して何をしているかも表示します（「2.9 秒待ちます: 人が通り過ぎるまで」「人の後ろを通ります」。その人へ点線を引きます）。歩いている人に会いに行く時（「歩いている人に会いに行く」）は、相手がこれから居る所へ先回りして 5.4 秒で会えます。動くゴールを追う方式のように今の位置を目指すと、後を追って 11.5 秒かかります。立ち話の輪（「立ち話の輪」）では会話の外を回り、人をその場に留まるものとして見ると両方の輪を横切ります。通り道をはさんで話す 2 人を立ち位置と向きから見つけると（「通路をはさんで立ち話」）その外を回り、探さないとコストマップの見方と同じく間を通ります。自動ドアがいつ閉まるかを教えられると（「時間で開く自動ドア」）、閉まったドアの前まで行かずに最初から遠回りします。十字路でどちらへ曲がるか分からない人（「どちらへ曲がるか分からない人」）は、行きうる道それぞれで予測します。先のドアの向こうが見えない所（「見えないドアの陰」）では減速し、急に出てきた人とも 0.3 m 以上の間を保ちます。見えない曲がり角（「見えない曲がり角」）では、30 通りのタイミングで減速は役に立たず、効いたのは角から来る人を廊下に沿って予測することでした。接触 0 回、コストマップの見方では 30 通り中 18 回です。人が両方向に歩く廊下（「対面通行の廊下」）では、7 通りのタイミングすべてで誰にも触れずに流れの間を抜けます（1〜3 秒遅くなります）。コストマップの見方では毎回 3〜7 回ぶつかります。立ち位置と向きから行列を見つけると（「カウンターの行列」）、20 通りすべてで最後尾を回ります。コストマップの見方では 20 通りすべてで行列を横切ります。</li>
+        </ul>
+      </details>
+    </article>
+    <article class="pain" id="start">
+      <h3>起動のたびに居場所を教える</h3>
+      <p><b class="nav2">Nav2 では</b> ロボットが地図のどこにいるかを、人が教えるまで待ちます。位置推定の AMCL に地図全体を探させることもできますが、分かっていなくても、どこかの場所を答えます。</p>
+      <p><b>こちらでは</b> ROS 2 ノードが、レーザーで見えた形を地図全体から自分で探します。1 か所にはっきり絞れるまでは「分からない」と答え、動きながら探し続けます。その場で回るだけなら AMCL の方が早いことも多いのですが、数 m 走ると、こちらの方がずっと多く正解します。 <a href="https://github.com/rsasaki0109/robot-autonomy#told-nothing-of-where-it-is">詳細</a></p>
+      <p class="what">10 m 走ったあとに居場所が分かっていた回数（Nav2 付属の地図 3 枚、72 回のうち）</p>
+      <table class="vs">
+        <tr><th scope="row">AMCL（Nav2 の設定）</th><td><i style="--of:0.542"></i><b>39 回</b></td></tr>
+        <tr class="ours"><th scope="row">こちらのノード</th><td><i style="--of:1.000"></i><b>72 回</b></td></tr>
+      </table>
+    </article>
+    <article class="pain" id="pushed-place">
+      <h3>押されると位置を見失う</h3>
+      <p><b class="nav2">Nav2 では</b> AMCL は、車輪が回ってからでないとレーザーを見直しません。人に押されたロボットは、車輪が回らないまま動きます。</p>
+      <p><b>こちらでは</b> 車輪が回っていてもいなくても、スキャンのたびに地図と照らし合わせます。 <a href="https://github.com/rsasaki0109/robot-autonomy#pushed-by-a-person">詳細</a></p>
+      <p class="what">位置を見失った走行（人がロボットにぶつかってくる 32 回のうち）</p>
+      <table class="vs">
+        <tr><th scope="row">Nav2</th><td><i style="--of:0.500"></i><b>16 回</b></td></tr>
+        <tr class="ours"><th scope="row">こちらのノード</th><td><i style="--of:0.000"></i><b>0 回</b></td></tr>
+      </table>
+      <figure class="real" id="pushed">
+        <video controls muted loop playsinline preload="none" poster="pushed.jpg" src="pushed.mp4" aria-label="Nav2 公式の Gazebo で、同じ開始位置、同じ人の動きで2回：Nav2 は押されて自分の位置を取り違え、ゴールから3.8 m 離れた所で到着と報告する。このプランナーも押されるが、位置を保ち、5つのゴールすべてに着く"></video>
+        <figcaption>人に押される場面（30秒、英語字幕）：Nav2 とこのプランナーを、同じ開始位置、同じ人の動きで走らせました。赤い点はレーザーで見えたもので、ロボットが「自分はここだ」と思っている場所から描いています。壁に重なっていれば、位置は合っています。38 秒ごろ、両方がほぼ同時に人に押されます。このプランナーは位置を保ち（ずれは数 cm）、5 つのゴールすべてに着きます。Nav2 は位置を見失い、ゴールから 3.8 m 離れた所で「到着」と報告し、着いたのは 5 つのうち 3 つです。16 通りの開始位置のうち、両方が同時に押される1回を選びました。32 通りで走らせて位置を見失ったのは、Nav2 が 16 回、こちらは 0 回です（撮影した版では 2 回）。</figcaption>
+      </figure>
+    </article>
+    <article class="pain" id="settings">
+      <h3>ロボットごとに設定が山ほど</h3>
+      <p><b class="nav2">Nav2 では</b> 付属の設定ファイルには、15 個のノードに 333 個の値があり、座標系やトピックの名前が何か所にも出てきます。ロボットの名前と合わない所があると、動き出しません。</p>
+      <p><b>こちらでは</b> 設定は 2 つだけ、地図とロボットの大きさです。トピック、座標系、時刻、速度指令の型、実際に出せる最高速度は、ノードが見つけます。足りないものは、何をすれば直るかと一緒に知らせます。 <a href="https://github.com/rsasaki0109/robot-autonomy#told-a-map-and-a-size">詳細</a></p>
+      <p class="what">地図の端から端まで走れたロボット（それぞれ違う 6 種類のうち。1 回ずつ）</p>
+      <table class="vs">
+        <tr><th scope="row">Nav2（付属の設定と半径）</th><td><i style="--of:0.167"></i><b>1 種類</b></td></tr>
+        <tr><th scope="row">Nav2（それぞれ 2〜25 個の値を変更）</th><td><i style="--of:1.000"></i><b>6 種類</b></td></tr>
+        <tr class="ours"><th scope="row">こちらのノード（地図と半径）</th><td><i style="--of:1.000"></i><b>6 種類</b></td></tr>
+      </table>
+      <p class="note">6 種類のうち 3 種類では、Nav2 に位置を補うフィルタも足しました。Nav2 には、出発点とシミュレーション時刻かどうかも教えています（こちらのノードには教えていません）。設定さえ合わせれば、Nav2 も全部走ります。違うのは準備の手間です。</p>
+      <pre><code>brain_node --ros-args -p map:=地図.yaml -p radius:=0.22</code></pre>
+    </article>
+    <article class="pain" id="memory-cpu">
+      <h3>小さなコンピュータには重い</h3>
+      <p><b class="nav2">Nav2 では</b> ナビゲーションと自己位置推定で 222 MB 以上、広い地図では 1 GB 近くを使い、CPU も 1 コアの大半を使います。</p>
+      <p><b>こちらでは</b> 同じ走行を 23 MB、1 コアの 5〜6 % でこなします。地図の読み込みと、居場所を探す処理も含みます。プランナーもノードも Rust で書きました。</p>
+      <figure class="memory" id="memory">
+        <h3>同じ走行での使用メモリと CPU</h3>
+        <div class="maps">
+          <table>
+            <caption>メモリ、20 m の地図</caption>
+            <tr class="ours"><th scope="row">このプランナー</th><td><i style="--mb:23"></i><b>23 MB</b></td></tr>
+            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:227"></i><b>222〜227 MB</b></td></tr>
+            <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--mb:319"></i><b>319 MB</b></td></tr>
+          </table>
+          <table>
+            <caption>メモリ、100 m の地図</caption>
+            <tr class="ours"><th scope="row">このプランナー</th><td><i style="--mb:31"></i><b>26〜31 MB</b></td></tr>
+            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:1153"></i><b>965〜1153 MB</b></td></tr>
+            <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--mb:517"></i><b>517 MB</b></td></tr>
+          </table>
+          <table>
+            <caption>CPU、20 m の地図（1コアに対する %）</caption>
+            <tr class="ours"><th scope="row">このプランナー</th><td><i style="--cpu:6"></i><b>5〜6 %</b></td></tr>
+            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--cpu:83"></i><b>78〜83 %</b></td></tr>
+            <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--cpu:118"></i><b>114〜118 %</b></td></tr>
+          </table>
+          <table>
+            <caption>CPU、100 m の地図（1コアに対する %）</caption>
+            <tr class="ours"><th scope="row">このプランナー</th><td><i style="--cpu:7"></i><b>6〜7 %</b></td></tr>
+            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--cpu:76"></i><b>76 %</b></td></tr>
+          </table>
+        </div>
+        <figcaption>ナビゲーションと自己位置推定を合わせた、専有メモリの最大値と走行中の CPU 使用率です。Nav2 の TurtleBot3 シミュレーション（ROS 2 Jazzy）で 5 つのゴールを回り、シミュレータは除きました。こちらは、どちらも Rust で書いたプランナーと ROS 2 ノードの値で、地図の読み込みと自己位置推定も含みます。Nav2 の地図サーバーを一緒に使うと 42〜46 MB・11〜13 % です。これは人がいない場合で、人が歩いている場面では 31〜52 MB・7〜18 %（64回）、Nav2 は 232〜240 MB・73〜86 %（3回）になります。条件は完全に同じではありません。Nav2 の標準構成は、こちらにはないドッキング、経路、平滑化のサーバーも動かします（プロセスを分けた場合、小さい地図で 60 MB、大きい地図で 94 MB）。Nav2 の CPU は標準のコントローラーと周期での値です。どれも同じ機械で2〜6回ずつ測りました。Nav2 の 517 MB だけは、別の日の1回の測定です。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt">全プロセスの内訳</a>。</figcaption>
+      </figure>
+    </article>
+    <article class="pain" id="flat">
+      <h3>平らな地図 1 枚しか知らない</h3>
+      <p><b class="nav2">Nav2 では</b> コストマップは 1 つの階だけで、高さも時間もありません。階段は壁になり、机は壁になるか無いことになり、ドアで出会った 2 台は互いを障害物として見ます。</p>
+      <p><b>こちらでは</b> 高さと時間も含めて探します。人が行き来する階段で中 2 階へ登り、高さ 0.5 m の机の下をしゃがんでくぐり、ドローンは人の頭上を飛び、4 台のロボットは 1 つのドアを順番に通ります。</p>
+      <figure class="real">
+        <video controls muted playsinline preload="none" poster="beyond_flat.jpg" src="beyond_flat.mp4" aria-label="3つのシーンを左右で比較: 左がこのプランナー、右がコストマップの見方。四足ロボットが階段で中2階へ、4台のロボットが1つのドアを通る、四足ロボットが低いテーブルの下をしゃがんでくぐる"></video>
+        <figcaption>平面のコストマップでは計画できないこと（71秒、英語字幕）：階段で中2階へ、4台のロボットと1つのドア、高さ0.5 m のテーブルの下をしゃがんでくぐる。左がこのプランナー、右が同じプランナーにコストマップの見方をさせたもの。それぞれ1回ずつで、数字は動画の中にあります。コストマップ側でも十分な場面は<a href="compare.ja.html">左右比較のページ</a>にあります。</figcaption>
+      </figure>
+    </article>
+    <article class="pain" id="change">
+      <h3>乗り換えは？</h3>
+      <p>書き直しは要りません。<code>NavigateToPose</code>・<code>NavigateThroughPoses</code>・<code>ComputePathToPose</code>・<code>FollowPath</code>・<code>Spin</code>・<code>BackUp</code> に応えるので、<code>BasicNavigator</code>、RViz の Nav2 パネル、Behavior Tree がそのまま動きます（<a href="https://github.com/rsasaki0109/robot-autonomy#in-ros-2-in-nav2s-place">詳細</a>）。</p>
+      <ul>
+        <li><b>人がいなくても速い。</b>Nav2 公式の TurtleBot3 サンドボックスで、5 つのゴールを 48 秒（Nav2 は 85.9 秒）。ただし壁の近くを通ります（中心から壁まで最小 0.17 m、Nav2 は 0.29 m）。</li>
+      </ul>
+    </article>
+    <article class="pain" id="not-ahead">
+      <h3>まだ勝っていない所</h3>
+      <p>実機ではまだ動かしていません。数字はすべてシミュレーションで、一部は実際に記録された人を使っています。CrowdBot の混んだ市場では Nav2 風ナビゲータとの差は有意ではなく（0.5 m/s で接触のあった横断 31.5 % 対 35.9 %）、譲らずに歩き続ける人には、まだ接触します。Nav2 公式の Gazebo では 160 区間中 28（Nav2 は 156 区間中 55）、人ひとりでふさがる狭い通路では 60 区間中 48 です。人がいる場面の速さは、Nav2 と同じくらいで、勝ってはいません。5つのゴールで 58 秒、Nav2 は全部に着いた回で 59 秒です（着いたゴールは 32 回の 160 のうち、このプランナーが 160、Nav2 が 120）。人が譲る場合は 57 秒対 55 秒です。詳細とすべての数字：<a href="https://github.com/rsasaki0109/robot-autonomy#readme">robot-autonomy</a>。</p>
+    </article>
   </section>
 
   <section class="game">

@@ -1,15 +1,26 @@
 # robot-navigation
 
-**Robot navigation that plans for where people *will be*.** Nav2 plans on a
-flat map of where people are now; this planner searches space and time. It
-waits for a gap, lets people pass, climbs stairs, crouches under tables and
-lets robots take turns.
+**Robot navigation built around Nav2's pains.** Nav2 plans on a flat map of
+where people are now, waits to be told where it is, and takes hundreds of
+settings. This planner searches space and time for where people *will be*,
+and its ROS 2 node
+([robot-autonomy](https://github.com/rsasaki0109/robot-autonomy)) takes
+Nav2's place.
 
 <p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/"><img src="docs/media/og.jpg" width="100%" alt="The live browser demo: a child runs across a robot's way; planning for where people will be (0 contacts) above, seeing them only where they are now (contact) below, beside the claim: 3 collisions where real Nav2 has 54 on 197 recorded crowd crossings"></a></p>
 
-| **3 vs 54** | **0.5 % vs 26 %** | **Beyond flat** |
-|:--|:--|:--|
-| collisions against real Nav2 (ROS 2 Jazzy), 197 recorded crowd crossings | of those crossings collide with people forecast, against people where they stand | stairs, crouching, flying over heads, robots taking turns |
+| Nav2's pain | Nav2 | Here | |
+|:--|--:|--:|:--|
+| It runs into people | 54 | **3** | collisions in 197 recorded crowd crossings |
+| You must show it where it is, every start | 39 | **72** | of 72 starts found by itself, after 10 m |
+| Pushed, it loses its place | 16 | **0** | of 32 runs among people lost their place |
+| Hundreds of settings per robot | 1 | **6** | of 6 differing robots driven, told the map and the size |
+| Heavy for a small computer | 222 MB | **23 MB** | at most, on the same drive; 78 % of a core against 5 % |
+| One flat map is all it knows | – | **stairs** | and under tables, over heads, in turns through a door |
+
+All in simulation, none on a real robot yet; set up by hand, Nav2 drives all
+six robots too. The details, and where this is not ahead, are
+[below](#why-not-nav2).
 
 **[▶ Try it live in your browser](https://rsasaki0109.github.io/robot-navigation/)** ([日本語](https://rsasaki0109.github.io/robot-navigation/ja.html))
 · [Side by side with a costmap](https://rsasaki0109.github.io/robot-navigation/compare.html)
