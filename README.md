@@ -7,7 +7,7 @@ and its ROS 2 node
 ([robot-autonomy](https://github.com/rsasaki0109/robot-autonomy)) takes
 Nav2's place.
 
-<p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/"><img src="docs/media/og.jpg" width="100%" alt="The live browser demo: a child runs across a robot's way; planning for where people will be (0 contacts) above, seeing them only where they are now (contact) below, beside the claim: 3 collisions where real Nav2 has 54 on 197 recorded crowd crossings"></a></p>
+<p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/"><img src="docs/media/og.jpg" width="100%" alt="The live browser demo: a child runs across a robot's way; planning for where people will be (0 contacts) above, seeing them only where they are now (contact) below, beside Nav2's pains, Nav2 against this: runs into people in 54 against 3 of 197 recorded crossings, lost once pushed in 16 against 0 of 32 runs, lost from the start in 33 against 0 of 72, 222 against 23 MB of memory"></a></p>
 
 | Nav2's pain | Nav2 | Here | |
 |:--|--:|--:|:--|
