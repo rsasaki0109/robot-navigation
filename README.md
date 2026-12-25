@@ -55,6 +55,10 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   in Nav2's own Gazebo world, the ROS 2 node lost its place on the map in none
   of 32 runs; Nav2 (AMCL) lost it in 16
   ([robot-autonomy](https://github.com/rsasaki0109/robot-autonomy#pushed-by-a-person)).
+- **Nobody has to tell it where it starts.** Set down anywhere on Nav2's own
+  three maps, the ROS 2 node knew where it was after 10 m of driving in 72 of
+  72 tries, AMCL searching the whole map in 39 of 72
+  ([details](https://github.com/rsasaki0109/robot-autonomy#told-nothing-of-where-it-is)).
 - **Beyond one flat map.** A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
   drone over heads and furniture, scanned 3D ground and Gaussian splats
