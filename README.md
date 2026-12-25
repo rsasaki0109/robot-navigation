@@ -59,6 +59,10 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   three maps, the ROS 2 node knew where it was after 10 m of driving in 72 of
   72 tries, AMCL searching the whole map in 39 of 72
   ([details](https://github.com/rsasaki0109/robot-autonomy#told-nothing-of-where-it-is)).
+- **Two settings: the map and the robot's size.** The ROS 2 node finds out the
+  rest. Six differing robots, 6 of 6 across a map; Nav2's shipped parameters
+  (333 values) drove 1, and all 6 once 2 to 25 values were changed for each
+  and, for 3, an EKF set up ([details](https://github.com/rsasaki0109/robot-autonomy#told-a-map-and-a-size)).
 - **Beyond one flat map.** A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
   drone over heads and furniture, scanned 3D ground and Gaussian splats
