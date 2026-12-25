@@ -45,10 +45,10 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   five goals in 48 s against Nav2's 85.9 s, though nearer the walls (its
   centre to 0.17 m, Nav2's to 0.29 m).
 - **Less memory and CPU.** On that drive, navigation and localisation
-  together peak at 45-46 MB against Nav2's 220-226 MB and take 19 % of one
-  core against 97-104 %; on a 100 m map, 71-86 MB against 992-1164 MB (517 MB
-  with Nav2 as separate processes). With people about, 68-72 MB and 28-32 %
-  (Nav2 227 MB, 94 %). Nav2's default also runs
+  together peak at 46 MB against Nav2's 222-227 MB and take 13-14 % of one
+  core against 78-83 %; on a 100 m map, 71 MB (up to 107 in the first second)
+  against 965-1153 MB (517 MB with Nav2 as separate processes). With people
+  about, 54-65 MB and 14-22 % (Nav2 232-240 MB, 73-86 %). Nav2's default also runs
   docking, route and smoother servers, which this lacks
   ([every process](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt)).
 - **Pushed, it still knows where it is.** With people walking into the robot
@@ -64,7 +64,7 @@ Where it is not ahead: nothing has run on a real robot yet. In CrowdBot's
 dense market it is not significantly better than a Nav2-style navigator
 (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and it
 still touches people who walk on regardless: in Nav2's own Gazebo world on
-28 of 160 legs (Nav2 55 of 156), and in a corridor one person fills, on 48
+27 of 160 legs (Nav2 55 of 156), and in a corridor one person fills, on 48
 of 60. It is level with Nav2 on time there, not ahead: 58 s for five goals
 against 59 s in the runs where Nav2 reaches all five (this reaches all 160
 goals of 32 runs, Nav2 120), and where people give way 57 s against 55 s.

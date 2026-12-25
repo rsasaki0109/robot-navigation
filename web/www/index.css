@@ -111,8 +111,8 @@ body.embed .hud { display: none; }
 .memory td { border-left: 1px solid var(--line); }
 .memory i { display: inline-block; height: 14px; width: calc((100% - 116px) * var(--part)); background: var(--muted);
   opacity: 0.55; border-radius: 0 4px 4px 0; vertical-align: middle; margin-right: 6px; }
-.memory i[style*="--mb"] { --part: var(--mb) / 1164; }
-.memory i[style*="--cpu"] { --part: var(--cpu) / 152; }
+.memory i[style*="--mb"] { --part: var(--mb) / 1153; }
+.memory i[style*="--cpu"] { --part: var(--cpu) / 118; }
 .memory b { font-weight: 500; white-space: nowrap; vertical-align: middle; }
 .memory .ours th, .memory .ours b { color: var(--text); font-weight: 700; }
 .memory .ours i { background: var(--accent); opacity: 1; }
