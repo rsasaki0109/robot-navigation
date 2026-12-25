@@ -195,6 +195,10 @@
       </table>
       <p class="note">For three of the six, Nav2 also needed an extra filter for its odometry. It was told where the robot starts and whether time is simulated; this node was not. Set up, Nav2 drives them all: the difference is the setting up.</p>
       <pre><code>brain_node --ros-args -p map:=FILE.yaml -p radius:=0.22</code></pre>
+      <figure class="real" id="six">
+        <video controls muted loop playsinline preload="none" poster="six.jpg" src="six.mp4" aria-label="Six robots, each on its own copy of a map of two rooms. With Nav2 as shipped one reaches the goal and five never move. With this node all six reach it, in 25 to 51 s"></video>
+        <figcaption>The six (29 s, five times real time), first with Nav2 as shipped, then with this node. Under each robot is what the node has found out: which laser it has, where it is, that it is slower than it was told to go. Robots made up for this, on a drawn map with no simulator, one run each.</figcaption>
+      </figure>
     </article>
     <article class="pain" id="memory-cpu">
       <h3>Heavy for a small computer</h3>

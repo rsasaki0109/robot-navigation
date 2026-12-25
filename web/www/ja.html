@@ -196,6 +196,10 @@
       </table>
       <p class="note">6 種類のうち 3 種類では、Nav2 に位置を補うフィルタも足しました。Nav2 には、出発点とシミュレーション時刻かどうかも教えています（こちらのノードには教えていません）。設定さえ合わせれば、Nav2 も全部走ります。違うのは準備の手間です。</p>
       <pre><code>brain_node --ros-args -p map:=地図.yaml -p radius:=0.22</code></pre>
+      <figure class="real" id="six">
+        <video controls muted loop playsinline preload="none" poster="six.jpg" src="six.mp4" aria-label="6 種類のロボットが、それぞれ 2 部屋の地図の上にいる。付属の設定の Nav2 では 1 台だけがゴールに着き、5 台は動かない。こちらのノードでは 6 台とも 25〜51 秒で着く"></video>
+        <figcaption>6 種類のロボットを走らせた様子（29秒、5倍速、英語字幕）。先に付属の設定の Nav2、次にこちらのノードです。それぞれの下には、ノードが見つけたことが出ます。使うレーザー、自分の居場所、指令した速さが出ないこと、などです。ロボットはこの確認のために作ったもので、描いた地図の上を1回ずつ走らせました（シミュレータは使っていません）。</figcaption>
+      </figure>
     </article>
     <article class="pain" id="memory-cpu">
       <h3>小さなコンピュータには重い</h3>
