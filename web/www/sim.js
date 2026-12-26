@@ -1333,7 +1333,7 @@ function requestPlan() {
       z: walk ? [0, 0] : crawl ? [z, POSE.stand] : [onGround() ? shape.z : z, gz],
       ground: walk,
       kept: walk && plan ? [[tq, x, y, z], ...plan.pts.filter((q) => q[0] > tq)] : undefined,
-      gain: Number(Q.get("gain") ?? 1),
+      gain: Number(Q.get("gain") ?? 1), // s; ?gain= to try others
       team: mates.length ? mates.map((m) => {
         const [mx, my] = m.plan ? at(m.plan, tq) : [m.x, m.y];
         return { start: [mx, my, m.th], goal: m.goal };
