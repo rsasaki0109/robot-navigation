@@ -76,6 +76,8 @@ const EMBED = Q.has("embed") && window.parent !== window;
 // time, waiting for each plan, so a video shows the sim at an even pace
 // however slow the machine. Clocks for animation follow the sim's.
 const RECORD = Q.has("record");
+// ?before=S: people have walked for S s when the robot starts.
+const BEFORE = Number(Q.get("before")) || 0;
 // ?record&lag=S: each plan is held until S s of sim time after it was
 // asked for, as on a machine that plans that slowly.
 const LAG = RECORD ? Number(Q.get("lag")) || 0 : 0;
@@ -862,6 +864,7 @@ function reset() {
     if (p.rec) { p.ox = p.oy = p.ovx = p.ovy = 0; recorded(p); continue; }
     p.s = p.s0; p.dir = 1; p.wait = p.wait0 || 0; place(p);
   }
+  for (let k = 0; k < BEFORE * 30; k++) stepPeople(1 / 30);
   for (const m of mates) if (m.line) { scene.remove(m.line); m.line.geometry.dispose(); }
   mates = teamSpec.map(([x, y, th, gx, gy]) => ({ x, y, z, th, goal: [gx, gy], plan: null, nextPlan: null, arrived: null, line: null, shown: null }));
   stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], lag: [], arrived: null, cuts: 0, inGroup: false, cutsQ: 0, qSide: [] };
@@ -1477,6 +1480,17 @@ function stepMates(dt) {
 }
 
 function stepRobot(dt) {
+  if (RECORD && window.__way) {
+    // ?record: driven by another navigator's run, [t, x, y, heading, plan].
+    const w = window.__way, k = Math.max(1, w.findIndex((q) => q[0] >= t)), b = t >= w[w.length - 1][0] ? w[w.length - 1] : w[k], a = b === w[k] ? w[k - 1] : b;
+    const u = b[0] > a[0] ? Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0]))) : 1, d = b[3] - a[3];
+    robot.x = a[1] + u * (b[1] - a[1]); robot.y = a[2] + u * (b[2] - a[2]);
+    robot.th = a[3] + u * Math.atan2(Math.sin(d), Math.cos(d));
+    robot.z = onGround() ? groundAt(robot.x, robot.y) : shape.z;
+    if (robot.x !== a[1] || robot.y !== a[2]) addTrail();
+    if (window.__there != null && t >= window.__there && stats.arrived == null) stats.arrived = t;
+    return;
+  }
   stepMates(dt);
   if (nextPlan && t >= nextPlan.pts[0][0]) { plan = nextPlan; nextPlan = null; showPlan(); }
   if (!plan) return;
@@ -2470,7 +2484,7 @@ function frame(now) {
     stepPeople(dt);
     stepRobot(dt);
     score();
-    if (t - lastReplan >= REPLAN_S && !pending) {
+    if (t - lastReplan >= REPLAN_S && !pending && !(RECORD && window.__way)) {
       lastReplan = t;
       requestPlan();
     }
@@ -2501,7 +2515,7 @@ if (RECORD) {
       recClock += 1 / 30;
       frame(recClock * 1000);
     }
-    return { t, arrived: stats.arrived, contacts: stats.contacts, closest: stats.closest };
+    return { t, arrived: stats.arrived, contacts: stats.contacts, closest: stats.closest, robot: [robot.x, robot.y, robot.z], people: people.map((p) => [p.x, p.y]) };
   };
 }
 
