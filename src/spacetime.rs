@@ -1335,7 +1335,7 @@ type CellMap<V> = HashMap<[usize; 3], V, BuildHasherDefault<CellHasher>>;
 /// cheaper than the default `SipHash` (which guards against inputs chosen
 /// to collide; cell indices are not).
 #[derive(Default)]
-struct CellHasher(u64);
+pub(crate) struct CellHasher(u64);
 
 impl Hasher for CellHasher {
     fn finish(&self) -> u64 {

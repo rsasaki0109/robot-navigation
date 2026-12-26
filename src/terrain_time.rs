@@ -11,7 +11,8 @@
 //! corridors, lanes), and [`TimedTerrainCertifier`] checks the result.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashSet};
+use std::collections::{BinaryHeap, HashMap};
+use std::hash::BuildHasherDefault;
 use std::sync::Arc;
 
 use glam::{DVec2, DVec3};
@@ -21,6 +22,7 @@ use robot_foresight::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::spacetime::CellHasher;
 use crate::terrain::{terrain_profile, HeightField, TerrainPath, TerrainVehicle};
 
 /// A terrain query with time and predicted agents.
@@ -160,6 +162,12 @@ struct Node {
     /// from a start that is already at risk; 0 otherwise.
     risk: f64,
 }
+
+/// A node's place in the order of the search: the cost to the goal, then the
+/// most of it behind.
+type Rank = (u64, Reverse<u64>);
+/// Of one already expanded: before all others.
+const CLOSED: Rank = (0, Reverse(u64::MAX));
 
 /// How much the predicted risk may grow on one move while escaping from a
 /// start already at risk.
@@ -342,11 +350,18 @@ impl TerrainSpaceTimeAstar {
             Reverse(0u64),
             0usize,
         )));
-        let mut closed: HashSet<(usize, usize, i64)> = HashSet::new();
+        // The rank in `open` of the first to reach each place and time, the
+        // first of all once expanded: one that comes later would only be
+        // popped after it, and dropped.
+        let mut reached: HashMap<(usize, usize, i64), Rank, BuildHasherDefault<CellHasher>> =
+            HashMap::default();
+        // Each move's time, once worked out (NaN before; infinite: no way):
+        // a search comes to every place at many times.
+        let mut times = vec![f64::NAN; nx * ny * MOVES.len()];
         let mut expansions = 0usize;
         while let Some(Reverse((_, _, i))) = open.pop() {
             let n = nodes[i];
-            if !closed.insert((n.ix, n.iy, bucket(n.t_s))) {
+            if reached.insert((n.ix, n.iy, bucket(n.t_s)), CLOSED) == Some(CLOSED) {
                 continue;
             }
             if (n.ix, n.iy) == goal && n.risk == 0.0 {
@@ -358,24 +373,33 @@ impl TerrainSpaceTimeAstar {
             }
             let here = surface(n.ix, n.iy);
             let mut succ = vec![(n.ix, n.iy, self.wait_s)];
-            for (dx, dy) in MOVES {
+            for (m, (dx, dy)) in MOVES.into_iter().enumerate() {
                 let (cx, cy) = (n.ix as i64 + dx, n.iy as i64 + dy);
                 if cx < 0 || cy < 0 || cx >= nx as i64 || cy >= ny as i64 {
                     continue;
                 }
                 let (cx, cy) = (cx as usize, cy as usize);
-                if let Some(dt) = move_time(
-                    field,
-                    &p.vehicle,
-                    here.truncate(),
-                    field.node_position(cx, cy),
-                ) {
-                    succ.push((cx, cy, dt));
+                let dt = &mut times[(n.iy * nx + n.ix) * MOVES.len() + m];
+                if dt.is_nan() {
+                    let to = field.node_position(cx, cy);
+                    *dt =
+                        move_time(field, &p.vehicle, here.truncate(), to).unwrap_or(f64::INFINITY);
+                }
+                if dt.is_finite() {
+                    succ.push((cx, cy, *dt));
                 }
             }
             for (cx, cy, dt) in succ {
                 let t = n.t_s + dt;
-                if t > t_max || closed.contains(&(cx, cy, bucket(t))) {
+                if t > t_max {
+                    continue;
+                }
+                let place = (cx, cy, bucket(t));
+                let h = h(cx, cy);
+                let rank = |g: f64| ((g + h).to_bits(), Reverse(g.to_bits()));
+                let first = reached.get(&place).copied();
+                // A move costs at least its time: some need no look at the risk.
+                if first.is_some_and(|r| r <= rank(n.g + dt)) {
                     continue;
                 }
                 let there = surface(cx, cy);
@@ -416,6 +440,11 @@ impl TerrainSpaceTimeAstar {
                     0.0
                 };
                 let g = n.g + cost;
+                let rank = rank(g);
+                if first.is_some_and(|r| r <= rank) {
+                    continue;
+                }
+                reached.insert(place, rank);
                 nodes.push(Node {
                     ix: cx,
                     iy: cy,
@@ -424,11 +453,7 @@ impl TerrainSpaceTimeAstar {
                     parent: Some(i),
                     risk: r_end,
                 });
-                open.push(Reverse((
-                    (g + h(cx, cy)).to_bits(),
-                    Reverse(g.to_bits()),
-                    nodes.len() - 1,
-                )));
+                open.push(Reverse((rank.0, rank.1, nodes.len() - 1)));
             }
         }
         Err(none("no safe path within the time limit"))
