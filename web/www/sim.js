@@ -1332,6 +1332,8 @@ function requestPlan() {
       goal: goal[2] == null || !shape.outline ? [goal[0], goal[1]] : [goal[0], goal[1], goal[2]],
       z: walk ? [0, 0] : crawl ? [z, POSE.stand] : [onGround() ? shape.z : z, gz],
       ground: walk,
+      kept: walk && plan ? [[tq, x, y, z], ...plan.pts.filter((q) => q[0] > tq)] : undefined,
+      gain: Number(Q.get("gain") ?? 1),
       team: mates.length ? mates.map((m) => {
         const [mx, my] = m.plan ? at(m.plan, tq) : [m.x, m.y];
         return { start: [mx, my, m.th], goal: m.goal };

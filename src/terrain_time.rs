@@ -230,6 +230,62 @@ impl TerrainSpaceTimeAstar {
         self.search(p, Some(weight_s))
     }
 
+    /// What following `path` costs (s): its time, and `weight_s * (r -
+    /// threshold)` for every second at a collision probability `r` above
+    /// the threshold, as in [`Self::plan_least_risk`].
+    #[must_use]
+    pub fn cost_s(p: &TimedTerrainProblem, path: &TimedTerrainPath, weight_s: f64) -> f64 {
+        let (Some(&t0), t1) = (path.times_s.first(), path.end_t_s()) else {
+            return 0.0;
+        };
+        let n = ((t1 - t0) / 0.1).ceil().max(1.0) as usize;
+        let dt = (t1 - t0) / n as f64;
+        let over: f64 = (1..=n)
+            .filter_map(|k| {
+                let t = t0 + k as f64 * dt;
+                let q = path.position_at(t)?;
+                let r = p.forecast.collision_probability(q, p.robot_radius_m, t);
+                Some((r - p.risk_threshold).max(0.0))
+            })
+            .sum();
+        t1 - t0 + weight_s * over * dt
+    }
+
+    /// [`Self::plan`] for a robot on its way: `kept`, the rest of the plan
+    /// it follows, unless the new one costs over `gain_s` less
+    /// ([`Self::cost_s`], at `weight_s`). Planned from scratch each time, a
+    /// robot with someone coming may turn between going back and going on
+    /// until there is time for neither. A `kept` that ends elsewhere than
+    /// the goal is not kept.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::plan`], when there is nothing to keep either.
+    pub fn plan_on(
+        &self,
+        p: &TimedTerrainProblem,
+        kept: TimedTerrainPath,
+        weight_s: f64,
+        gain_s: f64,
+    ) -> Result<TimedTerrainPath, ForesightError> {
+        let new = self.plan(p);
+        let there = kept
+            .points
+            .last()
+            .is_some_and(|e| e.truncate().distance(p.goal_m) <= p.field.resolution_m());
+        if !there {
+            return new;
+        }
+        match new {
+            Ok(new)
+                if Self::cost_s(p, &new, weight_s) + gain_s < Self::cost_s(p, &kept, weight_s) =>
+            {
+                Ok(new)
+            }
+            _ => Ok(kept),
+        }
+    }
+
     /// The search: with `soft`, risk is a cost of that weight, not a limit.
     #[allow(clippy::too_many_lines)]
     fn search(
@@ -791,6 +847,31 @@ mod tests {
         let robot = DVec3::new(3.3, 1.0, 0.4);
         assert!(level.agents[0].collision_probability(5.0, robot, 0.3, 8.7) < 1e-6);
         assert!(f.agents[0].collision_probability(5.0, robot, 0.3, 8.7) > 0.99);
+    }
+
+    #[test]
+    fn keeps_its_plan_unless_a_new_one_is_better() {
+        let planner = TerrainSpaceTimeAstar::default();
+        let p = problem(ForecastSet::empty(0.0));
+        // On its way at half the pace (stood 10 s first), and ending there.
+        let at = |x: f64, t: f64| (DVec3::new(x, 5.0, 0.0), t);
+        let path = |q: &[(DVec3, f64)]| TimedTerrainPath {
+            points: q.iter().map(|q| q.0).collect(),
+            times_s: q.iter().map(|q| q.1).collect(),
+        };
+        let slow = path(&[at(2.0, 0.0), at(2.0, 10.0), at(38.0, 46.0)]);
+        let cost = TerrainSpaceTimeAstar::cost_s;
+        assert!((cost(&p, &slow, 50.0) - 46.0).abs() < 1e-9);
+        // 10 s better is worth it at a gain of 1 s, not at 20 s.
+        let on = |gain| planner.plan_on(&p, slow.clone(), 50.0, gain).unwrap();
+        assert!(on(1.0).end_t_s() < 40.0);
+        assert_eq!(on(20.0), slow);
+        // Nothing to keep, or one that ends elsewhere: a new plan.
+        let short = path(&[at(2.0, 0.0), at(20.0, 18.0)]);
+        for kept in [TimedTerrainPath::default(), short] {
+            let new = planner.plan_on(&p, kept, 50.0, 20.0).unwrap();
+            assert!((new.points.last().unwrap().x - 38.0).abs() < 1e-9);
+        }
     }
 
     #[test]

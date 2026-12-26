@@ -43,8 +43,8 @@ use glam::{DVec2, DVec3};
 use robot_foresight::{AgentForecast, ForecastSet, TimedState, TrajectoryMode};
 use robot_navigation::{
     forecast_on_ground, BodyLimits, Footprint, HeightField, KinematicLimits, NavProblem,
-    SpaceTimeAstar, StepAside, TerrainSpaceTimeAstar, TerrainVehicle, TimedTerrainProblem,
-    VoxelGrid,
+    SpaceTimeAstar, StepAside, TerrainSpaceTimeAstar, TerrainVehicle, TimedTerrainPath,
+    TimedTerrainProblem, VoxelGrid,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -151,6 +151,12 @@ struct PlanIn {
     /// way at a junction).
     #[serde(default)]
     people_modes: Vec<Vec<[f64; 4]>>,
+    /// On the ground: the rest of the plan being followed, `[t, x, y, z]`
+    /// from `t` on, kept unless a new one is over `gain` s better.
+    #[serde(default)]
+    kept: Vec<[f64; 4]>,
+    #[serde(default)]
+    gain: f64,
 }
 
 fn half() -> f64 {
@@ -519,7 +525,15 @@ fn walk(q: &PlanIn, field: Arc<HeightField>) -> Value {
         max_expansions: q.expansions * 2,
         fallback_risk_weight_s: 50.0,
     };
-    match planner.plan(&problem) {
+    let kept = TimedTerrainPath {
+        points: q
+            .kept
+            .iter()
+            .map(|&[_, x, y, z]| DVec3::new(x, y, z - q.z[0]))
+            .collect(),
+        times_s: q.kept.iter().map(|k| k[0]).collect(),
+    };
+    match planner.plan_on(&problem, kept, planner.fallback_risk_weight_s, q.gain) {
         Ok(path) => json!({
             "plan": path
                 .points
