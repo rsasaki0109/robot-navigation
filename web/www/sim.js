@@ -89,7 +89,7 @@ const post = (m) => { if (EMBED) window.parent.postMessage(m, location.origin); 
 if (EMBED) document.body.classList.add("embed");
 // On a phone, the upright cuts of the videos.
 if (matchMedia("(max-width: 700px)").matches) {
-  for (const [where, name] of [[".clip video", "follow"], ["#pushed video", "pushed"], ["#located video", "located"], ["#six video", "six"], ["#heavy video", "heavy"], ["#minute video", "pains"]]) {
+  for (const [where, name] of [[".clip video", "follow"], ["#pushed video", "pushed"], ["#located video", "located"], ["#six video", "six"], ["#heavy video", "heavy"], ["#minute video", "pains"], ["#stairs video", "stairs"]]) {
     const clip = document.querySelector(where);
     if (!clip) continue;
     clip.poster = `${name}_vertical.jpg`;

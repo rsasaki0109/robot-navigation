@@ -1,0 +1,70 @@
+// The "Stairs to a loft" scene beside the real Nav2 (scripts/ros2/stairs_nav2.py
+// in robot-autonomy, whose people walk as this scene's):
+//   node web/tools/stairs.js runs SITE OUT.jsonl [starts, 20]
+//     this planner from start k, people 1.7 k s further on; plans 0.1 s late
+//   node web/tools/stairs.js film SITE DIR NAME [SECONDS, 37]
+//     start 0 as pictures DIR/NAME/0000.jpg, 1/15 s apart, for stairs_video.py;
+//     NAME ours, or a run of Nav2's: its trace is DIR/NAME.0.json
+// SITE: web/www with nav.wasm in it. Needs playwright with its Chromium.
+const http = require("http"), fs = require("fs"), path = require("path");
+const { chromium } = require("playwright");
+const [, , what, site, out, arg, secs] = process.argv, root = path.resolve(site);
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm" };
+const server = http.createServer((req, res) => {
+  const [p, q] = req.url.split("?");
+  if (p === "/film") {
+    res.writeHead(200, { "content-type": "text/html" });
+    return res.end(`<body style="margin:0"><iframe style="border:0;width:640px;height:300px;display:block" src="/index.html?${q}"></iframe>`);
+  }
+  const f = path.join(root, path.normalize(p));
+  if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream" });
+  fs.createReadStream(f).pipe(res);
+});
+
+async function runs(browser, base) {
+  const n = Number(arg || 20), rows = [];
+  let next = 0;
+  const work = async () => {
+    while (next < n) {
+      const k = next++, page = await browser.newPage();
+      await page.route("**/*.mp4", (r) => r.fulfill({ status: 200, body: "" }));
+      await page.addInitScript(() => { for (const f of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced", "clear"]) WebGL2RenderingContext.prototype[f] = () => {}; });
+      await page.goto(`${base}/index.html?record&scene=loft&mode=forecast&lag=0.1&before=${(1.7 * k).toFixed(1)}`);
+      await page.waitForFunction(() => window.__rec);
+      let r;
+      for (let i = 0; i < 900 && !(r && r.arrived != null); i++) r = await page.evaluate(() => window.__rec(3));
+      rows[k] = { start: k, there: r.arrived != null, time_s: r.arrived && +r.arrived.toFixed(1), contacts: r.contacts, closest_m: +r.closest.toFixed(3) };
+      console.log(JSON.stringify(rows[k]));
+      await page.close();
+    }
+  };
+  await Promise.all([work(), work()]);
+  fs.writeFileSync(out, rows.map((r) => JSON.stringify(r) + "\n").join(""));
+}
+
+async function film(browser, base) {
+  const page = await browser.newPage({ viewport: { width: 640, height: 300 }, deviceScaleFactor: 1.5 });
+  await page.goto(`${base}/film?embed&record&scene=loft&lag=0.1&mode=${arg === "ours" ? "forecast" : "now"}`);
+  const f = page.frames().find((x) => x.url().includes("index.html"));
+  await f.waitForFunction(() => window.__rec);
+  if (arg !== "ours") {
+    const run = JSON.parse(fs.readFileSync(path.join(out, `${arg}.0.json`)));
+    await f.evaluate(([way, there]) => { window.__way = way; window.__there = there; }, [run.trace.map((q) => q.slice(0, 4)), run.there ? run.time_s : null]);
+  }
+  fs.mkdirSync(path.join(out, arg), { recursive: true });
+  const log = [];
+  for (let i = 0; i < Number(secs || 37) * 15; i++) {
+    const r = await f.evaluate(() => window.__rec(2));
+    log.push([r.t, r.contacts, r.arrived]);
+    await page.screenshot({ path: path.join(out, arg, String(i).padStart(4, "0") + ".jpg"), type: "jpeg", quality: 93 });
+  }
+  fs.writeFileSync(path.join(out, `${arg}.json`), JSON.stringify(log));
+}
+
+server.listen(0, async () => {
+  const browser = await chromium.launch();
+  await { runs, film }[what](browser, `http://127.0.0.1:${server.address().port}`);
+  await browser.close();
+  server.close();
+});

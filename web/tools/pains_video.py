@@ -29,8 +29,8 @@ PAINS = [
          src="six.mp4", fast=1.6, length=11.4, sides=((0, (74, 104, 1132, 570)), (11.8, (74, 104, 1132, 570)))),
     dict(pain="Heavy for a small computer", count="most memory held, 100 m map,\nmedian of 5 runs", totals=("1081 MB", "31 MB"),
          src="heavy.mp4", fast=1.4, length=10.4, sides=((12.5, (22, 100, 608, 560)), (12.5, (650, 100, 608, 560)))),
-    dict(pain="One flat map is all it knows", count="up the stairs to the loft,\npeople about", totals=("no way", "17 s"), names=("A costmap's view", "This planner"),
-         src="beyond_flat.mp4", fast=2.3, length=17.6, sides=((4.9, (640, 54, 640, 298)), (4.9, (0, 54, 640, 298)))),
+    dict(pain="One flat map is all it knows", count="up the stairs, of 20 starts; this\nplanner touched someone in 4", totals=("0", "20"),
+         src="stairs.mp4", fast=2.0, length=17.4, sides=((0, (644, 84, 630, 287)), (0, (644, 410, 630, 287)))),
 ]
 INTRO_S, END_S = 2.6, 6.5
 
@@ -109,15 +109,15 @@ def end(tall):
     d.text((a, 60), "Nav2", font=font(38), fill=NAV2, anchor="mm")
     d.text((b, 60), "Here", font=font(38), fill=OURS, anchor="mm")
     short = ("crossings with a collision, of 197", "knew their place, of 72", "lost it when pushed, of 32", "robots driven, told map and size, of 6",
-             "memory, 100 m map", "up the stairs (a costmap's view)")
+             "memory, 100 m map", "up the stairs, people about, of 20")
     for k, (p, what) in enumerate(zip(PAINS, short)):
         y = 130 + k * 142 if tall else 122 + k * 66
         d.text((w / 2, y) if tall else (50, y), what, font=font(28), fill=TEXT, anchor="mm" if tall else "lm")
         for x, total, colour in zip((a, b), p["totals"], (NAV2, OURS)):
             d.text((x, y + (56 if tall else 0)), total, font=font(46 if tall else 40), fill=colour, anchor="mm")
-    lines = ["In simulation and among recorded people, on no real robot yet. Memory: median of 5. Stairs: one run.", "Set up for them, Nav2 drives all six robots too, and it has more in it."]
+    lines = ["In simulation and among recorded people, on no real robot yet. Memory: median of 5 runs.", "Set up for them, Nav2 drives all six robots too, and it has more in it."]
     if tall:
-        lines = ["In simulation and among recorded people;", "on no real robot yet. Set up for them, Nav2", "drives all six robots too, and has more in it.", "Memory: median of 5. Stairs: one run."]
+        lines = ["In simulation and among recorded people;", "on no real robot yet. Set up for them, Nav2", "drives all six robots too, and has more in it.", "Memory: median of 5 runs."]
     for k, line in enumerate(lines):
         d.text((w / 2, (1010 if tall else 550) + k * 36), line, font=font(26 if tall else 24, False), fill=DIM, anchor="mm")
     d.text((w / 2, 1190 if tall else 665), "rsasaki0109.github.io/robot-navigation", font=font(34), fill=OURS, anchor="mm")

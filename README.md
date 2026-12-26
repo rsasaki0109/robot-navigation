@@ -16,14 +16,15 @@ Nav2's place.
 | Pushed, it loses its place | 16 | **0** | of 32 runs among people lost their place |
 | Hundreds of settings per robot | 1 | **6** | of 6 differing robots driven, told the map and the size |
 | Heavy for a small computer | 224 MB | **23 MB** | at most, on the same drive; 65 % of a core against 4 % |
-| One flat map is all it knows | – | **stairs** | and under tables, over heads, in turns through a door |
+| One flat map is all it knows | 0 | **20** | of 20 starts up the stairs to a loft, among people |
 
 All in simulation, none on a real robot yet; set up by hand, Nav2 drives all
 six robots too. The details, and where this is not ahead, are
 [below](#why-not-nav2).
 
 **[▶ Try it live in your browser](https://rsasaki0109.github.io/robot-navigation/)** ([日本語](https://rsasaki0109.github.io/robot-navigation/ja.html))
-· [57 s video: six pains of Nav2, and without them](https://rsasaki0109.github.io/robot-navigation/pains.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/pains_vertical.mp4))
+· [27 s video: the real Nav2 at the stairs](https://rsasaki0109.github.io/robot-navigation/stairs.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/stairs_vertical.mp4))
+· [58 s video: six pains of Nav2, and without them](https://rsasaki0109.github.io/robot-navigation/pains.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/pains_vertical.mp4))
 · [Side by side with a costmap](https://rsasaki0109.github.io/robot-navigation/compare.html)
 · [71 s video: what a flat costmap cannot plan](https://rsasaki0109.github.io/robot-navigation/beyond_flat.mp4)
 · [30 s video: pushed by people, Nav2 loses its place](https://rsasaki0109.github.io/robot-navigation/pushed.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/pushed_vertical.mp4))
@@ -79,7 +80,12 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   rest. Six differing robots, 6 of 6 across a map; Nav2's shipped parameters
   (333 values) drove 1, and all 6 once 2 to 25 values were changed for each
   and, for 3, an EKF set up ([details](https://github.com/rsasaki0109/robot-autonomy#told-a-map-and-a-size)).
-- **Beyond one flat map.** A quadruped up stairs to a loft and crouching
+- **Beyond one flat map.** The real Nav2 got up the stairs to a loft in 0 of
+  20 starts, also with the stairs drawn free on its map; with its laser
+  ignored as well in 20, touching someone in every one. This planner, told
+  the ground's height and where people are: 20, touching someone in 4
+  ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/stairs_nav2.txt)).
+  A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
   drone over heads and furniture, scanned 3D ground and Gaussian splats
   (below); and the planner runs in a browser.

@@ -54,7 +54,7 @@
   </figure>
   <figure class="minute" id="minute">
     <video controls muted loop playsinline preload="none" poster="pains.jpg" src="pains.mp4" aria-label="6 つの困りごとを順に、Nav2 とこのプランナーを並べて見せる。人、居場所探し、押される、設定、メモリ、階段。それぞれの下に全回数の集計、最後に 6 つをまとめた表"></video>
-    <figcaption>6 つの困りごとを 1 分で（英語字幕）。Nav2 とこちらを並べ、それぞれ 1 回分を早回しで見せます。下の数字は全部の回の集計です（メモリは 5 回の中央値、階段は 1 回の記録）。それぞれの詳しい動画と注意書きは、この下にあります。</figcaption>
+    <figcaption>6 つの困りごとを 1 分で（英語字幕）。Nav2 とこちらを並べ、それぞれ 1 回分を早回しで見せます。下の数字は全部の回の集計です（メモリは 5 回の中央値）。それぞれの詳しい動画と注意書きは、この下にあります。</figcaption>
   </figure>
   <ul class="pains" aria-label="Nav2 の困りごとと、こちら">
     <li><a href="#people"><strong>人にぶつかる</strong><span class="n"><span><small>Nav2</small>54 回</span><b><small>こちら</small>3 回</b></span><span class="s">記録された人混みの横断 197 回での衝突</span></a></li>
@@ -62,7 +62,7 @@
     <li><a href="#pushed-place"><strong>押されると位置を見失う</strong><span class="n"><span><small>Nav2</small>16 回</span><b><small>こちら</small>0 回</b></span><span class="s">人がぶつかってくる走行 32 回で見失った回数</span></a></li>
     <li><a href="#settings"><strong>ロボットごとに設定が山ほど</strong><span class="n"><span><small>Nav2</small>1 種類</span><b><small>こちら</small>6 種類</b></span><span class="s">違うロボット 6 種類のうち、地図と大きさだけで走れた数</span></a></li>
     <li><a href="#memory-cpu"><strong>小さなコンピュータには重い</strong><span class="n"><span><small>Nav2</small>224 MB</span><b><small>こちら</small>23 MB</b></span><span class="s">同じ走行での最大メモリ。CPU は 1 コアの 65 % と 4 %</span></a></li>
-    <li><a href="#flat"><strong>平らな地図 1 枚しか知らない</strong><span class="n"><span><small>Nav2</small>–</span><b><small>こちら</small>階段も</b></span><span class="s">机の下、人の頭上、ドアでの譲り合いも</span></a></li>
+    <li><a href="#flat"><strong>平らな地図 1 枚しか知らない</strong><span class="n"><span><small>Nav2</small>0 回</span><b><small>こちら</small>20 回</b></span><span class="s">20 回中、人のいる階段で中 2 階に着いた回数</span></a></li>
   </ul>
   <h2 class="live" id="live">触ってみる: 本物のプランナー</h2>
   <div class="picks" role="group" aria-label="シーン">
@@ -247,6 +247,10 @@
       <h3>平らな地図 1 枚しか知らない</h3>
       <p><b class="nav2">Nav2 では</b> コストマップは 1 つの階だけで、高さも時間もありません。階段は壁になり、机は壁になるか無いことになり、ドアで出会った 2 台は互いを障害物として見ます。</p>
       <p><b>こちらでは</b> 高さと時間も含めて探します。人が行き来する階段で中 2 階へ登り、高さ 0.5 m の机の下をしゃがんでくぐり、ドローンは人の頭上を飛び、4 台のロボットは 1 つのドアを順番に通ります。</p>
+      <figure class="real" id="stairs">
+        <video controls muted loop playsinline preload="none" poster="stairs.jpg" src="stairs.mp4" aria-label="中2階への階段があり、4 人が歩く同じ部屋を 4 通りで見せる。レーザーで作った地図の Nav2 は出発できず、階段を手で通れるように描いた地図では手前で止まり、レーザーも無視させると登るが人に触れる。このプランナーは 14 秒で登り、誰にも触れない"></video>
+        <figcaption>本物の Nav2 に階段を登らせてみました（27秒、2倍速、英語字幕）。Nav2 は 3 通りの条件で、最後がこのプランナーです。各 20 回のうち中 2 階に着いた回数は、レーザーで作った地図で 0 回、階段を手で「通れる」と描き直した地図でも 0 回（レーザーには壁に見えるためで、人がいなくても同じ）、レーザーも無視させると 20 回ですが、20 回とも人に触れました。このプランナーは 20 回着き、4 回は人に触れています。動画はデモと同じ始まり方の回で、誰にも触れていません。条件は同じではありません。こちらは地面の高さと人の位置を教わっていて、Nav2 はレーザーで見ています。人は止まっているロボットにもかまわず歩いてきます。ロボットは段を歩けるものとしたシミュレーションです。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/stairs_nav2.txt">全部の回の記録</a>。</figcaption>
+      </figure>
       <figure class="real">
         <video controls muted playsinline preload="none" poster="beyond_flat.jpg" src="beyond_flat.mp4" aria-label="3つのシーンを左右で比較: 左がこのプランナー、右がコストマップの見方。四足ロボットが階段で中2階へ、4台のロボットが1つのドアを通る、四足ロボットが低いテーブルの下をしゃがんでくぐる"></video>
         <figcaption>平面のコストマップでは計画できないこと（71秒、英語字幕）：階段で中2階へ、4台のロボットと1つのドア、高さ0.5 m のテーブルの下をしゃがんでくぐる。左がこのプランナー、右が同じプランナーにコストマップの見方をさせたもの。それぞれ1回ずつで、数字は動画の中にあります。コストマップ側でも十分な場面は<a href="compare.ja.html">左右比較のページ</a>にあります。</figcaption>
