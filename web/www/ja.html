@@ -205,13 +205,17 @@
       <h3>小さなコンピュータには重い</h3>
       <p><b class="nav2">Nav2 では</b> ナビゲーションと自己位置推定で 222 MB 以上、広い地図では 1 GB 近くを使い、CPU も 1 コアの大半を使います。</p>
       <p><b>こちらでは</b> 同じ走行を 23 MB、1 コアの 5〜6 % でこなします。地図の読み込みと、居場所を探す処理も含みます。プランナーもノードも Rust で書きました。</p>
+      <figure class="real" id="heavy">
+        <video controls muted loop playsinline preload="none" poster="heavy.jpg" src="heavy.mp4" aria-label="Nav2 とこちらのノードが、同じ 5 つのゴールを走る。使っているメモリを 1 MB 1 マスで、CPU の使用率をグラフで示す。100 m の地図では Nav2 のマスは 1000 を超えて画面を埋め、こちらは 31 マスで 1 列だけ"></video>
+        <figcaption>同じ 5 つのゴールを並べて走らせた様子（29秒、8倍速、英語字幕）。1 マスがメモリ 1 MB で、グラフは CPU 1 コアのうち使った割合です。先にシミュレーション付属の 20 m の地図、次に 100 m の地図です。1回ずつの記録です。CPU はどちらも下の表より低く、Nav2 が 54 %、こちらが 3 % でした。録画に使ったコンピュータが速いためと見ています。</figcaption>
+      </figure>
       <figure class="memory" id="memory">
         <h3>同じ走行での使用メモリと CPU</h3>
         <div class="maps">
           <table>
             <caption>メモリ、20 m の地図</caption>
             <tr class="ours"><th scope="row">このプランナー</th><td><i style="--mb:23"></i><b>23 MB</b></td></tr>
-            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:227"></i><b>222〜227 MB</b></td></tr>
+            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:233"></i><b>222〜233 MB</b></td></tr>
             <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--mb:319"></i><b>319 MB</b></td></tr>
           </table>
           <table>
@@ -232,7 +236,7 @@
             <tr><th scope="row">Nav2（標準構成）</th><td><i style="--cpu:76"></i><b>76 %</b></td></tr>
           </table>
         </div>
-        <figcaption>ナビゲーションと自己位置推定を合わせた、専有メモリの最大値と走行中の CPU 使用率です。Nav2 の TurtleBot3 シミュレーション（ROS 2 Jazzy）で 5 つのゴールを回り、シミュレータは除きました。こちらは、どちらも Rust で書いたプランナーと ROS 2 ノードの値で、地図の読み込みと自己位置推定も含みます。Nav2 の地図サーバーを一緒に使うと 42〜46 MB・11〜13 % です。これは人がいない場合で、人が歩いている場面では 31〜52 MB・7〜18 %（64回）、Nav2 は 232〜240 MB・73〜86 %（3回）になります。条件は完全に同じではありません。Nav2 の標準構成は、こちらにはないドッキング、経路、平滑化のサーバーも動かします（プロセスを分けた場合、小さい地図で 60 MB、大きい地図で 94 MB）。Nav2 の CPU は標準のコントローラーと周期での値です。どれも同じ機械で2〜6回ずつ測りました。Nav2 の 517 MB だけは、別の日の1回の測定です。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt">全プロセスの内訳</a>。</figcaption>
+        <figcaption>ナビゲーションと自己位置推定を合わせた、専有メモリの最大値と走行中の CPU 使用率です。Nav2 の TurtleBot3 シミュレーション（ROS 2 Jazzy）で 5 つのゴールを回り、シミュレータは除きました。こちらは、どちらも Rust で書いたプランナーと ROS 2 ノードの値で、地図の読み込みと自己位置推定も含みます。Nav2 の地図サーバーを一緒に使うと 42〜46 MB・11〜13 % です。これは人がいない場合で、人が歩いている場面では 31〜52 MB・7〜18 %（64回）、Nav2 は 232〜240 MB・73〜86 %（3回）になります。条件は完全に同じではありません。Nav2 の標準構成は、こちらにはないドッキング、経路、平滑化のサーバーも動かします（プロセスを分けた場合、小さい地図で 60 MB、大きい地図で 94 MB）。Nav2 の CPU は標準のコントローラーと周期での値です。どれも同じ機械で2〜6回ずつ測りました。例外は Nav2 の 517 MB（別の日の1回の測定）と 233 MB（動画の回）です。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt">全プロセスの内訳</a>。</figcaption>
       </figure>
     </article>
     <article class="pain" id="flat">

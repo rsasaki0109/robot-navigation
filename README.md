@@ -28,6 +28,7 @@ six robots too. The details, and where this is not ahead, are
 · [30 s video: pushed by people, Nav2 loses its place](https://rsasaki0109.github.io/robot-navigation/pushed.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/pushed_vertical.mp4))
 · [32 s video: set down anywhere, does it know where it is?](https://rsasaki0109.github.io/robot-navigation/located.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/located_vertical.mp4))
 · [29 s video: six different robots, told only the map and their size](https://rsasaki0109.github.io/robot-navigation/six.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/six_vertical.mp4))
+· [29 s video: the memory and processor time of the same drive, beside Nav2](https://rsasaki0109.github.io/robot-navigation/heavy.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/heavy_vertical.mp4))
 · [30 s video](https://rsasaki0109.github.io/robot-navigation/short.mp4)
 · [177 s video: fifteen more things a costmap cannot do](https://rsasaki0109.github.io/robot-navigation/seven_more.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/seven_more_vertical.mp4))
 
@@ -58,7 +59,7 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   five goals in 48 s against Nav2's 85.9 s, though nearer the walls (its
   centre to 0.17 m, Nav2's to 0.29 m).
 - **Less memory and CPU.** On that drive, navigation and localisation
-  together peak at 23 MB against Nav2's 222-227 MB and take 5-6 % of one
+  together peak at 23 MB against Nav2's 222-233 MB and take 5-6 % of one
   core against 78-83 %; on a 100 m map, 26-31 MB
   against 965-1153 MB (517 MB with Nav2 as separate processes). With people
   about, 31-52 MB and 7-18 % (Nav2 232-240 MB, 73-86 %). Nav2's default also runs
