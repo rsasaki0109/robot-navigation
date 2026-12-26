@@ -417,6 +417,61 @@ impl Proposer<TimedTerrainProblem, TimedTerrainPath> for TerrainSpaceTimeAstar {
     }
 }
 
+/// `forecast` with everyone who walks (the upright capsules) kept on the
+/// ground of `field`: a straight-line forecast made on a loft or a landing
+/// goes on level over the stairs, where a planner would see room to pass
+/// underneath. Each mode is sampled every `step_s` to the forecast's
+/// horizon, as high above the ground as it starts. Ground steeper than
+/// 45 degrees from the last (a wall, an edge) is not walked onto: the height
+/// stays until there is ground in reach again.
+#[must_use]
+pub fn forecast_on_ground(forecast: &ForecastSet, field: &HeightField, step_s: f64) -> ForecastSet {
+    let mut out = forecast.clone();
+    let n = (forecast.horizon_s / step_s).ceil().max(1.0) as usize;
+    for agent in out.agents.iter_mut().filter(|a| a.half_height_m > 0.0) {
+        for mode in &mut agent.modes {
+            let Some(first) = mode.states.first().copied() else {
+                continue;
+            };
+            let Some(ground) = field.height_at(first.position_m.truncate()) else {
+                continue;
+            };
+            let above = first.position_m.z - ground;
+            let (mut z, mut since) = (ground, 0.0);
+            let mut last = first.position_m.truncate();
+            let mut states = vec![first];
+            // Finer than the states, not to miss an edge between two.
+            for k in 1..=4 * n {
+                let t = first.t_s + k as f64 * step_s / 4.0;
+                let Some(p) = mode.position_at(t) else { break };
+                let p = p.truncate();
+                since += p.distance(last);
+                last = p;
+                if let Some(g) = field.height_at(p) {
+                    if (g - z).abs() <= since + 1e-6 {
+                        (z, since) = (g, 0.0);
+                    }
+                }
+                if k % 4 == 0 {
+                    states.push(TimedState {
+                        t_s: t,
+                        position_m: p.extend(z + above),
+                        velocity_mps: DVec3::ZERO,
+                    });
+                }
+            }
+            for k in 0..states.len() - 1 {
+                states[k].velocity_mps = (states[k + 1].position_m - states[k].position_m) / step_s;
+            }
+            if let [.., a, b] = states.as_mut_slice() {
+                b.velocity_mps = a.velocity_mps.truncate().extend(0.0);
+            }
+            mode.states = states;
+        }
+    }
+    out
+}
+
 /// Rejects a timed ground path that exceeds the vehicle's slope limits,
 /// moves faster than it can walk, or passes a predicted agent above the risk
 /// threshold (sampled every `sample_dt_s`). The margin is the smallest
@@ -689,6 +744,53 @@ mod tests {
         assert!(path.wait_s() < 1e-9);
         // Flat ground at Tobler's flat speed (1 m/s for the legged preset).
         assert!((path.end_t_s() - 36.0).abs() < 4.0, "{}", path.end_t_s());
+    }
+
+    #[test]
+    fn a_forecast_goes_down_the_ramp_and_not_through_the_edge() {
+        // A loft 1 m up from x = 6, a ramp to it from x = 3 where y < 2.
+        let field = HeightField::from_fn(DVec2::ZERO, 0.1, 101, 41, |p| {
+            if p.x >= 6.0 {
+                1.0
+            } else if p.x > 3.0 && p.y < 2.0 {
+                (p.x - 3.0) / 3.0
+            } else {
+                0.0
+            }
+        })
+        .unwrap();
+        let walker = |y: f64| AgentForecast {
+            agent_id: 1,
+            radius_m: 0.25,
+            half_height_m: 0.6,
+            sigma0_m: 0.05,
+            sigma_growth_mps: 0.0,
+            modes: vec![TrajectoryMode {
+                probability: 1.0,
+                states: vec![TimedState {
+                    t_s: 5.0,
+                    position_m: DVec3::new(7.0, y, 1.85),
+                    velocity_mps: DVec3::new(-1.0, 0.0, 0.0),
+                }],
+            }],
+        };
+        let level = ForecastSet {
+            created_at_s: 5.0,
+            horizon_s: 6.0,
+            agents: vec![walker(1.0), walker(3.0)],
+        };
+        let f = forecast_on_ground(&level, &field, 0.25);
+        let at = |i: usize, t: f64| f.agents[i].modes[0].position_at(t).unwrap();
+        // Down the ramp with the ground, then level on the floor.
+        assert!((at(0, 5.0).z - 1.85).abs() < 1e-9);
+        assert!(at(0, 7.5).distance(DVec3::new(4.5, 1.0, 1.35)) < 1e-6);
+        assert!((at(0, 10.5).z - 0.85).abs() < 1e-6);
+        // Over the edge there is no way down at once.
+        assert!((at(1, 6.5).z - 1.85).abs() < 1e-6);
+        // Near its foot, there is no room for a robot under them any more.
+        let robot = DVec3::new(3.3, 1.0, 0.4);
+        assert!(level.agents[0].collision_probability(5.0, robot, 0.3, 8.7) < 1e-6);
+        assert!(f.agents[0].collision_probability(5.0, robot, 0.3, 8.7) > 0.99);
     }
 
     #[test]

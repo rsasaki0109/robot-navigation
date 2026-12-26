@@ -19,7 +19,7 @@ BAD, GOOD = (255, 77, 90), (62, 207, 142)
 # Name, who, its colour, when it gave up (s), and of 20 starts: up at the
 # loft, touching someone (robot-autonomy's results/stairs_nav2.txt).
 SIDES = [("seen", "Nav2, the map its laser makes", NAV2, 15.1, 0, 0), ("drawn", "Nav2, stairs drawn free by hand", NAV2, 34.8, 0, 18),
-         ("blind", "Nav2, drawn map, laser ignored", NAV2, None, 20, 20), ("ours", "This planner", OURS, None, 20, 4)]
+         ("blind", "Nav2, drawn map, laser ignored", NAV2, None, 20, 20), ("ours", "This planner", OURS, None, 20, 0)]
 CARD_S = 9.0
 
 
@@ -67,11 +67,11 @@ def frames(tall, d):
         c.text((a, yy), str(up), font=font(48), fill=GOOD if up == 20 else BAD, anchor="mm")
         c.text((b, yy), str(hit), font=font(48), fill=TEXT, anchor="mm")
     lines = ["With nobody about, its laser still stops it at the stairs (0 of 3); ignored, it climbs (3 of 3).",
-             "Nav2 of ROS 2 Jazzy, in a simulation where the robot can walk the steps and people walk on regardless.",
+             "This planner touched someone in 3 of 62 further starts. Simulated: the robot can walk the steps.",
              "Not like for like: this planner is told the ground's height and where people are; Nav2 has a laser."]
     if tall:
-        lines = ["With nobody about, its laser still stops it", "at the stairs (0 of 3); ignored, it climbs (3 of 3).", "", "Nav2 of ROS 2 Jazzy, in a simulation where the", "robot can walk the steps and people walk on",
-                 "regardless. Not like for like: this planner is told", "the ground's height and where people are;", "Nav2 has a laser."]
+        lines = ["With nobody about, its laser still stops it", "at the stairs (0 of 3); ignored, it climbs (3 of 3).", "", "This planner touched someone in 3 of 62 further", "starts. Simulated: the robot can walk the steps.", "",
+                 "Not like for like: this planner is told the", "ground's height and where people are;", "Nav2 has a laser."]
     for k, line in enumerate(lines):
         c.text((size[0] / 2, (760 if tall else 550) + k * 36), line, font=font(25 if tall else 23, False), fill=DIM, anchor="mm")
     c.text((size[0] / 2, size[1] - 48), "rsasaki0109.github.io/robot-navigation", font=font(30), fill=OURS, anchor="mm")

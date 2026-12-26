@@ -83,7 +83,8 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
 - **Beyond one flat map.** The real Nav2 got up the stairs to a loft in 0 of
   20 starts, also with the stairs drawn free on its map; with its laser
   ignored as well in 20, touching someone in every one. This planner, told
-  the ground's height and where people are: 20, touching someone in 4
+  the ground's height and where people are: 20, touching no one,
+  and someone in 3 of 62 further starts
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/stairs_nav2.txt)).
   A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a

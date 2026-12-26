@@ -66,8 +66,8 @@ pub use terrain::{
     TerrainCritic, TerrainObjective, TerrainPath, TerrainProblem, TerrainProfile, TerrainVehicle,
 };
 pub use terrain_time::{
-    RouteForecaster, TerrainSpaceTimeAstar, TimedTerrainCertifier, TimedTerrainPath,
-    TimedTerrainProblem,
+    forecast_on_ground, RouteForecaster, TerrainSpaceTimeAstar, TimedTerrainCertifier,
+    TimedTerrainPath, TimedTerrainProblem,
 };
 pub use trajectory::{Trajectory3, Waypoint3};
 pub use voxel::VoxelGrid;

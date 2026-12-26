@@ -42,8 +42,9 @@ use std::sync::Arc;
 use glam::{DVec2, DVec3};
 use robot_foresight::{AgentForecast, ForecastSet, TimedState, TrajectoryMode};
 use robot_navigation::{
-    BodyLimits, Footprint, HeightField, KinematicLimits, NavProblem, SpaceTimeAstar, StepAside,
-    TerrainSpaceTimeAstar, TerrainVehicle, TimedTerrainProblem, VoxelGrid,
+    forecast_on_ground, BodyLimits, Footprint, HeightField, KinematicLimits, NavProblem,
+    SpaceTimeAstar, StepAside, TerrainSpaceTimeAstar, TerrainVehicle, TimedTerrainProblem,
+    VoxelGrid,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -481,9 +482,20 @@ fn plan_via(q: &PlanIn, map: &Arc<VoxelGrid>, aim: Option<[f64; 2]>) -> Value {
 /// A legged robot's plan on the ground: up and down stairs as well as
 /// round people, in space and time.
 fn walk(q: &PlanIn, field: Arc<HeightField>) -> Value {
+    let mut people = forecast_on_ground(&forecast(q), &field, 0.25);
+    // The search asks about risk at the ground's height, the body's centre is
+    // its radius higher: everyone else is that much lower instead.
+    for state in people
+        .agents
+        .iter_mut()
+        .flat_map(|a| &mut a.modes)
+        .flat_map(|m| &mut m.states)
+    {
+        state.position_m.z -= q.z[0] + q.radius;
+    }
     let problem = TimedTerrainProblem {
         field: field.clone(),
-        forecast: Arc::new(forecast(q)),
+        forecast: Arc::new(people),
         start_m: DVec2::new(q.start[0], q.start[1]),
         start_t_s: q.t,
         goal_m: DVec2::new(q.goal[0], q.goal[1]),

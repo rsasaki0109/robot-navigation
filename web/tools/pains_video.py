@@ -29,7 +29,7 @@ PAINS = [
          src="six.mp4", fast=1.6, length=11.4, sides=((0, (74, 104, 1132, 570)), (11.8, (74, 104, 1132, 570)))),
     dict(pain="Heavy for a small computer", count="most memory held, 100 m map,\nmedian of 5 runs", totals=("1081 MB", "31 MB"),
          src="heavy.mp4", fast=1.4, length=10.4, sides=((12.5, (22, 100, 608, 560)), (12.5, (650, 100, 608, 560)))),
-    dict(pain="One flat map is all it knows", count="up the stairs, of 20 starts; this\nplanner touched someone in 4", totals=("0", "20"),
+    dict(pain="One flat map is all it knows", count="up the stairs to the loft,\npeople about, of 20 starts", totals=("0", "20"),
          src="stairs.mp4", fast=2.0, length=17.4, sides=((0, (644, 84, 630, 287)), (0, (644, 410, 630, 287)))),
 ]
 INTRO_S, END_S = 2.6, 6.5
