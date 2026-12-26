@@ -10,13 +10,13 @@
 <meta property="og:title" content="Robot navigation built around Nav2's pains">
 <meta property="og:description" content="It runs into people, wants to be told where it is, takes hundreds of settings, fills the memory: Nav2's pains one by one, what this planner does instead, and the numbers. Running live in your browser.">
 <meta property="og:url" content="https://rsasaki0109.github.io/robot-navigation/">
-<meta property="og:image" content="https://rsasaki0109.github.io/robot-navigation/og.jpg?v=4">
+<meta property="og:image" content="https://rsasaki0109.github.io/robot-navigation/og.jpg?v=5">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Robot navigation built around Nav2's pains">
 <meta name="twitter:description" content="It runs into people, wants to be told where it is, takes hundreds of settings, fills the memory: Nav2's pains one by one, what this planner does instead, and the numbers. Running live in your browser.">
-<meta name="twitter:image" content="https://rsasaki0109.github.io/robot-navigation/og.jpg?v=4">
+<meta name="twitter:image" content="https://rsasaki0109.github.io/robot-navigation/og.jpg?v=5">
 <link rel="stylesheet" href="index.css">
 </head>
 <body>
@@ -53,14 +53,14 @@
   </figure>
   <figure class="minute" id="minute">
     <video controls muted loop playsinline preload="none" poster="pains.jpg" src="pains.mp4" aria-label="The six pains one after another, Nav2 beside this planner: people, finding its place, pushed, settings, memory, stairs; under each the count over all runs, and at the end all six in a table"></video>
-    <figcaption>All six pains in a minute, Nav2 beside this: one run shown of each, sped up, and under it the count over all runs (memory and stairs: one run). Each has its own video and its fine print below.</figcaption>
+    <figcaption>All six pains in a minute, Nav2 beside this: one run shown of each, sped up, and under it the count over all runs (memory: the median of five; stairs: one run). Each has its own video and its fine print below.</figcaption>
   </figure>
   <ul class="pains" aria-label="Nav2's pain, and here">
     <li><a href="#people"><strong>It runs into people</strong><span class="n"><span><small>Nav2</small>54</span><b><small>here</small>3</b></span><span class="s">collisions in 197 recorded crowd crossings</span></a></li>
     <li><a href="#start"><strong>You must show it where it is, every start</strong><span class="n"><span><small>Nav2</small>39</span><b><small>here</small>72</b></span><span class="s">of 72 starts found by itself, after 10 m</span></a></li>
     <li><a href="#pushed-place"><strong>Pushed, it loses its place</strong><span class="n"><span><small>Nav2</small>16</span><b><small>here</small>0</b></span><span class="s">of 32 runs among people lost their place</span></a></li>
     <li><a href="#settings"><strong>Hundreds of settings per robot</strong><span class="n"><span><small>Nav2</small>1</span><b><small>here</small>6</b></span><span class="s">of 6 differing robots driven, told the map and the size</span></a></li>
-    <li><a href="#memory-cpu"><strong>Heavy for a small computer</strong><span class="n"><span><small>Nav2</small>222 MB</span><b><small>here</small>23 MB</b></span><span class="s">at most, on the same drive; 78 % of a core against 5 %</span></a></li>
+    <li><a href="#memory-cpu"><strong>Heavy for a small computer</strong><span class="n"><span><small>Nav2</small>224 MB</span><b><small>here</small>23 MB</b></span><span class="s">at most, on the same drive; 65 % of a core against 4 %</span></a></li>
     <li><a href="#flat"><strong>One flat map is all it knows</strong><span class="n"><span><small>Nav2</small>–</span><b><small>here</small>stairs</b></span><span class="s">and under tables, over heads, in turns through a door</span></a></li>
   </ul>
   <h2 class="live" id="live">Try it: the real planner, live</h2>
@@ -206,40 +206,40 @@
     </article>
     <article class="pain" id="memory-cpu">
       <h3>Heavy for a small computer</h3>
-      <p><b class="nav2">In Nav2</b> Navigation and localisation hold 222 MB and more, on a large map near a gigabyte, and most of a processor core.</p>
-      <p><b>Here</b> 23 MB and 5 to 6 % of a core for the same drive, reading the map and finding the robot on it included: planner and node are written in Rust.</p>
+      <p><b class="nav2">In Nav2</b> Navigation and localisation hold 224 MB, on a large map about a gigabyte, and take over half of a processor core.</p>
+      <p><b>Here</b> 23 MB and 4 % of a core for the same drive, 31 MB on the large map, reading the map and finding the robot on it included: planner and node are written in Rust.</p>
       <figure class="real" id="heavy">
         <video controls muted loop playsinline preload="none" poster="heavy.jpg" src="heavy.mp4" aria-label="The same five goals driven by Nav2 and by this node, with a square for every MB held and a graph of processor use. On the 100 m map Nav2's squares fill the panel, over a thousand, and this node's a line of 31"></video>
-        <figcaption>The same five goals, side by side (29 s, eight times real time): a square for every MB held, and the share of one processor core. First on the simulation's 20 m map, then on a 100 m one. One run each. Both took less of a core here than in the table's runs, 54 % and 3 %: a faster computer, most likely.</figcaption>
+        <figcaption>The same five goals, side by side (29 s, eight times real time): a square for every MB held, and the share of one processor core. First on the simulation's 20 m map, then on a 100 m one. One run each; the table below has five.</figcaption>
       </figure>
       <figure class="memory" id="memory">
         <h3>Memory and CPU on the same drive</h3>
         <div class="maps">
           <table>
             <caption>Memory, 20 m map</caption>
-            <tr class="ours"><th scope="row">This planner</th><td><i style="--mb:23"></i><b>23 MB</b></td></tr>
-            <tr><th scope="row">Nav2, one process (default)</th><td><i style="--mb:233"></i><b>222–233 MB</b></td></tr>
+            <tr class="ours"><th scope="row">This planner</th><td><i style="--mb:23"></i><b>23 MB</b> <small>19–23</small></td></tr>
+            <tr><th scope="row">Nav2, one process (default)</th><td><i style="--mb:224"></i><b>224 MB</b> <small>223–228</small></td></tr>
             <tr><th scope="row">Nav2, separate processes</th><td><i style="--mb:319"></i><b>319 MB</b></td></tr>
           </table>
           <table>
             <caption>Memory, 100 m map</caption>
-            <tr class="ours"><th scope="row">This planner</th><td><i style="--mb:31"></i><b>26–31 MB</b></td></tr>
-            <tr><th scope="row">Nav2, one process (default)</th><td><i style="--mb:1153"></i><b>965–1153 MB</b></td></tr>
+            <tr class="ours"><th scope="row">This planner</th><td><i style="--mb:31"></i><b>31 MB</b> <small>26–31</small></td></tr>
+            <tr><th scope="row">Nav2, one process (default)</th><td><i style="--mb:1081"></i><b>1081 MB</b> <small>829–1182</small></td></tr>
             <tr><th scope="row">Nav2, separate processes</th><td><i style="--mb:517"></i><b>517 MB</b></td></tr>
           </table>
           <table>
             <caption>CPU, 20 m map (% of one core)</caption>
-            <tr class="ours"><th scope="row">This planner</th><td><i style="--cpu:6"></i><b>5–6 %</b></td></tr>
-            <tr><th scope="row">Nav2, one process (default)</th><td><i style="--cpu:83"></i><b>78–83 %</b></td></tr>
+            <tr class="ours"><th scope="row">This planner</th><td><i style="--cpu:4"></i><b>4 %</b> <small>3–5</small></td></tr>
+            <tr><th scope="row">Nav2, one process (default)</th><td><i style="--cpu:65"></i><b>65 %</b> <small>58–74</small></td></tr>
             <tr><th scope="row">Nav2, separate processes</th><td><i style="--cpu:118"></i><b>114–118 %</b></td></tr>
           </table>
           <table>
             <caption>CPU, 100 m map (% of one core)</caption>
-            <tr class="ours"><th scope="row">This planner</th><td><i style="--cpu:7"></i><b>6–7 %</b></td></tr>
-            <tr><th scope="row">Nav2, one process (default)</th><td><i style="--cpu:76"></i><b>76 %</b></td></tr>
+            <tr class="ours"><th scope="row">This planner</th><td><i style="--cpu:4"></i><b>4 %</b></td></tr>
+            <tr><th scope="row">Nav2, one process (default)</th><td><i style="--cpu:61"></i><b>61 %</b> <small>60–75</small></td></tr>
           </table>
         </div>
-        <figcaption>Navigation and localisation together, five goals in Nav2's TurtleBot3 simulation (ROS 2 Jazzy), the simulator left out: the most private memory held at once, and the processor time while driving. This is the planner and its ROS 2 node, both in Rust, reading the map and finding the robot on it included; with Nav2's own map server beside them it is 42–46 MB and 11–13 %. That is with nobody about; among people it takes 31–52 MB and 7–18 % (64 runs), Nav2 232–240 MB and 73–86 % (three). Not quite like for like: Nav2's default also starts docking, route and smoother servers this has no counterpart of (60 MB as separate processes on the small map, 94 on the large), and its CPU is that of its default controller and rates. Two to six runs each, all on one machine, except Nav2's 517 MB (one run, an earlier day) and 233 MB (the video's). <a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt">Every process</a>.</figcaption>
+        <figcaption>Navigation and localisation together, five goals in Nav2's TurtleBot3 simulation (ROS 2 Jazzy), the simulator left out: the most private memory held at once, and the processor time while driving. This is the planner and its ROS 2 node, both in Rust, reading the map and finding the robot on it included. Medians of five runs each, taken in turns on one machine, with the least and the most beside them; every goal was reached. Nav2 holds its most on the large map only for a moment, so it varies from run to run. The two rows for separate processes are one or two runs from earlier days, on a machine that seems slower. So are these: with Nav2's own map server beside this node, 42–46 MB and 11–13 %; among people, 31–52 MB and 7–18 % (64 runs), Nav2 232–240 MB and 73–86 % (three). Not quite like for like: Nav2's default also starts docking, route and smoother servers this has no counterpart of (60 MB as separate processes on the small map, 94 on the large), and its CPU is that of its default controller and rates. <a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt">Every process</a>.</figcaption>
       </figure>
     </article>
     <article class="pain" id="flat">
@@ -255,7 +255,7 @@
       <h3>And changing over?</h3>
       <p>Nothing to rewrite. The node answers <code>NavigateToPose</code>, <code>NavigateThroughPoses</code>, <code>ComputePathToPose</code>, <code>FollowPath</code>, <code>Spin</code> and <code>BackUp</code>: <code>BasicNavigator</code>, RViz's Nav2 panel and behaviour trees drive it unchanged (<a href="https://github.com/rsasaki0109/robot-autonomy#in-ros-2-in-nav2s-place">details</a>).</p>
       <ul>
-        <li><b>Quicker with nobody around too.</b> In Nav2's own TurtleBot3 sandbox, five goals in 48 s against Nav2's 85.9 s, though nearer the walls (its centre to 0.17 m, Nav2's to 0.29 m).</li>
+        <li><b>Quicker with nobody around too.</b> In Nav2's own TurtleBot3 sandbox, five goals in 48 s against Nav2's 77 s (medians of five runs), though nearer the walls (its centre to 0.17 m, Nav2's to 0.29 m, in earlier runs).</li>
       </ul>
     </article>
     <article class="pain" id="not-ahead">

@@ -10,13 +10,13 @@
 <meta property="og:title" content="Nav2 の困りごとを解決するために作ったロボットナビゲーション">
 <meta property="og:description" content="人にぶつかる、毎回いる場所を教える、設定が何百個もある、メモリを食う。Nav2 の困りごとを1つずつ、このプランナーがどうするかと計測した数字で見せます。ブラウザでそのまま動きます。">
 <meta property="og:url" content="https://rsasaki0109.github.io/robot-navigation/ja.html">
-<meta property="og:image" content="https://rsasaki0109.github.io/robot-navigation/og_ja.jpg?v=1">
+<meta property="og:image" content="https://rsasaki0109.github.io/robot-navigation/og_ja.jpg?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Nav2 の困りごとを解決するために作ったロボットナビゲーション">
 <meta name="twitter:description" content="人にぶつかる、毎回いる場所を教える、設定が何百個もある、メモリを食う。Nav2 の困りごとを1つずつ、このプランナーがどうするかと計測した数字で見せます。ブラウザでそのまま動きます。">
-<meta name="twitter:image" content="https://rsasaki0109.github.io/robot-navigation/og_ja.jpg?v=1">
+<meta name="twitter:image" content="https://rsasaki0109.github.io/robot-navigation/og_ja.jpg?v=2">
 <link rel="stylesheet" href="index.css">
 <style>body { font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }</style>
 </head>
@@ -54,14 +54,14 @@
   </figure>
   <figure class="minute" id="minute">
     <video controls muted loop playsinline preload="none" poster="pains.jpg" src="pains.mp4" aria-label="6 つの困りごとを順に、Nav2 とこのプランナーを並べて見せる。人、居場所探し、押される、設定、メモリ、階段。それぞれの下に全回数の集計、最後に 6 つをまとめた表"></video>
-    <figcaption>6 つの困りごとを 1 分で（英語字幕）。Nav2 とこちらを並べ、それぞれ 1 回分を早回しで見せます。下の数字は全部の回の集計です（メモリと階段は 1 回の記録）。それぞれの詳しい動画と注意書きは、この下にあります。</figcaption>
+    <figcaption>6 つの困りごとを 1 分で（英語字幕）。Nav2 とこちらを並べ、それぞれ 1 回分を早回しで見せます。下の数字は全部の回の集計です（メモリは 5 回の中央値、階段は 1 回の記録）。それぞれの詳しい動画と注意書きは、この下にあります。</figcaption>
   </figure>
   <ul class="pains" aria-label="Nav2 の困りごとと、こちら">
     <li><a href="#people"><strong>人にぶつかる</strong><span class="n"><span><small>Nav2</small>54 回</span><b><small>こちら</small>3 回</b></span><span class="s">記録された人混みの横断 197 回での衝突</span></a></li>
     <li><a href="#start"><strong>起動のたびに居場所を教える</strong><span class="n"><span><small>Nav2</small>39 回</span><b><small>こちら</small>72 回</b></span><span class="s">72 回中、10 m 走って自分で居場所が分かった回数</span></a></li>
     <li><a href="#pushed-place"><strong>押されると位置を見失う</strong><span class="n"><span><small>Nav2</small>16 回</span><b><small>こちら</small>0 回</b></span><span class="s">人がぶつかってくる走行 32 回で見失った回数</span></a></li>
     <li><a href="#settings"><strong>ロボットごとに設定が山ほど</strong><span class="n"><span><small>Nav2</small>1 種類</span><b><small>こちら</small>6 種類</b></span><span class="s">違うロボット 6 種類のうち、地図と大きさだけで走れた数</span></a></li>
-    <li><a href="#memory-cpu"><strong>小さなコンピュータには重い</strong><span class="n"><span><small>Nav2</small>222 MB</span><b><small>こちら</small>23 MB</b></span><span class="s">同じ走行での最大メモリ。CPU は 1 コアの 78 % と 5 %</span></a></li>
+    <li><a href="#memory-cpu"><strong>小さなコンピュータには重い</strong><span class="n"><span><small>Nav2</small>224 MB</span><b><small>こちら</small>23 MB</b></span><span class="s">同じ走行での最大メモリ。CPU は 1 コアの 65 % と 4 %</span></a></li>
     <li><a href="#flat"><strong>平らな地図 1 枚しか知らない</strong><span class="n"><span><small>Nav2</small>–</span><b><small>こちら</small>階段も</b></span><span class="s">机の下、人の頭上、ドアでの譲り合いも</span></a></li>
   </ul>
   <h2 class="live" id="live">触ってみる: 本物のプランナー</h2>
@@ -207,40 +207,40 @@
     </article>
     <article class="pain" id="memory-cpu">
       <h3>小さなコンピュータには重い</h3>
-      <p><b class="nav2">Nav2 では</b> ナビゲーションと自己位置推定で 222 MB 以上、広い地図では 1 GB 近くを使い、CPU も 1 コアの大半を使います。</p>
-      <p><b>こちらでは</b> 同じ走行を 23 MB、1 コアの 5〜6 % でこなします。地図の読み込みと、居場所を探す処理も含みます。プランナーもノードも Rust で書きました。</p>
+      <p><b class="nav2">Nav2 では</b> ナビゲーションと自己位置推定で 224 MB、広い地図では約 1 GB を使い、CPU も 1 コアの半分以上を使います。</p>
+      <p><b>こちらでは</b> 同じ走行を 23 MB、1 コアの 4 % でこなします。広い地図でも 31 MB です。地図の読み込みと、居場所を探す処理も含みます。プランナーもノードも Rust で書きました。</p>
       <figure class="real" id="heavy">
         <video controls muted loop playsinline preload="none" poster="heavy.jpg" src="heavy.mp4" aria-label="Nav2 とこちらのノードが、同じ 5 つのゴールを走る。使っているメモリを 1 MB 1 マスで、CPU の使用率をグラフで示す。100 m の地図では Nav2 のマスは 1000 を超えて画面を埋め、こちらは 31 マスで 1 列だけ"></video>
-        <figcaption>同じ 5 つのゴールを並べて走らせた様子（29秒、8倍速、英語字幕）。1 マスがメモリ 1 MB で、グラフは CPU 1 コアのうち使った割合です。先にシミュレーション付属の 20 m の地図、次に 100 m の地図です。1回ずつの記録です。CPU はどちらも下の表より低く、Nav2 が 54 %、こちらが 3 % でした。録画に使ったコンピュータが速いためと見ています。</figcaption>
+        <figcaption>同じ 5 つのゴールを並べて走らせた様子（29秒、8倍速、英語字幕）。1 マスがメモリ 1 MB で、グラフは CPU 1 コアのうち使った割合です。先にシミュレーション付属の 20 m の地図、次に 100 m の地図です。1回ずつの記録で、下の表は5回ずつの結果です。</figcaption>
       </figure>
       <figure class="memory" id="memory">
         <h3>同じ走行での使用メモリと CPU</h3>
         <div class="maps">
           <table>
             <caption>メモリ、20 m の地図</caption>
-            <tr class="ours"><th scope="row">このプランナー</th><td><i style="--mb:23"></i><b>23 MB</b></td></tr>
-            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:233"></i><b>222〜233 MB</b></td></tr>
+            <tr class="ours"><th scope="row">このプランナー</th><td><i style="--mb:23"></i><b>23 MB</b> <small>19〜23</small></td></tr>
+            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:224"></i><b>224 MB</b> <small>223〜228</small></td></tr>
             <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--mb:319"></i><b>319 MB</b></td></tr>
           </table>
           <table>
             <caption>メモリ、100 m の地図</caption>
-            <tr class="ours"><th scope="row">このプランナー</th><td><i style="--mb:31"></i><b>26〜31 MB</b></td></tr>
-            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:1153"></i><b>965〜1153 MB</b></td></tr>
+            <tr class="ours"><th scope="row">このプランナー</th><td><i style="--mb:31"></i><b>31 MB</b> <small>26〜31</small></td></tr>
+            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--mb:1081"></i><b>1081 MB</b> <small>829〜1182</small></td></tr>
             <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--mb:517"></i><b>517 MB</b></td></tr>
           </table>
           <table>
             <caption>CPU、20 m の地図（1コアに対する %）</caption>
-            <tr class="ours"><th scope="row">このプランナー</th><td><i style="--cpu:6"></i><b>5〜6 %</b></td></tr>
-            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--cpu:83"></i><b>78〜83 %</b></td></tr>
+            <tr class="ours"><th scope="row">このプランナー</th><td><i style="--cpu:4"></i><b>4 %</b> <small>3〜5</small></td></tr>
+            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--cpu:65"></i><b>65 %</b> <small>58〜74</small></td></tr>
             <tr><th scope="row">Nav2（プロセス分割）</th><td><i style="--cpu:118"></i><b>114〜118 %</b></td></tr>
           </table>
           <table>
             <caption>CPU、100 m の地図（1コアに対する %）</caption>
-            <tr class="ours"><th scope="row">このプランナー</th><td><i style="--cpu:7"></i><b>6〜7 %</b></td></tr>
-            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--cpu:76"></i><b>76 %</b></td></tr>
+            <tr class="ours"><th scope="row">このプランナー</th><td><i style="--cpu:4"></i><b>4 %</b></td></tr>
+            <tr><th scope="row">Nav2（標準構成）</th><td><i style="--cpu:61"></i><b>61 %</b> <small>60〜75</small></td></tr>
           </table>
         </div>
-        <figcaption>ナビゲーションと自己位置推定を合わせた、専有メモリの最大値と走行中の CPU 使用率です。Nav2 の TurtleBot3 シミュレーション（ROS 2 Jazzy）で 5 つのゴールを回り、シミュレータは除きました。こちらは、どちらも Rust で書いたプランナーと ROS 2 ノードの値で、地図の読み込みと自己位置推定も含みます。Nav2 の地図サーバーを一緒に使うと 42〜46 MB・11〜13 % です。これは人がいない場合で、人が歩いている場面では 31〜52 MB・7〜18 %（64回）、Nav2 は 232〜240 MB・73〜86 %（3回）になります。条件は完全に同じではありません。Nav2 の標準構成は、こちらにはないドッキング、経路、平滑化のサーバーも動かします（プロセスを分けた場合、小さい地図で 60 MB、大きい地図で 94 MB）。Nav2 の CPU は標準のコントローラーと周期での値です。どれも同じ機械で2〜6回ずつ測りました。例外は Nav2 の 517 MB（別の日の1回の測定）と 233 MB（動画の回）です。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt">全プロセスの内訳</a>。</figcaption>
+        <figcaption>ナビゲーションと自己位置推定を合わせた、専有メモリの最大値と走行中の CPU 使用率です。Nav2 の TurtleBot3 シミュレーション（ROS 2 Jazzy）で 5 つのゴールを回り、シミュレータは除きました。こちらは、どちらも Rust で書いたプランナーと ROS 2 ノードの値で、地図の読み込みと自己位置推定も含みます。数字は同じ機械で交互に5回ずつ走らせた中央値で、横は最小〜最大です。どの回も全ゴールに着きました。広い地図の Nav2 は一瞬だけ最大になるので、回ごとにばらつきます。プロセス分割の行は、以前に遅めと見られる機械で1〜2回測った値です。次の2つも以前の測定です。Nav2 の地図サーバーを一緒に使うと 42〜46 MB・11〜13 %。人が歩いている場面では 31〜52 MB・7〜18 %（64回）、Nav2 は 232〜240 MB・73〜86 %（3回）。条件は完全に同じではありません。Nav2 の標準構成は、こちらにはないドッキング、経路、平滑化のサーバーも動かします（プロセスを分けた場合、小さい地図で 60 MB、大きい地図で 94 MB）。Nav2 の CPU は標準のコントローラーと周期での値です。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt">全プロセスの内訳</a>。</figcaption>
       </figure>
     </article>
     <article class="pain" id="flat">
@@ -256,7 +256,7 @@
       <h3>乗り換えは？</h3>
       <p>書き直しは要りません。<code>NavigateToPose</code>・<code>NavigateThroughPoses</code>・<code>ComputePathToPose</code>・<code>FollowPath</code>・<code>Spin</code>・<code>BackUp</code> に応えるので、<code>BasicNavigator</code>、RViz の Nav2 パネル、Behavior Tree がそのまま動きます（<a href="https://github.com/rsasaki0109/robot-autonomy#in-ros-2-in-nav2s-place">詳細</a>）。</p>
       <ul>
-        <li><b>人がいなくても速い。</b>Nav2 公式の TurtleBot3 サンドボックスで、5 つのゴールを 48 秒（Nav2 は 85.9 秒）。ただし壁の近くを通ります（中心から壁まで最小 0.17 m、Nav2 は 0.29 m）。</li>
+        <li><b>人がいなくても速い。</b>Nav2 公式の TurtleBot3 サンドボックスで、5 つのゴールを 48 秒（Nav2 は 77 秒、どちらも5回の中央値）。ただし壁の近くを通ります（以前の測定で、中心から壁まで最小 0.17 m、Nav2 は 0.29 m）。</li>
       </ul>
     </article>
     <article class="pain" id="not-ahead">

@@ -7,7 +7,7 @@ and its ROS 2 node
 ([robot-autonomy](https://github.com/rsasaki0109/robot-autonomy)) takes
 Nav2's place.
 
-<p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/"><img src="docs/media/og.jpg" width="100%" alt="The live browser demo: a child runs across a robot's way; planning for where people will be (0 contacts) above, seeing them only where they are now (contact) below, beside Nav2's pains, Nav2 against this: runs into people in 54 against 3 of 197 recorded crossings, lost once pushed in 16 against 0 of 32 runs, lost from the start in 33 against 0 of 72, 222 against 23 MB of memory"></a></p>
+<p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/"><img src="docs/media/og.jpg" width="100%" alt="The live browser demo: a child runs across a robot's way; planning for where people will be (0 contacts) above, seeing them only where they are now (contact) below, beside Nav2's pains, Nav2 against this: runs into people in 54 against 3 of 197 recorded crossings, lost once pushed in 16 against 0 of 32 runs, lost from the start in 33 against 0 of 72, 224 against 23 MB of memory"></a></p>
 
 | Nav2's pain | Nav2 | Here | |
 |:--|--:|--:|:--|
@@ -15,7 +15,7 @@ Nav2's place.
 | You must show it where it is, every start | 39 | **72** | of 72 starts found by itself, after 10 m |
 | Pushed, it loses its place | 16 | **0** | of 32 runs among people lost their place |
 | Hundreds of settings per robot | 1 | **6** | of 6 differing robots driven, told the map and the size |
-| Heavy for a small computer | 222 MB | **23 MB** | at most, on the same drive; 78 % of a core against 5 % |
+| Heavy for a small computer | 224 MB | **23 MB** | at most, on the same drive; 65 % of a core against 4 % |
 | One flat map is all it knows | – | **stairs** | and under tables, over heads, in turns through a door |
 
 All in simulation, none on a real robot yet; set up by hand, Nav2 drives all
@@ -57,13 +57,14 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   and behaviour trees drive it unchanged
   ([robot-autonomy](https://github.com/rsasaki0109/robot-autonomy#in-ros-2-in-nav2s-place)).
 - **Quicker with nobody around too.** In Nav2's own TurtleBot3 sandbox,
-  five goals in 48 s against Nav2's 85.9 s, though nearer the walls (its
-  centre to 0.17 m, Nav2's to 0.29 m).
+  five goals in 48 s against Nav2's 77 s (medians of five runs), though
+  nearer the walls (its centre to 0.17 m, Nav2's to 0.29 m, in earlier runs).
 - **Less memory and CPU.** On that drive, navigation and localisation
-  together peak at 23 MB against Nav2's 222-233 MB and take 5-6 % of one
-  core against 78-83 %; on a 100 m map, 26-31 MB
-  against 965-1153 MB (517 MB with Nav2 as separate processes). With people
-  about, 31-52 MB and 7-18 % (Nav2 232-240 MB, 73-86 %). Nav2's default also runs
+  together peak at 23 MB against Nav2's 224 MB and take 4 % of one
+  core against 65 %; on a 100 m map, 31 MB (26-31) against 1081 MB
+  (829-1182), medians of five runs each. As separate processes Nav2 held
+  517 MB there (one earlier run). With people about, on an earlier
+  machine, 31-52 MB and 7-18 % (Nav2 232-240 MB, 73-86 %). Nav2's default also runs
   docking, route and smoother servers, which this lacks
   ([every process](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_memory.txt)).
 - **Pushed, it still knows where it is.** With people walking into the robot
