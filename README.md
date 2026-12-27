@@ -93,8 +93,8 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   lobby of six people: someone touched in 4 of 100 starts, none when told where
   they are, and 76 planning round where they are now, as a costmap does
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/lobby_laser.txt)).
-  What got it there does not carry over yet: in five other scenes on its laser it
-  touched someone in 23 of 300 starts, 18 without those changes, 3 when told
+  What got it there does little elsewhere: in five other scenes on its laser it
+  touched someone in 20 of 300 starts, 26 without those changes, 7 when told
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt)).
   A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
