@@ -894,7 +894,7 @@ function loadScene(name) {
   start = s.start;
   goal = s.goal;
   terrain = s.ground || null;
-  sensed = !!SCENES[name].eyes;
+  sensed = !!SCENES[name].eyes || Q.has("laser"); // ?laser: in any flat scene
   teamSpec = s.team || [];
   posture = !!s.posture;
   meet = s.meet ?? null;
@@ -943,8 +943,10 @@ function reset() {
   const n0 = Math.round(Math.max(BEFORE, eyesOpen() || ((onGround() || sensed) && !RECORD) ? 1 : 0) * 30);
   for (let k = 0; k < n0; k++) {
     if (eyesOpen() && n0 - k <= 30 && (n0 - k) % 3 === 0) look((k - n0) / 30);
+    if (people.some((p) => p.rec)) t = (k + 1 - n0) / 30; // they go by the time
     stepPeople(1 / 30);
   }
+  t = 0;
   sensing = false;
   for (const m of mates) if (m.line) { scene.remove(m.line); m.line.geometry.dispose(); }
   mates = teamSpec.map(([x, y, th, gx, gy]) => ({ x, y, z, th, goal: [gx, gy], plan: null, nextPlan: null, arrived: null, line: null, shown: null }));
@@ -1081,7 +1083,7 @@ function recordedScene(d, o) {
       if (o.stalls) prop("stall", i * c, j * c, (i1 + 1) * c, (j1 + 1) * c, TOP);
       else box(i * c, j * c, (i1 + 1) * c, (j1 + 1) * c);
     }
-  recT0 = o.t0 || 0;
+  recT0 = (o.t0 || 0) + BEFORE;
   people = d.people.map((q) => ({
     rec: d, k: q.k, xy: q.xy, aside: o.aside, r: 0.25, v: 0, a: [0, 0], b: [0, 0], s: 0, s0: 0, dir: 1, wait: 0,
     x: -100, y: -100, vx: 0, vy: 0, wx: 0, wy: 0, ox: 0, oy: 0, ovx: 0, ovy: 0,
@@ -1391,7 +1393,7 @@ function requestPlan() {
   if (forecastOn && !Q.has("untold")) on.forEach((p, i) => { if (p.kind === "child" && !p.vx && !p.vy) sent[i][4] += BERTH; });
   // Recorded people about to come into the room: a robot's sensors see
   // past the floor shown.
-  for (const p of people) {
+  if (!eyes) for (const p of people) {
     const u = p.on === false && p.rec ? upcoming(p, tq) : null;
     if (!u) continue;
     sent.push([u[0], u[1], forecastOn ? u[2] : 0, forecastOn ? u[3] : 0, p.r, PERSON_TALL]);
@@ -1445,7 +1447,7 @@ function requestPlan() {
   // a robot that waits for them.
   const maxRisk = escape ? 1.0 : 0.5;
   escape = false;
-  seen = { t: tq, people: shown, maxRisk, sigma, now: !forecastOn, who: [...on, ...people.filter((p) => p.on === false && p.rec && upcoming(p, tq))] };
+  seen = { t: tq, people: shown, maxRisk, sigma, now: !forecastOn, who: [...on, ...(eyes ? [] : people.filter((p) => p.on === false && p.rec && upcoming(p, tq)))] };
   buildSeen();
   pending = true;
   worker.postMessage({
