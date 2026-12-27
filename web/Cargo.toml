@@ -13,7 +13,9 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
+factor-tracker-core = { git = "https://github.com/rsasaki0109/robot-perception", rev = "571218dbdc435b00ce1071072152225809219ad7" }
 glam = "0.29"
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 robot_foresight = { git = "https://github.com/rsasaki0109/robot-foresight", rev = "2bb12b873f1e7bb4ef7e521c6027d599c3100704" }
 robot_navigation = { path = ".." }
 serde = { version = "1", features = ["derive"] }

@@ -1,6 +1,7 @@
 // Runs the planner (nav.wasm) off the page's thread: {map} sets the map, {ground}
 // the ground to walk on,
-// {plan} plans and posts back {plan, facing, ms} or {error, ms}.
+// {tops} what the laser looks at, {sense} takes a scan and posts back what
+// it shows, {plan} plans and posts back {plan, facing, ms} or {error, ms}.
 let ex = null;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -19,9 +20,18 @@ function call(fn, obj) {
 
 onmessage = async (e) => {
   await ready;
-  const { kind, id, body } = e.data;
+  const { kind, id, looked, body } = e.data;
   if (kind === "map") {
     call("set_map", body);
+    return;
+  }
+  if (!ex.set_tops && (kind === "tops" || kind === "sense")) {
+    // The browser still has a nav.wasm from before it had eyes.
+    if (kind === "sense") postMessage({ id, blind: true });
+    return;
+  }
+  if (kind === "tops") {
+    call("set_tops", body);
     return;
   }
   if (kind === "ground") {
@@ -29,7 +39,7 @@ onmessage = async (e) => {
     return;
   }
   const t0 = performance.now();
-  const r = BigInt.asUintN(64, BigInt(call("plan", body)));
+  const r = BigInt.asUintN(64, BigInt(call(kind, body)));
   const ptr = Number(r >> 32n);
   const len = Number(r & 0xffffffffn);
   const text = dec.decode(new Uint8Array(ex.memory.buffer, ptr, len).slice());
@@ -37,5 +47,6 @@ onmessage = async (e) => {
   const reply = JSON.parse(text);
   reply.ms = performance.now() - t0;
   reply.id = id;
+  reply.looked = looked;
   postMessage(reply);
 };

@@ -28,6 +28,19 @@
 //!   (`TerrainSpaceTimeAstar`: slope limits, stairs and floors), people at
 //!   `"people_z": [[ground height m, its rate m/s]]`, and its `z` is the
 //!   ground's plus `z[0]`.
+//! - `set_tops(ptr, len)`: `{"width", "height", "cell", "z": [m, ...]}`: the
+//!   top of what stands in each cell, for the laser; also forgets whom it
+//!   has seen.
+//! - `sense(ptr, len)`: a scan of the robot's own laser (`sense.rs`):
+//!   `{"t": s, "at": [x, y, ground], "slope" (along x, m a metre), "lean":
+//!   [along x, along y], "people": [[x, y, ground, radius, height]] (what
+//!   the beams hit; the answer has only what they show), "seed", "ahead":
+//!   [[x, y, ground]] (where the plan goes next)}`; returns `{"t", "tracks":
+//!   [[id, x, y, vx, vy, sigma]], "lean": how to lean to see most of
+//!   "ahead", "scan": [x, y, z, 1 on a person, ... per beam]}`.
+//! - On such tracks, a plan has `"people_sigma"` (m, one each) and
+//!   `"narrow"` (m/s): with no safe way on the ground, it looks again with
+//!   people's uncertainty growing by no more than this.
 //! - A team: `"team": [{"start": [x, y, rad], "goal": [x, y]}]`, other
 //!   robots of the same shape, are planned after this one, in that order,
 //!   each round the plans before it as one certain mode each (reserving
@@ -35,6 +48,8 @@
 //!   for them where they must). With `"team_static": true` instead, each
 //!   robot sees the others only where they are now, as a costmap does. The
 //!   answer then has `"team": [{plan...} or {"error"}]`.
+
+mod sense;
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -66,6 +81,8 @@ thread_local! {
     /// Distances to the goal around the walls: (map, goal cell, clearance
     /// in cells) they are for, and one per cell (infinite: no way).
     static ROUTE: RefCell<Option<(RouteKey, Vec<f64>)>> = const { RefCell::new(None) };
+    /// What the laser looks at, and what it has seen.
+    static EYES: RefCell<Option<(sense::Tops, sense::Eyes)>> = const { RefCell::new(None) };
     /// The map with the last query's strips to keep out of filled in.
     static KEPT: RefCell<Option<Kept>> = const { RefCell::new(None) };
 }
@@ -157,6 +174,13 @@ struct PlanIn {
     kept: Vec<[f64; 4]>,
     #[serde(default)]
     gain: f64,
+    /// How far off each person may be now (m; none: 0.05).
+    #[serde(default)]
+    people_sigma: Vec<f64>,
+    /// On the ground, with no safe way: look again with people's
+    /// uncertainty growing by no more than this (m/s; 0: do not).
+    #[serde(default)]
+    narrow: f64,
 }
 
 fn half() -> f64 {
@@ -244,6 +268,39 @@ pub unsafe extern "C" fn set_ground(ptr: *const u8, len: usize) -> u32 {
     };
     GROUND.with(|f| *f.borrow_mut() = Some(Arc::new(field)));
     0
+}
+
+/// Sets what the laser looks at (see the module docs), and forgets whom it
+/// has seen. Returns 0, or 1 if the JSON is not that.
+///
+/// # Safety
+///
+/// `ptr` and `len` must be a buffer from [`alloc`] the page has filled.
+#[no_mangle]
+pub unsafe extern "C" fn set_tops(ptr: *const u8, len: usize) -> u32 {
+    let tops = serde_json::from_slice::<sense::Tops>(input(ptr, len));
+    let (Some(tops), Some(eyes)) = (tops.ok().filter(sense::Tops::whole), sense::Eyes::new())
+    else {
+        return 1;
+    };
+    EYES.with(|e| *e.borrow_mut() = Some((tops, eyes)));
+    0
+}
+
+/// One scan of the robot's own laser; see the module docs.
+///
+/// # Safety
+///
+/// `ptr` and `len` must be a buffer from [`alloc`] the page has filled.
+#[no_mangle]
+pub unsafe extern "C" fn sense(ptr: *const u8, len: usize) -> u64 {
+    let look = serde_json::from_slice::<sense::Look>(input(ptr, len));
+    let reply = EYES.with(|e| match (look, e.borrow_mut().as_mut()) {
+        (Ok(q), Some((tops, eyes))) => eyes.sense(tops, &q),
+        (Err(e), _) => json!({ "error": e.to_string() }),
+        (_, None) => json!({ "error": "nothing to look at" }),
+    });
+    output(&reply)
 }
 
 /// Plans from the page's query; see the module docs.
@@ -499,7 +556,7 @@ fn walk(q: &PlanIn, field: Arc<HeightField>) -> Value {
     {
         state.position_m.z -= q.z[0] + q.radius;
     }
-    let problem = TimedTerrainProblem {
+    let mut problem = TimedTerrainProblem {
         field: field.clone(),
         forecast: Arc::new(people),
         start_m: DVec2::new(q.start[0], q.start[1]),
@@ -525,6 +582,20 @@ fn walk(q: &PlanIn, field: Arc<HeightField>) -> Value {
         max_expansions: q.expansions * 2,
         fallback_risk_weight_s: 50.0,
     };
+    if q.narrow > 0.0 {
+        let strict = TerrainSpaceTimeAstar {
+            fallback_risk_weight_s: 0.0,
+            ..planner
+        };
+        if strict.plan(&problem).is_err() {
+            let mut people = (*problem.forecast).clone();
+            for a in &mut people.agents {
+                a.sigma0_m = a.sigma0_m.min(0.1);
+                a.sigma_growth_mps = a.sigma_growth_mps.min(q.narrow);
+            }
+            problem.forecast = Arc::new(people);
+        }
+    }
     let kept = TimedTerrainPath {
         points: q
             .kept
@@ -564,7 +635,7 @@ fn forecast(q: &PlanIn) -> ForecastSet {
                     agent_id: i as u64,
                     radius_m: r,
                     half_height_m: ((tall - 2.0 * r) * 0.5).max(0.0),
-                    sigma0_m: 0.05,
+                    sigma0_m: q.people_sigma.get(i).copied().unwrap_or(0.05),
                     sigma_growth_mps: q.sigma_growth,
                     modes: match q.people_modes.get(i) {
                         Some(ways) if !ways.is_empty() => ways

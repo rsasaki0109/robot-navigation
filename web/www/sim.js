@@ -38,6 +38,7 @@ const L = JA
       cut: "立ち話の輪を横切りました",
       cutLine: "行列を横切りました",
       slow: "減速: ドアの向こうが見えません",
+      looks: "体を傾けて、階段の上を見ています",
       cuts: (n) => `輪を横切った ${n} 回`,
       cutsLine: (n) => `行列を横切った ${n} 回`,
       why: { wait: (s) => `${s} 秒待ちます: 人が通り過ぎるまで`, behind: "人の後ろを通ります", ahead: "人より先に前を通ります", way: "向かってくる人に道を空けます", overtake: "前の人を追い越します" },
@@ -56,6 +57,7 @@ const L = JA
       cut: "Cut through a group talking",
       cutLine: "Cut through a queue",
       slow: "Slowing: can't see through the doorway",
+      looks: "Leaning back to look up the stairs",
       cuts: (n) => `cut through a group ${n}×`,
       cutsLine: (n) => `cut through a queue ${n}×`,
       why: { wait: (s) => `Waiting ${s} s for someone to pass`, behind: "Passing behind someone", ahead: "Going ahead of someone", way: "Making way for someone coming", overtake: "Overtaking someone" },
@@ -244,6 +246,67 @@ const POSE = { crouch: 0.05, stand: 0.15, standTop: 0.55, crouchTop: 0.35 };
 const crawling = () => posture && shape.legs;
 const onGround = () => !!(terrain && shape.legs);
 const groundAt = (x, y) => (terrain ? terrain(x, y) : 0);
+
+// How the quadruped knows of people where there are stairs: told ("told"),
+// or by the laser on its body ("laser": held level; "look": it leans its
+// body to see where it is going). The laser, whom it finds and the tracks
+// are the module's `sense`, in a worker of its own, 10 times a second.
+const eyesOpen = () => onGround() && $("mode").value === "forecast" && $("eyes").value !== "told";
+const EYE = { hz: 10, leanRate: 1.2, lookM: 5, narrow: 0.1 };
+let eyeWorker = null, tracks = [], scan = null, sensing = false, scans = 0, scanned = -1;
+let lean = [0, 0], leans = [0, 0], eyeRun = 0;
+function eyeMessage(e) {
+  if (e.data.id !== eyeRun) return; // from before a reset
+  sensing = false;
+  if (e.data.blind) { $("eyes").value = "told"; reset(); return; }
+  if (e.data.error) return;
+  tracks = e.data.tracks;
+  scan = e.data;
+  if (e.data.looked) leans = e.data.lean;
+}
+// What the laser can hit, and nothing seen yet.
+function openEyes() {
+  eyeRun++;
+  tracks = []; scan = null; sensing = false; scans = 0; scanned = -1;
+  lean = [0, 0]; leans = [0, 0];
+  const on = eyesOpen();
+  $("eyes").disabled = !(onGround() && $("mode").value === "forecast");
+  if (!on) return;
+  if (!eyeWorker) { eyeWorker = new Worker("worker.js"); eyeWorker.onmessage = eyeMessage; }
+  const z = new Array(GW * GH).fill(0);
+  for (let i = 0; i < occ.length; i++) if (occ[i]) z[i % (GW * GH)] = Math.max(z[i % (GW * GH)], Math.round((Math.floor(i / (GW * GH)) + 1) * 10) / 100);
+  eyeWorker.postMessage({ kind: "tops", body: { width: GW, height: GH, cell: CELL, z } });
+}
+function look(at_s) {
+  const slope = (groundAt(robot.x + 0.3, robot.y) - groundAt(robot.x - 0.3, robot.y)) / 0.6;
+  // Where the plan goes in the next 5 m, every third scan, to lean for.
+  const ahead = [], looked = $("eyes").value === "look" && plan && scans % 3 === 0;
+  if (looked) {
+    let [lx, ly] = [robot.x, robot.y], gone = 0;
+    for (let s = t; s <= plan.pts[plan.pts.length - 1][0] && gone <= EYE.lookM; s += 0.2) {
+      const [x, y] = at(plan, s);
+      gone += Math.hypot(x - lx, y - ly); lx = x; ly = y;
+      if (Math.hypot(x - robot.x, y - robot.y) > shape.radius + 0.25) ahead.push([x, y, groundAt(x, y)]);
+    }
+  }
+  sensing = true;
+  eyeWorker.postMessage({
+    kind: "sense", id: eyeRun, looked,
+    body: {
+      t: at_s, at: [robot.x, robot.y, groundAt(robot.x, robot.y)], slope: Math.abs(slope) < 0.5 ? slope : 0, lean,
+      people: people.filter((p) => p.on !== false).map((p) => [p.x, p.y, groundAt(p.x, p.y), p.r, PERSON_TALL]),
+      seed: scans++, ahead,
+    },
+  });
+}
+function stepEyes(dt) {
+  if (!eyesOpen()) return;
+  const dx = leans[0] - lean[0], dy = leans[1] - lean[1], d = Math.hypot(dx, dy), k = d > EYE.leanRate * dt ? (EYE.leanRate * dt) / d : 1;
+  lean = [lean[0] + dx * k, lean[1] + dy * k];
+  if (sensing || t - scanned < 1 / EYE.hz - 1e-6) return;
+  scanned = t;
+  look(t);
+}
 
 let occ = new Uint8Array(GW * GH * GD);
 let people = [];
@@ -864,7 +927,14 @@ function reset() {
     if (p.rec) { p.ox = p.oy = p.ovx = p.ovy = 0; recorded(p); continue; }
     p.s = p.s0; p.dir = 1; p.wait = p.wait0 || 0; place(p);
   }
-  for (let k = 0; k < BEFORE * 30; k++) stepPeople(1 / 30);
+  openEyes();
+  // On its own eyes it has looked round for a second.
+  const n0 = Math.round(Math.max(BEFORE, eyesOpen() ? 1 : 0) * 30);
+  for (let k = 0; k < n0; k++) {
+    if (eyesOpen() && n0 - k <= 30 && (n0 - k) % 3 === 0) look((k - n0) / 30);
+    stepPeople(1 / 30);
+  }
+  sensing = false;
   for (const m of mates) if (m.line) { scene.remove(m.line); m.line.geometry.dispose(); }
   mates = teamSpec.map(([x, y, th, gx, gy]) => ({ x, y, z, th, goal: [gx, gy], plan: null, nextPlan: null, arrived: null, line: null, shown: null }));
   stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], lag: [], arrived: null, cuts: 0, inGroup: false, cutsQ: 0, qSide: [] };
@@ -1214,6 +1284,15 @@ function meetGoal(tq, x, y) {
   return side(px, py);
 }
 
+// The tracks as people where they are by now. `who` it is, to point at them;
+// whoever is there without a track is drawn as unseen.
+function tracked(tt) {
+  const age = scan ? tt - scan.t : 0;
+  const on = tracks.map(([, x, y, vx, vy, sigma]) => ({ x: x + vx * age, y: y + vy * age, vx, vy, r: 0.25, sigma }));
+  for (const p of people) p.unseen = !on.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.6);
+  return on;
+}
+
 function requestPlan() {
   if (pending || !goal) return;
   // Plan from where the robot will be once the answer is back, by the
@@ -1247,7 +1326,9 @@ function requestPlan() {
   // Behind a wall: only those in sight.
   // Nor anyone in a lift with its door shut.
   for (const p of people) p.unseen = (blind.length > 0 && !los(x, y, p.x, p.y)) || (p.aboard && p.s === 0 && doorOpen(t) < 0.3);
-  const on = people.filter((p) => p.on !== false && !p.unseen);
+  // On its own eyes: the people it tracks, whoever that is of those there.
+  const eyes = eyesOpen();
+  const on = eyes ? tracked(tq - lead) : people.filter((p) => p.on !== false && !p.unseen);
   const sent = on.map((p) => {
     const [vx, vy] = giveWay && p.standing ? [p.wx, p.wy] : [p.vx, p.vy];
     return [p.x + p.vx * lead, p.y + p.vy * lead, forecastOn ? vx : 0, forecastOn ? vy : 0, p.r + (crawling() ? shape.radius : 0), PERSON_TALL];
@@ -1338,6 +1419,8 @@ function requestPlan() {
         const [mx, my] = m.plan ? at(m.plan, tq) : [m.x, m.y];
         return { start: [mx, my, m.th], goal: m.goal };
       }) : undefined,
+      people_sigma: eyes ? on.map((p) => p.sigma) : undefined,
+      narrow: eyes && $("eyes").value === "look" ? EYE.narrow : 0,
       team_static: !forecastOn,
       paths: doorPaths.length ? doorPaths : undefined,
       keep_out: keepOut,
@@ -1529,7 +1612,7 @@ function stepRobot(dt) {
 function blocked(x, y, z) {
   const recent = stats.lag.slice(-5);
   if (!recent.length || recent.reduce((a, b) => a + b, 0) / recent.length <= 0.05) return false;
-  const gap = () => people.reduce((m, p) => (p.on === false ? m : Math.min(m, robotGap(p))), Infinity);
+  const gap = () => (eyesOpen() ? tracked(t) : people).reduce((m, p) => (p.on === false ? m : Math.min(m, robotGap(p))), Infinity);
   const now = gap();
   const [ox, oy, oz] = [robot.x, robot.y, robot.z];
   robot.x = x; robot.y = y; robot.z = z;
@@ -2033,14 +2116,31 @@ function placeObj(o, x, y, z, th) {
 }
 
 // ?record, with `window.__scan`: another navigator's laser as it was at `t`,
-// rows [t, lean (m a metre), [x, y, z, on a person (0 or 1), ...]]: the
-// plane it saw, its rim, the hits on people, and the body's lean.
-let fan = null;
+// rows [t, lean (m a metre), [x, y, z, on a person (0 or 1), ...]].
 function drawScan() {
   const rows = window.__scan;
   let row = rows[0];
   for (const r of rows) { if (r[0] > t + 1e-6) break; row = r; }
   robotObj.getObjectByName("trunk").rotation.z = Math.atan(row[1]);
+  drawFan(row[2]);
+}
+// Its own laser: the body leans, whichever way it faces.
+let fanOf = null;
+function drawEyes() {
+  const open = eyesOpen(), trunk = robotObj.getObjectByName("trunk");
+  if (fan) fan.visible = open && !!scan;
+  if (!open) return;
+  const c = Math.cos(robot.th), s = Math.sin(robot.th);
+  trunk.rotation.z = Math.atan(lean[0] * c + lean[1] * s);
+  trunk.rotation.x = -Math.atan(lean[1] * c - lean[0] * s);
+  if (!scan || fanOf === scan) return;
+  fanOf = scan;
+  drawFan(scan.scan);
+}
+// The plane a laser saw, its rim and the hits on people: [x, y, z, on a
+// person (0 or 1), ...].
+let fan = null;
+function drawFan(q) {
   if (!fan) {
     const color = css("--plan");
     fan = new THREE.Group();
@@ -2052,7 +2152,7 @@ function drawScan() {
     fan.traverse((o) => { o.frustumCulled = false; });
     scene.add(fan);
   }
-  const ends = [], hits = [], q = row[2];
+  const ends = [], hits = [];
   for (let k = 0; k < q.length; k += 4) {
     const v = V(q[k], q[k + 1], q[k + 2] + 0.01);
     ends.push(v);
@@ -2350,8 +2450,12 @@ function syncHud() {
   const w = stats.arrived == null && lastWhy && t < whyUntil ? lastWhy : null;
   // Else, slowing for a doorway it cannot see through.
   const slow = !w && slowed && stats.arrived == null && $("mode").value === "forecast";
-  h("why").hidden = !w && !slow;
+  // Or leaning to see where it is going.
+  const looks = !w && !slow && stats.arrived == null && eyesOpen() && Math.hypot(...lean) > 0.05;
+  h("why").hidden = !w && !slow && !looks;
   if (slow) h("why").textContent = L.slow;
+  if (looks) h("why").textContent = L.looks;
+  stage.classList.toggle("eyes", eyesOpen());
   whyLine.visible = !!w && w.who.on !== false;
   if (w) {
     h("why").textContent = w.kind === "wait" ? L.why.wait(Math.max(0.1, w.tb - t).toFixed(1)) : L.why[w.kind];
@@ -2447,6 +2551,8 @@ function draw() {
   // Crouched (0.3 m) to standing (0.5 m).
   robotObj.scale.y = crouchScale(robot.z);
   if (RECORD && window.__scan) drawScan();
+  else if (shape.legs) drawEyes();
+  else if (fan) fan.visible = false;
   mates.forEach((m, n) => {
     const g = mateObjs[n];
     if (!g) return;
@@ -2519,6 +2625,7 @@ function frame(now) {
     t += dt;
     stepPeople(dt);
     stepRobot(dt);
+    if (!(RECORD && window.__way)) stepEyes(dt);
     score();
     if (t - lastReplan >= REPLAN_S && !pending && !(RECORD && window.__way)) {
       lastReplan = t;
@@ -2548,6 +2655,7 @@ if (RECORD) {
       while (pending && !(LAG > 0 && t - askedAt < LAG)) {
         if (lagged && t - askedAt >= LAG) { const h = lagged; lagged = null; worker.onmessage(h); } else await idle();
       }
+      while (sensing) await idle();
       recClock += 1 / 30;
       frame(recClock * 1000);
     }
@@ -2751,6 +2859,7 @@ document.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("clic
 $("shape").addEventListener("change", () => { if (posture) sendMap(); reset(); });
 $("mode").addEventListener("change", reset);
 $("react").addEventListener("change", reset);
+$("eyes").addEventListener("change", reset);
 $("knows").addEventListener("change", reset);
 $("fly").addEventListener("change", () => { if (goal && shape.climb) goal[3] = flyZ(); if (shape.climb) reset(); });
 $("reset").addEventListener("click", reset);
@@ -2764,6 +2873,7 @@ for (const v of ["top", "angle"])
 if ($("follow")) $("follow").addEventListener("click", () => setFollow(!follow));
 window.addEventListener("resize", resize);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  if (fan) { scene.remove(fan); fan = fanOf = null; }
   paletteMaterials(); layerMaterials(); setFloor(floorKind); mapDirty = true; goalKey = ""; buildRobot();
   peopleGroup.clear(); buildSeen(); buildAxis(); trailLine.material = M.trail; waitSprite = null;
 });
@@ -2807,6 +2917,7 @@ for (const [k, s] of Object.entries(SCENES)) {
   $("scene").appendChild(o);
 }
 if (Q.get("mode")) $("mode").value = Q.get("mode");
+$("eyes").value = ["told", "laser", "look"].includes(Q.get("eyes")) ? Q.get("eyes") : EMBED || RECORD ? "told" : "look";
 if (Q.get("st") === "1") $("st").checked = true;
 if (Q.get("cost") === "1") $("cost").checked = true;
 if (Q.get("aside") === "0") $("knows").checked = false;
@@ -2829,6 +2940,7 @@ post({ ev: "ready" });
 // For tests: the state, read-only.
 window.demo = {
   get people() { return people; }, get robot() { return robot; }, get goal() { return goal; }, get stats() { return stats; },
+  get eyes() { return { open: eyesOpen(), tracks, lean, scan }; },
   occ: () => occ,
   // Where the floor point (x, y) is on the screen.
   screen(x, y) {

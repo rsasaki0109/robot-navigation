@@ -2,7 +2,8 @@
 // in robot-autonomy, whose people walk as this scene's):
 //   node web/tools/stairs.js runs SITE OUT.jsonl [starts, 20]
 //     this planner from start k, people 1.7 k + OFF s further on (environment
-//     variable, 0); plans 0.1 s late
+//     variable, 0); plans 0.1 s late; EYES=laser or look: on its own laser,
+//     told where people are otherwise
 //   node web/tools/stairs.js film SITE DIR NAME [SECONDS, 37]
 //     start 0 as pictures DIR/NAME/0000.jpg, 1/15 s apart, for stairs_video.py;
 //     NAME ours, or another's run: its trace is DIR/NAME.0.json (of Nav2's,
@@ -33,7 +34,7 @@ async function runs(browser, base) {
       const k = next++, page = await browser.newPage();
       await page.route("**/*.mp4", (r) => r.fulfill({ status: 200, body: "" }));
       await page.addInitScript(() => { for (const f of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced", "clear"]) WebGL2RenderingContext.prototype[f] = () => {}; });
-      await page.goto(`${base}/index.html?record&scene=loft&mode=forecast&lag=0.1&before=${(1.7 * k + Number(process.env.OFF || 0)).toFixed(2)}`);
+      await page.goto(`${base}/index.html?record&scene=loft&mode=forecast&eyes=${process.env.EYES || "told"}&lag=0.1&before=${(1.7 * k + Number(process.env.OFF || 0)).toFixed(2)}`);
       await page.waitForFunction(() => window.__rec);
       let r;
       for (let i = 0; i < 900 && !(r && r.arrived != null); i++) r = await page.evaluate(() => window.__rec(3));

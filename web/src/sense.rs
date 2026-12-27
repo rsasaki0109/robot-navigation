@@ -1,0 +1,345 @@
+//! The robot's own eyes in place of being told where people are: a 2D laser
+//! on its body, 360 beams to 8 m, 0.3 m up, 10 times a second, tilting with
+//! the ground it stands on and with its lean; people found in it, tracked
+//! (`robot-perception`), and handed to the planner as tracks. As
+//! `examples/stairs_laser.rs` in robot-autonomy, where it was measured.
+
+use std::f64::consts::PI;
+
+use factor_tracker_core::{
+    Cartesian3DTracker, Cartesian3DTrackerConfig, FrameId, ObservationBatch3D,
+    Position3DObservation, SensorId, Timestamp, TrackLifecycleState,
+};
+use glam::DVec2;
+use nalgebra::{Matrix3, Vector3};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+const BEAMS: usize = 360;
+const RANGE_M: f64 = 8.0;
+const NOISE_M: f64 = 0.02;
+const STEP_M: f64 = 0.02;
+const LASER_M: f64 = 0.3;
+/// A body as the detector takes it to be, and how far off it may be (m).
+const BODY_M: f64 = 0.25;
+const SIGMA_M: f64 = 0.1;
+/// How far off the robot's sense of its tilt is, a scan (0.5 degrees).
+const TILT_SIGMA: f64 = 0.009;
+/// The most the body leans to look (m a metre: 22 degrees).
+const LEAN: f64 = 0.4;
+
+/// The top of what stands in each cell.
+#[derive(Deserialize)]
+pub(crate) struct Tops {
+    width: usize,
+    height: usize,
+    cell: f64,
+    z: Vec<f64>,
+}
+
+impl Tops {
+    pub(crate) fn whole(&self) -> bool {
+        self.cell > 0.0 && self.z.len() == self.width * self.height
+    }
+
+    fn at(&self, p: DVec2) -> Option<f64> {
+        let (i, j) = ((p.x / self.cell).floor(), (p.y / self.cell).floor());
+        (i >= 0.0 && j >= 0.0 && i < self.width as f64 && j < self.height as f64)
+            .then(|| self.z[j as usize * self.width + i as usize])
+    }
+}
+
+/// One scan to take: see `sense` in the crate's docs.
+#[derive(Deserialize)]
+pub(crate) struct Look {
+    t: f64,
+    at: [f64; 3],
+    slope: f64,
+    lean: [f64; 2],
+    people: Vec<[f64; 5]>,
+    seed: u64,
+    #[serde(default)]
+    ahead: Vec<[f64; 3]>,
+}
+
+struct Person {
+    at: DVec2,
+    ground: f64,
+    radius: f64,
+    tall: f64,
+}
+
+/// Where a beam starts: the robot's place, and the laser's height there.
+#[derive(Clone, Copy)]
+struct Eye {
+    at: DVec2,
+    z: f64,
+}
+
+/// Uniform noise made normal (Box-Muller), from a counter.
+fn noise(n: u64) -> f64 {
+    let u = |k: u64| {
+        let mut z = (2 * n + k).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    };
+    (-2.0 * (1.0 - u(0)).ln()).sqrt() * (2.0 * PI * u(1)).cos()
+}
+
+/// How far a beam along `d`, rising by `tilt` (m a metre, along x and y),
+/// goes before the building or the floor, up to `max_m`.
+fn reach(tops: &Tops, eye: Eye, tilt: DVec2, d: DVec2, max_m: f64) -> f64 {
+    let rise = tilt.dot(d);
+    let mut r = STEP_M;
+    while r < max_m {
+        let z = eye.z + rise * r;
+        if z <= 0.0 || tops.at(eye.at + d * r).is_none_or(|top| top > z) {
+            return r;
+        }
+        r += STEP_M;
+    }
+    max_m
+}
+
+/// Where along that beam someone is, before `max_m`.
+fn person(people: &[Person], eye: Eye, tilt: DVec2, d: DVec2, max_m: f64) -> Option<f64> {
+    let rise = tilt.dot(d);
+    people
+        .iter()
+        .filter_map(|p| {
+            let to = p.at - eye.at;
+            let along = to.dot(d);
+            let half = (p.radius * p.radius - (to.length_squared() - along * along)).max(-1.0);
+            if half < 0.0 {
+                return None;
+            }
+            let half = half.sqrt();
+            let mut r = (along - half).max(STEP_M);
+            // In at the side, or from above or below further on.
+            while r < (along + half).min(max_m) {
+                let z = eye.z + rise * r - p.ground;
+                if z > 0.0 && z < p.tall {
+                    return Some(r);
+                }
+                r += STEP_M;
+            }
+            None
+        })
+        .min_by(f64::total_cmp)
+}
+
+/// One beam: its end, where the building was expected to stop it, and
+/// whether that is a person.
+struct Beam {
+    d: DVec2,
+    r: f64,
+    found: bool,
+}
+
+/// People in a scan: neighbouring beams that end short of the building, up
+/// to 1.2 m wide, each at the centre of the circle that best fits them.
+fn detect(at: DVec2, beams: &[Beam]) -> Vec<DVec2> {
+    let Some(first) = beams.iter().position(|b| !b.found) else {
+        return Vec::new();
+    };
+    let mut clusters: Vec<Vec<DVec2>> = Vec::new();
+    let mut open = false;
+    for i in 0..beams.len() {
+        let b = &beams[(first + i) % beams.len()];
+        if !b.found {
+            open = false;
+            continue;
+        }
+        let p = at + b.d * b.r;
+        match clusters.last_mut() {
+            Some(c) if open && c[c.len() - 1].distance(p) < 0.3 => c.push(p),
+            _ => clusters.push(vec![p]),
+        }
+        open = true;
+    }
+    clusters
+        .iter()
+        .filter(|c| c[0].distance(c[c.len() - 1]) <= 1.2)
+        .map(|c| centre(c, at))
+        .collect()
+}
+
+/// The centre of the body whose near side `points` are, seen from `at`.
+fn centre(points: &[DVec2], at: DVec2) -> DVec2 {
+    let n = points.len() as f64;
+    let mean = points.iter().sum::<DVec2>() / n;
+    let away = (mean - at).normalize_or_zero();
+    let start = mean + away * BODY_M;
+    let mut c = start;
+    for _ in 0..10 {
+        let next = points
+            .iter()
+            .map(|p| *p + (c - *p).normalize_or_zero() * BODY_M)
+            .sum::<DVec2>()
+            / n;
+        let done = next.distance(c) < 1e-4;
+        c = next;
+        if done {
+            break;
+        }
+    }
+    if (0.0..=BODY_M).contains(&(c - mean).dot(away)) {
+        c
+    } else {
+        start
+    }
+}
+
+/// How far to lean to see the most of `ahead`, the places the plan goes to:
+/// whether someone stands there. Zero when the level laser sees as much.
+fn lean(tops: &Tops, eye: Eye, slope: DVec2, ahead: &[[f64; 3]]) -> DVec2 {
+    let sees = |tilt: DVec2| {
+        ahead
+            .iter()
+            .filter(|q| {
+                let to = DVec2::new(q[0], q[1]) - eye.at;
+                let near = to.length() - BODY_M;
+                let z = eye.z + tilt.dot(to) - q[2];
+                (0.0..1.7).contains(&z) && reach(tops, eye, tilt, to.normalize(), near) >= near
+            })
+            .count()
+    };
+    let Some(last) = ahead.last() else {
+        return DVec2::ZERO;
+    };
+    let toward = (DVec2::new(last[0], last[1]) - eye.at).normalize_or_zero();
+    let mut best = (sees(slope), DVec2::ZERO);
+    for k in 1..=4 {
+        let by = toward * LEAN * f64::from(k) / 4.0;
+        let n = sees(slope + by);
+        if n > best.0 {
+            best = (n, by);
+        }
+    }
+    best.1
+}
+
+/// The laser, detector and tracker since the last reset.
+pub(crate) struct Eyes {
+    tracker: Cartesian3DTracker,
+    sequence: u64,
+}
+
+impl Eyes {
+    pub(crate) fn new() -> Option<Self> {
+        Some(Self {
+            tracker: Cartesian3DTracker::new(Cartesian3DTrackerConfig::default()).ok()?,
+            sequence: 0,
+        })
+    }
+
+    pub(crate) fn sense(&mut self, tops: &Tops, q: &Look) -> Value {
+        let at = DVec2::new(q.at[0], q.at[1]);
+        let eye = Eye {
+            at,
+            z: q.at[2] + LASER_M,
+        };
+        let slope = DVec2::new(q.slope, 0.0);
+        // The tilt it takes the laser to have, and the one it has.
+        let tilt = slope + DVec2::from_array(q.lean);
+        let off = |k: u64| TILT_SIGMA * noise((k << 40) + q.seed);
+        let really = tilt + DVec2::new(off(1), off(2));
+        let people: Vec<Person> = q
+            .people
+            .iter()
+            .map(|&[x, y, ground, radius, tall]| Person {
+                at: DVec2::new(x, y),
+                ground,
+                radius,
+                tall,
+            })
+            .collect();
+        let beams: Vec<Beam> = (0..BEAMS)
+            .map(|k| {
+                let d = DVec2::from_angle(-PI + 2.0 * PI * k as f64 / BEAMS as f64);
+                let end = reach(tops, eye, really, d, RANGE_M);
+                let r = person(&people, eye, really, d, end).unwrap_or(end);
+                let r = if r < RANGE_M {
+                    (r + NOISE_M * noise(q.seed * BEAMS as u64 + k as u64)).clamp(0.0, RANGE_M)
+                } else {
+                    r
+                };
+                // Where the building has it end, for planes 1.5 degrees
+                // steeper and flatter as well; past the first that it
+                // passes, the others need not be looked at.
+                let short = r + 0.2;
+                let found = r < RANGE_M - 0.1
+                    && [0.0, 3.0 * TILT_SIGMA, -3.0 * TILT_SIGMA].iter().all(|m| {
+                        reach(tops, eye, tilt + d * *m, d, RANGE_M.min(short + STEP_M)) > short
+                    });
+                Beam { d, r, found }
+            })
+            .collect();
+        let tracks = self.track(&detect(at, &beams), q.t);
+        let leans = lean(tops, eye, slope, &q.ahead);
+        let cm = |v: f64| (v * 100.0).round() / 100.0;
+        json!({
+            "t": q.t,
+            "tracks": tracks,
+            "lean": [leans.x, leans.y],
+            "scan": beams
+                .iter()
+                .flat_map(|b| {
+                    let e = at + b.d * b.r;
+                    let z = eye.z + really.dot(b.d) * b.r;
+                    [cm(e.x), cm(e.y), cm(z), f64::from(u8::from(b.found))]
+                })
+                .collect::<Vec<_>>(),
+        })
+    }
+
+    /// The people of one scan into the tracker; everyone it is sure of, as
+    /// `[id, x, y, vx, vy, standard deviation]` at `t`.
+    fn track(&mut self, found: &[DVec2], t: f64) -> Vec<[f64; 6]> {
+        let var = SIGMA_M * SIGMA_M;
+        let batch = ObservationBatch3D {
+            sensor_id: SensorId::new(0),
+            sequence: self.sequence,
+            timestamp: Timestamp::from_nanos((t * 1e9).round() as i64),
+            frame_id: FrameId::new("world"),
+            observations: found
+                .iter()
+                .map(|d| Position3DObservation {
+                    position: Vector3::new(d.x, d.y, 0.0),
+                    covariance: Matrix3::from_diagonal(&Vector3::new(var, var, 1e-4)),
+                    class_label: None,
+                    appearance: None,
+                    score: Some(0.9),
+                    velocity: None,
+                })
+                .collect(),
+        };
+        self.sequence += 1;
+        let Ok(tracks) = self.tracker.process_batch(&batch) else {
+            return Vec::new();
+        };
+        tracks
+            .iter()
+            .filter(|s| {
+                matches!(
+                    s.lifecycle,
+                    TrackLifecycleState::Confirmed | TrackLifecycleState::Lost
+                )
+            })
+            .map(|s| {
+                let age = t - s.state_timestamp.as_nanos() as f64 * 1e-9;
+                let (p, v, c) = (&s.position, &s.velocity, &s.covariance);
+                let sigma = c[(0, 0)].max(c[(1, 1)]).max(c[(2, 2)]).max(0.0).sqrt();
+                [
+                    s.track_id.value() as f64,
+                    p[0] + v[0] * age,
+                    p[1] + v[1] * age,
+                    v[0],
+                    v[1],
+                    sigma,
+                ]
+            })
+            .collect()
+    }
+}
