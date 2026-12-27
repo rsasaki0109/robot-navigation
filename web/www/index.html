@@ -160,6 +160,10 @@
         <video autoplay muted loop playsinline poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="One recorded THÖR crossing three times: real Nav2 with DWB is hit at 5.0 s, real Nav2 with MPPI at 3.0 s, and this planner, seeing people only through its own laser, arrives in 8.0 s without contact"></video>
         <figcaption>Real Nav2, not a look-alike: one crossing of THÖR's recorded people, driven by ROS 2 Jazzy's Nav2 with DWB (hit at 5.0 s) and with MPPI (hit at 3.0 s), and by this planner seeing them only through its own simulated laser and tracker (no contact, there in 8.0 s). One crossing of 197; the totals are above.</figcaption>
       </figure>
+      <figure class="real" id="corridor">
+        <video controls muted loop playsinline preload="none" poster="flow.jpg" src="flow.mp4" aria-label="A 3 m corridor with people walking both ways, twice. Planning round where people are now the robot touches someone six times on the way through; planning for where they will be, on its own laser, it touches no one"></video>
+        <figcaption>Through a corridor of two-way traffic (31 s, real time). Below, the robot finds people with its own laser and plans for where they will be; above, the same planner is told exactly where they are, but only that, as a costmap would hold them: not Nav2 itself. From 60 starts it touched someone in none below and in all 60 above. All got there, 3 s later below (medians 24.9 s and 21.7 s). The start shown is the one nearest the medians. In simulation; people walk on and make way for nobody. <a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt">Every run</a>. <a href="compare.html?scene=flow">Try it side by side</a>. Upright, for phones: <a href="flow_vertical.mp4">the same</a>.</figcaption>
+      </figure>
       <details>
         <summary>What it does among people, scene by scene</summary>
         <ul>

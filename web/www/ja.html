@@ -161,6 +161,10 @@
         <video autoplay muted loop playsinline poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="THÖR の記録された横断1回を3通りで: 本物の Nav2 の DWB は5.0秒で、MPPI は3.0秒で人に当たり、このプランナーは自分のレーザーだけで人を見て、接触なしで8.0秒で着く"></video>
         <figcaption>似せたものではなく本物の Nav2 です。THÖR に記録された人の中を横切る1回を、ROS 2 Jazzy の Nav2（DWB：5.0秒で接触、MPPI：3.0秒で接触）と、自分のシミュレーションのレーザーとトラッカーだけで人を見るこのプランナー（接触なし、8.0秒で到着）で走らせました。197回のうちの1回で、全体の数字は上のとおりです。</figcaption>
       </figure>
+      <figure class="real" id="corridor">
+        <video controls muted loop playsinline preload="none" poster="flow.jpg" src="flow.mp4" aria-label="人が両方向に歩く幅 3 m の廊下を 2 通りで通る。人が今いる場所だけを避けると、途中で 6 回人に触れる。これから居る場所を自分のレーザーで見て計画すると、誰にも触れない"></video>
+        <figcaption>対面通行の廊下を通ります（31秒、等速、英語字幕）。下は、ロボットが自分のレーザーで人を見つけ、これから居る場所を見て計画します。上は同じプランナーに正確な位置を教えていますが、コストマップと同じく今いる場所だけです（Nav2 そのものではありません）。60 回試すと、人に触れたのは、下が 0 回、上は 60 回とも。どちらも毎回着き、下のほうが 3 秒ほど遅く着きます（中央値 24.9 秒と 21.7 秒）。動画は、時間と接触の回数が中央値に最も近い回です。シミュレーションで、人は道を譲りません。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt">全部の回の記録</a>。<a href="compare.ja.html?scene=flow">左右に並べて試す</a>。スマホ用の<a href="flow_vertical.mp4">縦長版</a>。</figcaption>
+      </figure>
       <details>
         <summary>人の中でどう動くか、シーンごとに</summary>
         <ul>

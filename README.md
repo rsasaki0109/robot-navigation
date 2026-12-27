@@ -25,6 +25,7 @@ six robots too. The details, and where this is not ahead, are
 **[▶ Try it live in your browser](https://rsasaki0109.github.io/robot-navigation/)** ([日本語](https://rsasaki0109.github.io/robot-navigation/ja.html))
 · [27 s video: the real Nav2 at the stairs](https://rsasaki0109.github.io/robot-navigation/stairs.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/stairs_vertical.mp4))
 · [19 s: leaning back to look up the stairs](https://rsasaki0109.github.io/robot-navigation/look.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/look_vertical.mp4))
+· [31 s: through a corridor of two-way traffic, on its own laser](https://rsasaki0109.github.io/robot-navigation/flow.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/flow_vertical.mp4))
 · [58 s video: six pains of Nav2, and without them](https://rsasaki0109.github.io/robot-navigation/pains.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/pains_vertical.mp4))
 · [Side by side with a costmap](https://rsasaki0109.github.io/robot-navigation/compare.html)
 · [71 s video: what a flat costmap cannot plan](https://rsasaki0109.github.io/robot-navigation/beyond_flat.mp4)

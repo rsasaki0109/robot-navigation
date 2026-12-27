@@ -9,6 +9,8 @@
 //     NAME ours, or another's run: its trace is DIR/NAME.0.json (of Nav2's,
 //     or of robot-autonomy's examples/stairs_laser.rs). SCAN=1 draws its
 //     laser too, larger; BEFORE has people walked that many s before.
+//     With MODE (and SCENE, EYES) it films this planner so instead: for
+//     flow_video.py.
 // SITE: web/www with nav.wasm in it. Needs playwright with its Chromium.
 const http = require("http"), fs = require("fs"), path = require("path");
 const { chromium } = require("playwright");
@@ -52,11 +54,11 @@ async function runs(browser, base) {
 async function film(browser, base) {
   const scan = !!process.env.SCAN;
   const page = await browser.newPage({ viewport: scan ? { width: 1280, height: 720 } : { width: 640, height: 300 }, deviceScaleFactor: 1.5 });
-  await page.goto(`${base}/film?embed&record&scene=loft&lag=0.1&mode=${arg === "ours" ? "forecast" : "now"}&before=${process.env.BEFORE || 0}`);
+  await page.goto(`${base}/film?embed&record&scene=${process.env.SCENE || "loft"}&lag=0.1&mode=${process.env.MODE || (arg === "ours" ? "forecast" : "now")}&eyes=${process.env.EYES || "told"}&before=${process.env.BEFORE || 0}`);
   if (scan) await page.evaluate(() => { const s = document.querySelector("iframe").style; s.width = "1280px"; s.height = "720px"; });
   const f = page.frames().find((x) => x.url().includes("index.html"));
   await f.waitForFunction(() => window.__rec);
-  if (arg !== "ours") {
+  if (arg !== "ours" && !process.env.MODE) {
     const run = JSON.parse(fs.readFileSync(path.join(out, `${arg}.0.json`)));
     await f.evaluate(([way, there]) => { window.__way = way; window.__there = there; }, [run.trace.map((q) => q.slice(0, 4)), run.there ? run.time_s : null]);
     if (scan) await f.evaluate((rows) => { window.__scan = rows; }, run.trace.map((q) => [q[0], q[5], q[6]]));
