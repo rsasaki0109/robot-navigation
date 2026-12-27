@@ -666,6 +666,7 @@ const SCENES = {
     },
   },
   turn: {
+    eyes: true,
     floor: "tiles",
     label: JA ? "どちらへ曲がるか分からない人" : "Which way will they turn?",
     build() {
