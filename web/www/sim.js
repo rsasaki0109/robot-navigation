@@ -273,6 +273,8 @@ function eyeMessage(e) {
 function openEyes() {
   eyeRun++;
   walkers = new Map();
+  streams = [];
+  ahead = null;
   tracks = []; scan = null; sensing = false; scans = 0; scanned = -1;
   lean = [0, 0]; leans = [0, 0];
   $("eyes").value = eyesWish === "look" && !onGround() ? "laser" : eyesWish;
@@ -1313,6 +1315,66 @@ function tracked(tt) {
 const TURN = { walks: 0.4, slows: 0.6, since: 4, ahead: 3, room: 0.5, on: Q.get("turn") !== "0" };
 // Where a laser has someone is some centimetres off: so much more room (m).
 const SEEN_BERTH = Number(Q.get("berth") ?? 0.05);
+// Being out of sight of its way ahead costs more (s a second), for a robot
+// that sees no further than its laser: it waits where it sees who comes,
+// rather than set off, meet them, and turn back out of sight.
+const DEAR = { cell: 0.2, sight: Number(Q.get("sight") ?? 10), near: 4 };
+let ahead = null; // the last plan's aim on the way
+function dearCells(x, y) {
+  const c = DEAR.cell, w = Math.round(W / c), h = Math.round(H / c), n = Math.ceil(DEAR.near / c), cells = [];
+  const i = Math.floor(x / c), j = Math.floor(y / c), [ax, ay] = ahead || goal;
+  for (let b = Math.max(0, j - n); b <= Math.min(h - 1, j + n); b++)
+    for (let a = Math.max(0, i - n); a <= Math.min(w - 1, i + n); a++)
+      if (!los((a + 0.5) * c, (b + 0.5) * c, ax, ay)) cells.push([b * w + a, DEAR.sight]);
+  return { cell: c, width: w, height: h, cells };
+}
+// Behind someone who comes on in a stream, one more just out of sight: at
+// the laser's reach, behind a wall or outside a doorway. A robot that takes
+// what it does not see for empty sets off into it, and turns back each time
+// the next one comes into view. Only going along the stream, with it or
+// against: someone who crosses one waits for a gap, and would for ever if
+// there always were a next one.
+const NEXT = { along: 0.5, on: Number(Q.get("next") ?? 1), behind: 2, reach: 8, for: 10, apart: 1 };
+let streams = []; // [x, y, vx, vy, when] of those seen walking of late, a line each
+function nextOnes(on, x, y) {
+  if (!NEXT.on) return [];
+  for (const p of on) {
+    const v = Math.hypot(p.vx, p.vy);
+    if (v < TURN.walks || p.sigma > 0.12) continue;
+    // On the line of one before, going the same way: that stream.
+    streams = streams.filter(([sx, sy, sx1, sy1]) => {
+      const sv = Math.hypot(sx1, sy1);
+      return !((sx1 * p.vx + sy1 * p.vy) / (sv * v) > 0.8 && Math.abs((p.x - sx) * p.vy - (p.y - sy) * p.vx) / v < NEXT.apart / 2);
+    });
+    streams.push([p.x, p.y, p.vx, p.vy, t]);
+  }
+  streams = streams.filter((q) => t - q[4] < NEXT.for);
+  const out = [], k = Math.floor(1 / CELL), [gx, gy] = ahead || goal, gd = Math.hypot(gx - x, gy - y) || 1;
+  for (const [px, py, vx, vy] of streams) {
+    const v = Math.hypot(vx, vy), ux = vx / v, uy = vy / v;
+    if (Math.abs((gx - x) * ux + (gy - y) * uy) < NEXT.along * gd) continue;
+    // Along their line, back from beside the robot.
+    const along = (px - x) * ux + (py - y) * uy, lx = px - along * ux, ly = py - along * uy;
+    if (Math.hypot(lx - x, ly - y) > 3) continue;
+    // The last of them seen: the next one is that far behind at least.
+    let last = 0;
+    for (const p of on) {
+      const a = (p.x - lx) * ux + (p.y - ly) * uy, off = Math.abs((p.x - lx) * uy - (p.y - ly) * ux);
+      if (off < NEXT.apart / 2) last = Math.max(last, -a);
+    }
+    for (let s = 0.5; s < 14; s += 0.1) {
+      const qx = lx - ux * s, qy = ly - uy * s, i = Math.floor(qx / CELL), j = Math.floor(qy / CELL);
+      const outside = i < 0 || j < 0 || i >= GW || j >= GH;
+      if (!outside && occ[(k * GH + j) * GW + i]) break; // a wall: nobody comes from there
+      if (outside || Math.hypot(qx - x, qy - y) > NEXT.reach || !los(x, y, qx, qy)) {
+        const d = Math.max(s, last + NEXT.behind);
+        out.push([lx - ux * d, ly - uy * d, vx, vy]);
+        break;
+      }
+    }
+  }
+  return out;
+}
 let walkers = new Map(); // by track, or person: their walking velocities of late, [when, vx, vy, speed]
 function mayTurn(p) {
   const speed = Math.hypot(p.vx, p.vy), key = p.id ?? p;
@@ -1411,6 +1473,10 @@ function requestPlan() {
   // When no plan keeps that wide a berth (a dense crowd), plan for a
   // while on a narrower forecast rather than freeze in place.
   const sigma = forecastOn ? (t < calmUntil ? 0.05 : 0.2) : 0.0;
+  if (forecastOn && eyes && sensed && !onGround()) for (const [nx, ny, vx, vy] of nextOnes(on, robot.x, robot.y)) {
+    sent.push([nx + vx * lead, ny + vy * lead, vx, vy, 0.25, PERSON_TALL]);
+    if (aside) offsets.push([0, 0, 0, 0]);
+  }
   // The door: on a forecast, its panel's discs along their timetable for
   // the next 15 s (a building can say when its doors open); on the costmap
   // side, where they are now.
@@ -1471,6 +1537,7 @@ function requestPlan() {
         return { start: [mx, my, m.th], goal: m.goal };
       }) : undefined,
       people_sigma: eyes ? on.map((p) => p.sigma) : undefined,
+      dear: forecastOn && eyes && sensed && !onGround() && DEAR.sight ? dearCells(x, y) : undefined,
       narrow: eyes && leaner() ? EYE.narrow : 0,
       team_static: !forecastOn,
       paths: doorPaths.length ? doorPaths : undefined,
@@ -1537,6 +1604,7 @@ worker.onmessage = (e) => {
     showPlan();
     return;
   }
+  ahead = r.aim || null;
   const end = r.plan[r.plan.length - 1];
   const target = r.aim || goal;
   const short = target && Math.hypot(end[1] - target[0], end[2] - target[1]) > 0.35;

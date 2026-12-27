@@ -843,10 +843,9 @@ impl SpaceTimeAstar {
         let mut reached: HashMap<StateKey, Rank, BuildHasherDefault<CellHasher>> =
             HashMap::default();
         // A move's cost is at least its time, so what it leads to can be
-        // dropped before its risk is worked out; with a goal heading its
-        // state is known only after.
-        let bounded =
-            !headed && self.risk_weight >= 0.0 && field.is_none() && soft.is_none_or(|w| w >= 0.0);
+        // dropped before its risk is worked out (a cost field only adds to
+        // it); with a goal heading its state is known only after.
+        let bounded = !headed && self.risk_weight >= 0.0 && soft.is_none_or(|w| w >= 0.0);
         let mut expansions = 0usize;
         let started = Stopwatch::start();
         let mut room: CellMap<f64> = HashMap::default();
@@ -899,7 +898,9 @@ impl SpaceTimeAstar {
                     .then(|| reached.get(&state(cell, t, &held, 0.0)).copied())
                     .flatten();
                 let to_go = h(pos);
-                let late = |g: f64| known.is_some_and(|k| k == CLOSED || k.0 < key(g + to_go));
+                let dear = field.map_or(0.0, |f| f.at(pos) * dt);
+                let late =
+                    |g: f64| known.is_some_and(|k| k == CLOSED || k.0 < key(g + dear + to_go));
                 if late(node.g + dt) {
                     continue;
                 }
@@ -913,7 +914,7 @@ impl SpaceTimeAstar {
                 ) else {
                     continue;
                 };
-                let base = base + field.map_or(0.0, |f| f.at(pos) * dt);
+                let base = base + dear;
                 let ends = self.ends(&node, pos, heading, outline.is_some());
                 for (heading, facing, slow_s_per_s) in ends.into_iter().flatten() {
                     let state = state(cell, t, &held, facing);

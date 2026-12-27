@@ -57,7 +57,7 @@ use std::sync::Arc;
 use glam::{DVec2, DVec3};
 use robot_foresight::{AgentForecast, ForecastSet, TimedState, TrajectoryMode};
 use robot_navigation::{
-    forecast_on_ground, BodyLimits, Footprint, HeightField, KinematicLimits, NavProblem,
+    forecast_on_ground, BodyLimits, CostField, Footprint, HeightField, KinematicLimits, NavProblem,
     SpaceTimeAstar, StepAside, TerrainSpaceTimeAstar, TerrainVehicle, TimedTerrainPath,
     TimedTerrainProblem, VoxelGrid,
 };
@@ -181,6 +181,32 @@ struct PlanIn {
     /// uncertainty growing by no more than this (m/s; 0: do not).
     #[serde(default)]
     narrow: f64,
+    /// Where being costs more, as out of sight of the way ahead. Not on the
+    /// ground.
+    #[serde(default)]
+    dear: Option<Dear>,
+}
+
+/// Cells of side `cell` (m) from the map's corner, `width` in a row, and the
+/// extra cost per second (s/s) in some, `[cell, cost]`.
+#[derive(Clone, Deserialize)]
+struct Dear {
+    cell: f64,
+    width: usize,
+    height: usize,
+    cells: Vec<(usize, f32)>,
+}
+
+impl Dear {
+    fn field(&self) -> CostField {
+        let mut f = CostField::zeros([0.0, 0.0], self.cell, self.width, self.height);
+        for &(k, cost) in &self.cells {
+            if let Some(c) = f.cost_per_s.get_mut(k) {
+                *c = cost;
+            }
+        }
+        f
+    }
 }
 
 fn half() -> f64 {
@@ -528,7 +554,9 @@ fn plan_via(q: &PlanIn, map: &Arc<VoxelGrid>, aim: Option<[f64; 2]>) -> Value {
     let heading = q.goal.get(2).copied().filter(|_| aim.is_none());
     let footprint = outline.as_ref().map(|f| (f, heading));
     let start = (DVec3::ZERO, q.start[2]);
-    match planner.plan_to_pose_facing_pushed(&problem, start, None, footprint, &q.offsets) {
+    let dear = q.dear.as_ref().map(Dear::field);
+    match planner.plan_to_pose_facing_pushed(&problem, start, dear.as_ref(), footprint, &q.offsets)
+    {
         Ok((tr, facing)) => json!({
             "plan": tr
                 .waypoints
