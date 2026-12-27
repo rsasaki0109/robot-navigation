@@ -727,6 +727,7 @@ const SCENES = {
     },
   },
   flow: {
+    eyes: true,
     floor: "tiles",
     label: JA ? "対面通行の廊下" : "Two-way foot traffic",
     build() {

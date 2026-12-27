@@ -94,8 +94,9 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   they are, and 84 planning round where they are now, as a costmap does
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/lobby_laser.txt)).
   In five other scenes on its laser it got there in all of 300 starts, touching
-  someone in 13, or 5 when told; along a corridor of two-way traffic it waits
-  where it can see, and reckons with someone it cannot see yet
+  someone in 13, or 5 when told; along a corridor of two-way traffic, live
+  too, it touched no one in 60 starts, and planning round where people are now,
+  someone in every one
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt)).
   A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a

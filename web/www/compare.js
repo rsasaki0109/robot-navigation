@@ -17,7 +17,7 @@ const WATCH = {
   turn: "A crossroads of 2 m corridors. Someone comes up from the bottom and, at the crossing, turns left, towards the robot. The left is told the three ways they may go there; the right sees them where they are.",
   blind: "A 1.4 m corridor with doorways on both sides; people cross it from room to room, out of sight till they are nearly in the doorway. Both sides see only who is in sight. The left slows down while it cannot see through a doorway ahead (watch the note); the right goes at full speed.",
   corner: "A 2 m corridor turns a corner, and a T joins it; someone comes down each, out of sight till they turn towards the robot. Both sides see only who is in sight. Watch who makes way as they come round.",
-  flow: "A 3 m corridor with two streams of people, one walking the robot's way and one coming at it, keeping right; they do not make way. Watch which side threads between the streams and which walks into them.",
+  flow: "A 3 m corridor with two streams of people, one walking the robot's way and one coming at it, keeping right; they do not make way. Watch which side threads between the streams and which walks into them. The left finds people with its own laser (blue), and whoever has no ring it has not seen; the right is told exactly.",
   queue: "Four people queue at a counter across the robot's way, 1.3 m apart (the pink strip). The left finds the queue from how they stand and face (blue outline) and goes round its end; the right sees room between them.",
   lift: "A lift opens at 5 s and three people come out of it. The left expects them out and either way from there, keeps clear and goes in after them; the right goes for the door and meets them in it.",
   gap: "People come along a walkway both ways in bunches. The left works out when both lanes will be clear and crosses in the break; the right sets off whenever there is room now.",
@@ -46,7 +46,7 @@ const WATCH_JA = {
   door: "幅0.8 m のドアは一度に1人しか通れません。人は前にロボットがいると立ち止まります。両方とも通り抜けますが、人が止まると知っている左の方が早く抜けます。",
   passage: "唯一の通り道を、立ち話の人だかりがふさいでいます。その中を2人が歩いて抜けます。どちらのドローンも頭上を飛び越えますが、右は歩いて抜ける人をかすめます。",
   corner: "幅 2 m の廊下が角で曲がり、T 字路も合流しています。どちらからも人が来て、ロボットの方へ曲がるまで見えません。どちらも見えている人しか知りません。角から現れた人をどちらが避けるかを見てください。",
-  flow: "幅 3 m の廊下を、右側通行で人が 2 列に歩いています。1 列はロボットと同じ向き、もう 1 列は向かってきます。人は道を譲りません。どちらが 2 つの流れの間を縫い、どちらが流れにぶつかるかを見てください。",
+  flow: "幅 3 m の廊下を、右側通行で人が 2 列に歩いています。1 列はロボットと同じ向き、もう 1 列は向かってきます。人は道を譲りません。どちらが 2 つの流れの間を縫い、どちらが流れにぶつかるかを見てください。左は人の位置を教わらず、自分のレーザー（青い面）で見つけます。輪のない人は見えていません。右は正確な位置を教わっています。",
   queue: "カウンターに 4 人が 1.3 m 間隔で並び、ロボットの通り道をふさいでいます（ピンクの帯）。左は立ち位置と向きから行列を見つけ（青い枠）、最後尾を回ります。右には人の間に通れる隙間が見えます。",
   lift: "5 秒でエレベーターが開き、3 人が降りてきます。左は降りてくることと左右どちらへも行きうることを見込み、邪魔にならない所で待ってから乗ります。右は扉へ向かい、出てくる人と鉢合わせします。",
   gap: "通路を両方向から人が固まって歩いてきます。左は両方の列が途切れる時を見積もり、切れ目で渡ります。右は今空いていれば渡り始めます。",
@@ -92,7 +92,7 @@ const HEAD_ASIDE = JA
       winsF: "rounds won knowing",
       winsN: "rounds won not knowing",
     };
-// On the stairs and in the lobby the left has only its own laser.
+// On the stairs, in the lobby and in the two-way corridor the left has only its own laser.
 const HEAD_EYES = JA
   ? "<b>人がこれから居る場所</b><span>自分のレーザーで見つけた人だけの予測。人の位置は教わらない</span>"
   : "<b>Where people will be</b><span>a forecast of those its own laser finds; nobody tells it where people are</span>";
@@ -225,7 +225,7 @@ function loadScene(name) {
   const aside = name === "crowdbot-aside";
   both({ cmd: "scene", name: aside ? "crowdbot" : name, react: Number($("react").value) });
   send("now", { cmd: "mode", value: aside ? "forecast" : "now", knows: !aside });
-  setPair(aside, name === "loft" || name === "lobby");
+  setPair(aside, ["loft", "lobby", "flow"].includes(name));
   layers();
   if (paused) both({ cmd: "pause", value: true });
 }

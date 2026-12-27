@@ -68,6 +68,7 @@
   <div class="picks" role="group" aria-label="シーン">
     <button data-pick="loft">階段と中2階</button>
     <button data-pick="lobby">人の多いロビー</button>
+    <button data-pick="flow">対面通行の廊下</button>
     <button data-pick="crowdbot">本物の市場の人混み</button>
     <button data-pick="team">4台と1つのドア</button>
     <button data-pick="crawl">机の下をくぐる</button>
@@ -76,7 +77,7 @@
 
   <div class="stage" id="stage"><div class="legend" aria-hidden="true"><span><i class="dot robot"></i>ロボットと経路</span><span><i class="dot person"></i>人と、これから居る場所</span><span><i class="dot goal"></i>ゴール</span><span class="laser"><i class="dot robot"></i>青: レーザーで見える範囲（輪なし: 見えていない）</span></div></div>
   <p class="hint">床をクリックすると新しいゴール。人や壁は下の道具で足せます。右ドラッグか2本指: 視点を回す。ホイールかピンチ: ズーム。</p>
-  <p class="hint" id="own-laser">階段とロビーでは、ロボットに人の位置を教えていません。体に付いたレーザーで、このブラウザの中で自分で見つけています。ロビーで 100 回試すと、人に触れたのは 3 回、深さは最大 20 cm でした（人の位置を教わると 0 回。コストマップのように今いる場所だけを避けると、正確な位置を教わっても 84 回）。</p>
+  <p class="hint" id="own-laser">階段とロビーと対面通行の廊下では、ロボットに人の位置を教えていません。体に付いたレーザーで、このブラウザの中で自分で見つけています。ロビーで 100 回試すと、人に触れたのは 3 回、深さは最大 20 cm でした（人の位置を教わると 0 回。コストマップのように今いる場所だけを避けると、正確な位置を教わっても 84 回）。廊下では 60 回試して誰にも触れませんでした（今いる場所だけを避けると、60 回とも接触）。</p>
   <p id="status" role="status"></p>
   <div class="links">
     <a class="cta" href="compare.ja.html">コストマップと並べて比較 →</a>

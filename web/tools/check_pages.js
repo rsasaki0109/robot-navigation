@@ -13,6 +13,8 @@ const { chromium } = require("playwright");
 
 const root = path.resolve(process.argv[2] || "web/www");
 const CLAIMS = ["meet", "groups", "talk", "autodoor", "turn", "blind", "corner", "flow", "queue", "lift", "gap", "hurry", "wheelchair", "carry", "child"];
+// And on nothing but its own laser.
+const LASER = ["lobby", "flow"];
 // By design: on a costmap's one floor the stairs to the loft are walls.
 const NO_WAY = { "loft now": "goal is blocked" };
 const only = new RegExp(process.argv[3] || "");
@@ -59,11 +61,11 @@ async function open(browser, url, { draw }) {
   return { page, errors };
 }
 
-async function run(browser, base, { scene, mode, seconds, claim }) {
-  const name = `${scene} (${mode}${claim ? ", to the goal" : ""})`;
+async function run(browser, base, { scene, mode, seconds, claim, eyes = "told" }) {
+  const name = `${scene} (${mode}${eyes === "told" ? "" : ", on its " + eyes}${claim ? ", to the goal" : ""})`;
   let page, errors = [], note = "";
   try {
-    ({ page, errors } = await open(browser, `${base}/index.html?scene=${scene}&mode=${mode}&record&q=2`, { draw: false }));
+    ({ page, errors } = await open(browser, `${base}/index.html?scene=${scene}&mode=${mode}&eyes=${eyes}&record&q=2`, { draw: false }));
     await page.waitForFunction(() => window.__rec, null, { timeout: 60000 });
     const got = await page.$eval("#scene", (e) => e.value);
     if (got !== scene) errors.push(`showed ${got} instead`);
@@ -119,6 +121,7 @@ async function visit(browser, base, file) {
   for (const s of CLAIMS) if (!scenes.includes(s)) report(s, ["no such scene"]);
   if (!scenes.length) report("index.html", ["no scenes"]);
   const jobs = CLAIMS.filter((s) => only.test(s)).map((scene) => () => run(browser, base, { scene, mode: "forecast", seconds: LONG_S, claim: true }));
+  for (const scene of LASER.filter((s) => only.test(s))) jobs.push(() => run(browser, base, { scene, mode: "forecast", seconds: LONG_S, claim: true, eyes: "laser" }));
   for (const scene of scenes.filter((s) => only.test(s))) for (const mode of ["forecast", "now"])
     if (mode === "now" || !CLAIMS.includes(scene)) jobs.push(() => run(browser, base, { scene, mode, seconds: SHORT_S }));
   await Promise.all(Array.from({ length: WORKERS }, async () => { while (jobs.length) await jobs.shift()(); }));
