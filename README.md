@@ -26,6 +26,7 @@ six robots too. The details, and where this is not ahead, are
 · [27 s video: the real Nav2 at the stairs](https://rsasaki0109.github.io/robot-navigation/stairs.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/stairs_vertical.mp4))
 · [19 s: leaning back to look up the stairs](https://rsasaki0109.github.io/robot-navigation/look.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/look_vertical.mp4))
 · [31 s: through a corridor of two-way traffic, on its own laser](https://rsasaki0109.github.io/robot-navigation/flow.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/flow_vertical.mp4))
+· [20 s: over a crossroads and past someone coming, on its own laser](https://rsasaki0109.github.io/robot-navigation/turn.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/turn_vertical.mp4))
 · [58 s video: six pains of Nav2, and without them](https://rsasaki0109.github.io/robot-navigation/pains.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/pains_vertical.mp4))
 · [Side by side with a costmap](https://rsasaki0109.github.io/robot-navigation/compare.html)
 · [71 s video: what a flat costmap cannot plan](https://rsasaki0109.github.io/robot-navigation/beyond_flat.mp4)
@@ -98,7 +99,8 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   someone in 13, or 5 when told; along a corridor of two-way traffic, live
   too, it touched someone in 1 of 120 starts, and planning round where people
   are now, in all 60 tried; at a crossroads, live too, in 8 of 240, and planning
-  round where people are now, in 152
+  round where people are now, in 152, all of them someone met in the corridor
+  beyond
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt)).
   A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
