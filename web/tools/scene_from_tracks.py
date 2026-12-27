@@ -31,6 +31,14 @@ largest connected part) and the rest is wall. It is turned to lie along x
 (THÖR: the walked space's long axis; CrowdBot: Qolo's way), and the 14 m x
 8 m window of it where people are most often is kept, the demo's room.
 People outside it are left out.
+
+In THÖR's room nobody may appear out of nothing: they come in at openings in
+its ends (where people walked through them) and are kept to 1 m outside. The
+capture loses people at the lab's ends, some of them inside the window,
+walking: such a walk is carried on straight, at its last velocity, until it
+is out, and backwards likewise from where it begins (gaps of up to 2 s are
+filled in). Walks under way when the recording starts or ends are left out,
+so it can go round again. How much is added is printed.
 """
 
 import csv
@@ -79,6 +87,69 @@ def largest(free):
         if len(part) > len(best):
             best = part
     return best
+
+
+OUT = 1.0  # m outside the room that people are kept to
+FILL = 5  # samples: a longer gap is someone gone and come back
+
+
+def whole_walks(person, end):
+    """The walks of one person ({k: (x, y)} in the room's frame), from
+    outside the room to outside it; and the set of samples added."""
+    ks, walks = sorted(person), []
+    for k in ks:
+        if walks and k - max(walks[-1]) <= FILL + 1:
+            w, a = walks[-1], max(walks[-1])
+            for m in range(a + 1, k):
+                f = (m - a) / (k - a)
+                w[m] = tuple(p + f * (q - p) for p, q in zip(person[a], person[k]))
+        else:
+            walks.append({})
+        walks[-1][k] = person[k]
+
+    def out(p):
+        return not -OUT < p[0] < W + OUT
+
+    kept, added = [], set()
+    for w in walks:
+        a, b = min(w), max(w)
+        if (a == 0 and 0 < w[a][0] < W) or (b >= end and 0 < w[b][0] < W):
+            continue
+        for k0, step in ((a, -1), (b, 1)):
+            far = min(b, a + 3) if step < 0 else max(a, b - 3)
+            n = abs(far - k0)
+            if n == 0 or out(w[k0]):
+                continue
+            v = [(w[k0][i] - w[far][i]) / n for i in (0, 1)]
+            if math.hypot(*v) < 0.3 * DT or abs(v[0]) < 0.1 * DT:
+                continue  # standing: stays where it was last seen
+            k = k0
+            while not out(w[k]):
+                x, y = w[k][0] + v[0], w[k][1] + v[1]
+                w[k + step] = (x, min(max(y, 0.7), H - 0.7))
+                k += step
+                added.add(k)
+        if any(0 < x < W for x, _ in w.values()):
+            kept.append(w)
+    return kept, added
+
+
+def doors(walks):
+    """Where walks cross the room's ends, with 0.4 m either side: [end, y0, y1]."""
+    got = []
+    for end, x0 in ((0, 0.0), (1, W)):
+        cells = set()
+        for w in walks:
+            for k in w:
+                if k + 1 in w and (w[k][0] - x0) * (w[k + 1][0] - x0) <= 0:
+                    for y in (w[k][1], w[k + 1][1]):
+                        cells |= {j for j in range(round(H * 10)) if abs((j + 0.5) / 10 - y) < 0.4}
+        for j in sorted(cells):
+            if got and got[-1][0] == end and round(got[-1][2] * 10) == j:
+                got[-1][2] = (j + 1) / 10
+            else:
+                got.append([end, j / 10, (j + 1) / 10])
+    return got
 
 
 def main():
@@ -136,8 +207,33 @@ def main():
     u0, v0 = i0 * CELL, j0 * CELL
     walls = "".join("0" if (i0 + i, j0 + j) in best else "1" for j in range(ny) for i in range(nx))
     end = max(k for person in runs[run].values() for k in person)
-    people = []
-    for _, person in sorted(runs[run].items(), key=lambda kv: min(kv[1])):
+    people, all_walks, inside_added = [], [], 0
+    for _, person in sorted(runs[run].items(), key=lambda kv: min(kv[1])) if kind == "thor" else ():
+        placed = {k: (turn(p)[0] - u0, turn(p)[1] - v0) for k, p in person.items()}
+        walks, added = whole_walks(placed, end)
+        all_walks += walks
+        # Walks of one person may now overlap outside the room: each its own.
+        for w in walks:
+            ks = [k for k in sorted(w) if -OUT <= w[k][0] <= W + OUT]
+            if ks:
+                inside_added += sum(1 for k in ks if k in added and 0 < w[k][0] < W)
+                people.append({"k": ks[0], "xy": [round(c, 2) for k in range(ks[0], ks[-1] + 1) for c in w[k]]})
+    if kind == "thor":
+        for w in all_walks:
+            for x, y in w.values():
+                for dx in (-0.3, 0, 0.3):
+                    for dy in (-0.3, 0, 0.3):
+                        i, j = math.floor((x + dx) / CELL), math.floor((y + dy) / CELL)
+                        if 0 <= i < nx and 0 < j < ny - 1:
+                            walls = walls[: j * nx + i] + "0" + walls[j * nx + i + 1 :]
+        first = min(q["k"] for q in people)
+        end = max(q["k"] + len(q["xy"]) // 2 for q in people) - first
+        for q in people:
+            q["k"] -= first
+        people.sort(key=lambda q: q["k"])
+        total = sum(1 for q in people for x in q["xy"][::2] if 0 < x < W)
+        print(f"{len(people)} whole walks; {inside_added} of {total} samples in the room added")
+    for _, person in sorted(runs[run].items(), key=lambda kv: min(kv[1])) if kind != "thor" else ():
         xy = []
         for k in range(end + 1):
             p = person.get(k)
@@ -149,6 +245,8 @@ def main():
             # From its first sample to its last: "k" is the first's index.
             people.append({"k": on[0] // 2, "xy": xy[on[0] : on[-1] + 2]})
     scene = {"source": SOURCE[kind], "run": run, "dt": DT, "n": end + 1, "cell": CELL, "nx": nx, "ny": ny, "walls": walls}
+    if kind == "thor":
+        scene["doors"] = doors(all_walks)
     if way:
         # Qolo entering the room and leaving it: the robot's start, and
         # its goal.

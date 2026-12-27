@@ -129,10 +129,11 @@ leaves out.
 A 90 s tour of it: [docs/media/demo3d.mp4](docs/media/demo3d.mp4).
 One scene replays real people: a lab recorded by motion capture in
 [THÖR](https://zenodo.org/records/3382145) (CC BY 4.0), walls wherever nobody
-walked (`web/tools/scene_from_tracks.py` makes `web/www/thor.json`). Over 11
-rounds to random goals there, side by side, the forecast won 5 (the costmap
-view touched someone or did not arrive), the costmap view 1 (both clean, it
-sooner) and 5 were even. Another replays a market crowd from
+walked (`web/tools/scene_from_tracks.py` makes `web/www/thor.json`). They
+walk in and out at its ends. In 120 runs across the room, from 97 moments
+of the recording, the forecast touched nobody (9.5 s), nor anyone by more than 1.5 cm on
+the robot's own laser (1 start of 120), and the costmap view touched someone
+in 21 (9.2 s). Another replays a market crowd from
 [CrowdBot_v2](https://doi.org/10.5281/zenodo.17694140) (CC BY 4.0), up to 36
 people at once, who step aside for the robot as fitted on those recordings
 (they made room for the robot recorded among them). The forecast planner is
@@ -176,7 +177,7 @@ corridor the costmap view meets a person head-on and is still waiting at
 30 s, while the forecast takes the side passage and arrives in 20.2 s. One
 run each, chosen because they differ: in the same setting the crossing and
 door scenes are about even (12.2 vs 12.5 s, 12.9 vs 13.4 s, no contacts),
-on THÖR neither touches anyone, and in the CrowdBot market, where the
+on THÖR (the scene as it then was) neither touches anyone, and in the CrowdBot market, where the
 forecast planner knows how people step aside, it arrives in 15.5 s with 0
 contacts and the costmap view in 18.4 s with 2 (over 10 rounds to random
 goals: the forecast 0 contacts and 12.6 s on average, the costmap view

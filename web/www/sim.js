@@ -496,7 +496,10 @@ const SCENES = {
     build() {
       // People walking between goals in a lab, recorded with no robot
       // about: replayed as they walked, not reacting.
-      return recordedScene(REC.thor, { t0: REC.thor && busiest(REC.thor), aside: false });
+      return recordedScene(REC.thor, {
+        t0: REC.thor && busiest(REC.thor), aside: false, clear: 2,
+        start: [2.4, 4.0, 0], goal: [11.6, 4.0, null],
+      });
     },
   },
   crowdbot: {
@@ -1088,11 +1091,18 @@ function recordedScene(d, o) {
       if (o.stalls) prop("stall", i * c, j * c, (i1 + 1) * c, (j1 + 1) * c, TOP);
       else box(i * c, j * c, (i1 + 1) * c, (j1 + 1) * c);
     }
+  // Where people walk in and out of the room.
+  for (const [end, y0, y1] of d.doors || []) box(end ? W - 0.1 : 0, y0, end ? W : 0.1, y1, TOP, 0);
   recT0 = (o.t0 || 0) + BEFORE;
   people = d.people.map((q) => ({
     rec: d, k: q.k, xy: q.xy, aside: o.aside, r: 0.25, v: 0, a: [0, 0], b: [0, 0], s: 0, s0: 0, dir: 1, wait: 0,
     x: -100, y: -100, vx: 0, vy: 0, wx: 0, wy: 0, ox: 0, oy: 0, ovx: 0, ovy: 0,
   }));
+  // With "clear", from when nobody is that near the robot's start.
+  if (o.clear) {
+    const near = () => { const t1 = t; t = 0; for (const p of people) recorded(p); t = t1; return people.some((p) => p.on && Math.hypot(p.x - o.start[0], p.y - o.start[1]) < o.clear); };
+    for (let k = 0; k < d.n && near(); k++) recT0 += d.dt;
+  }
   return { shape: "round", start: o.start || [1.0, 4.0, 0], goal: o.goal || [13.0, 4.0, null], react: 0, aside: !!o.aside };
 }
 function recorded(p, dt = 0) {
