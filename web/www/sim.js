@@ -273,6 +273,7 @@ function eyeMessage(e) {
 function openEyes() {
   eyeRun++;
   walkers = new Map();
+  went = [];
   streams = [];
   ahead = null;
   tracks = []; scan = null; sensing = false; scans = 0; scanned = -1;
@@ -1377,14 +1378,73 @@ function nextOnes(on, x, y) {
   return out;
 }
 let walkers = new Map(); // by track, or person: their walking velocities of late, [when, vx, vy, speed]
+// Someone who walks along a wall may turn where it opens, as the map has it:
+// into a corridor or a doorway beside their way. For those its own laser
+// finds: when they may, as `[after s, vx, vy]` each side, soon after the
+// opening starts, at once in it. Just where nobody knows, so they get that
+// much more room (m), too. Not where someone else walked straight on of
+// late, going their way: they follow. Not on the stairs.
+const OPENS = { on: Q.get("opens") !== "0", back: 2.5, wall: 2, deeper: 1.5, along: 1, wide: 0.8, first: 0.5, room: 0.3 };
+let went = []; // [x, y, way x, way y, when, who] of those seen walking
+const FOLLOWS = { for: 10, near: 0.5, on: 0.8 };
+function mayTurnOff(p) {
+  const speed = Math.hypot(p.vx, p.vy), ux = p.vx / speed, uy = p.vy / speed, k = Math.floor(1 / CELL), D = 0.05, out = []; // D: walls are a cell thick
+  const free = (x, y) => {
+    const i = Math.floor(x / CELL), j = Math.floor(y / CELL);
+    return i >= 0 && j >= 0 && i < GW && j < GH && !occ[(k * GH + j) * GW + i];
+  };
+  let from = 0, to = 0; // how far back, and on, their line is free
+  while (from > -OPENS.back && free(p.x + ux * (from - D), p.y + uy * (from - D))) from -= D;
+  while (to < TURN.ahead * speed + OPENS.wall && free(p.x + ux * (to + D), p.y + uy * (to + D))) to += D;
+  for (const side of [-1, 1]) {
+    const nx = -uy * side, ny = ux * side;
+    // The wall's distance and length so far, how long it has been neither
+    // that nor open (at a corner, seen askew), and where it opened.
+    let wall = null, along = 0, askew = 0, open = null;
+    const add = (end) => {
+      if (end - open >= OPENS.wide && end > 0) {
+        const s = Math.max(0, open + Math.min(OPENS.first, (end - open) / 2)) / speed;
+        const px = p.x + ux * (s * speed + FOLLOWS.on), py = p.y + uy * (s * speed + FOLLOWS.on);
+        const follows = went.some((q) => q[5] !== p.id && q[2] * ux + q[3] * uy > 0.9 && Math.hypot(q[0] - px, q[1] - py) < FOLLOWS.near);
+        if (s <= TURN.ahead && !follows) out.push([Math.max(0.05, s), nx * speed, ny * speed]);
+      }
+      open = null;
+    };
+    for (let s = from; s <= to; s += D) {
+      const x = p.x + ux * s, y = p.y + uy * s, far = (wall ?? OPENS.wall) + OPENS.deeper;
+      let d = 0;
+      while (d < far && free(x + nx * (d + D), y + ny * (d + D))) d += D;
+      if (d >= far) {
+        if (wall != null && along >= OPENS.along) open ??= s;
+        else wall = null;
+      } else if (d <= OPENS.wall && (wall == null || Math.abs(d - wall) < 0.3 || askew > 0.5)) {
+        if (open != null) add(s);
+        along = wall != null && askew <= 0.5 ? along + D : 0;
+        wall = d;
+      } else {
+        askew += D;
+        if (askew > 0.5) { if (open != null) add(s); wall = null; along = 0; }
+        continue;
+      }
+      askew = 0;
+    }
+    if (open != null) add(to);
+  }
+  return out;
+}
 function mayTurn(p) {
   const speed = Math.hypot(p.vx, p.vy), key = p.id ?? p;
   const walked = (walkers.get(key) || []).filter((q) => t - q[0] < TURN.since);
   if (speed > TURN.walks) walked.push([t, p.vx, p.vy, speed]);
   walkers.set(key, walked);
+  if (p.id != null && speed > TURN.walks) went.push([p.x, p.y, p.vx / speed, p.vy / speed, t, p.id]);
+  const off = OPENS.on && !onGround() && p.id != null && speed > TURN.walks ? mayTurnOff(p) : [];
+  p.off = off.length > 0; // see OPENS
+  const all = (on) => [...on, ...off].map((w) => [1 / (on.length + off.length), ...w]);
+  const onward = () => (off.length ? all([[0.05, p.vx, p.vy]]) : []);
   // Their pace: the middle one, as a new track's first speeds can be far
   // off; none until they have walked for most of a second.
-  if (!walked.length || walked[walked.length - 1][0] - walked[0][0] < 0.8) return [];
+  if (!walked.length || walked[walked.length - 1][0] - walked[0][0] < 0.8) return onward();
   const pace = walked.map((q) => q[3]).sort((a, b) => a - b)[walked.length >> 1];
   const [, wx, wy, ws] = walked.findLast((q) => q[3] >= 0.9 * pace), last = [(wx / ws) * pace, (wy / ws) * pace];
   const ways = (after, vx, vy, on = []) => {
@@ -1401,10 +1461,10 @@ function mayTurn(p) {
     const x = p.x + p.vx * s + (p.vx / speed) * TURN.room, y = p.y + p.vy * s + (p.vy / speed) * TURN.room;
     const i = Math.floor(x / CELL), j = Math.floor(y / CELL);
     // Out of the map: by a doorway, walking on.
-    if ((i < 0 || j < 0 || i >= GW || j >= GH) && Q.get("exit") !== "0") return [];
-    if (i < 0 || j < 0 || i >= GW || j >= GH || occ[(k * GH + j) * GW + i]) return ways(Math.max(0.05, s), last[0], last[1]);
+    if ((i < 0 || j < 0 || i >= GW || j >= GH) && Q.get("exit") !== "0") break;
+    if (i < 0 || j < 0 || i >= GW || j >= GH || occ[(k * GH + j) * GW + i]) return all(ways(Math.max(0.05, s), last[0], last[1]).map((w) => w.slice(1)));
   }
-  return [];
+  return onward();
 }
 
 function requestPlan() {
@@ -1496,8 +1556,10 @@ function requestPlan() {
   // Ways people may go, by their place in `sent`: someone short of a
   // junction, each way there. Someone standing in the lift: out of
   // it, any moment.
+  went = went.filter((q) => t - q[4] < FOLLOWS.for);
   const modes = on.map((p) => (p.aboard && p.wait > 0 && p.s === 0 ? [[1, 0.05, p.v * p.out[0], p.v * p.out[1]]]
     : p.turnIn != null ? p.ways.map(([ux, uy]) => [1 / p.ways.length, p.turnIn, p.v * ux, p.v * uy]) : sensed && TURN.on && forecastOn ? mayTurn(p) : []));
+  on.forEach((p, i) => { if (p.off) sent[i][4] += OPENS.room; });
   // Where people stand talking, found from those in sight: the space
   // between them, still.
   found = forecastOn && tellGroups ? findGroups(on) : [];
