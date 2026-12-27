@@ -272,6 +272,7 @@ function eyeMessage(e) {
 // What the laser can hit, and nothing seen yet.
 function openEyes() {
   eyeRun++;
+  walkers = new Map();
   tracks = []; scan = null; sensing = false; scans = 0; scanned = -1;
   lean = [0, 0]; leans = [0, 0];
   $("eyes").value = eyesWish === "look" && !onGround() ? "laser" : eyesWish;
@@ -1298,9 +1299,41 @@ function meetGoal(tq, x, y) {
 // whoever is there without a track is drawn as unseen.
 function tracked(tt) {
   const age = scan ? tt - scan.t : 0;
-  const on = tracks.map(([, x, y, vx, vy, sigma]) => ({ x: x + vx * age, y: y + vy * age, vx, vy, r: 0.25, sigma }));
+  const on = tracks.map(([id, x, y, vx, vy, sigma]) => ({ id, x: x + vx * age, y: y + vy * age, vx, vy, r: 0.25, sigma }));
   for (const p of people) p.unseen = !on.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.6);
   return on;
+}
+
+// Someone who has just stopped may set off again, any way; and someone
+// walking at a wall does not walk through it: once there, they may stop or
+// turn either way or back. The ways they may go for the planner, as `[share,
+// after s, vx, vy]` each; none: on as they are.
+const TURN = { walks: 0.4, slows: 0.6, since: 4, ahead: 3, room: 0.5, on: Q.get("turn") !== "0" };
+// Where a laser has someone is some centimetres off: so much more room (m).
+const SEEN_BERTH = Number(Q.get("berth") ?? 0.05);
+let walkers = new Map(); // by track, or person: [their last walking velocity, when]
+function mayTurn(p) {
+  const speed = Math.hypot(p.vx, p.vy), key = p.id ?? p;
+  let last = walkers.get(key);
+  // A track slows down over half a second when its person stops at once, and
+  // picks up as slowly: well below their pace, they may be doing either.
+  const pace = last && t - last[2] < TURN.since ? Math.hypot(last[0], last[1]) : 0;
+  if (speed > Math.max(TURN.walks, TURN.slows * pace)) {
+    // Their pace: as now, or a little less than before (a new track's first
+    // speeds can be far too high).
+    const v = Math.max(speed, pace + 0.2 * (speed - pace));
+    walkers.set(key, last = [(p.vx / speed) * v, (p.vy / speed) * v, t]);
+  }
+  else if (!pace) return [];
+  const ways = (after, vx, vy) => [[0.25, after, 0, 0], [0.25, after, -vx, -vy], [0.25, after, -vy, vx], [0.25, after, vy, -vx]];
+  if (last[2] < t) return ways(0.05, last[0], last[1]);
+  const k = Math.floor(1 / CELL);
+  for (let s = 0; s <= TURN.ahead; s += CELL / speed) {
+    const x = p.x + p.vx * s + (p.vx / speed) * TURN.room, y = p.y + p.vy * s + (p.vy / speed) * TURN.room;
+    const i = Math.floor(x / CELL), j = Math.floor(y / CELL);
+    if (i < 0 || j < 0 || i >= GW || j >= GH || occ[(k * GH + j) * GW + i]) return ways(Math.max(0.05, s), last[0], last[1]);
+  }
+  return [];
 }
 
 function requestPlan() {
@@ -1341,7 +1374,7 @@ function requestPlan() {
   const on = eyes ? tracked(tq - lead) : people.filter((p) => p.on !== false && !p.unseen);
   const sent = on.map((p) => {
     const [vx, vy] = giveWay && p.standing ? [p.wx, p.wy] : [p.vx, p.vy];
-    return [p.x + p.vx * lead, p.y + p.vy * lead, forecastOn ? vx : 0, forecastOn ? vy : 0, p.r + (crawling() ? shape.radius : 0), PERSON_TALL];
+    return [p.x + p.vx * lead, p.y + p.vy * lead, forecastOn ? vx : 0, forecastOn ? vy : 0, p.r + (crawling() ? shape.radius : 0) + (eyes && sensed ? SEEN_BERTH : 0), PERSON_TALL];
   });
   // People who step aside (CrowdBot's), with the forecast planner told
   // how: forecast along their path, from where they are pushed off it.
@@ -1389,7 +1422,7 @@ function requestPlan() {
   // junction, each way there. Someone standing in the lift: out of
   // it, any moment.
   const modes = on.map((p) => (p.aboard && p.wait > 0 && p.s === 0 ? [[1, 0.05, p.v * p.out[0], p.v * p.out[1]]]
-    : p.turnIn != null ? p.ways.map(([ux, uy]) => [1 / p.ways.length, p.turnIn, p.v * ux, p.v * uy]) : []));
+    : p.turnIn != null ? p.ways.map(([ux, uy]) => [1 / p.ways.length, p.turnIn, p.v * ux, p.v * uy]) : sensed && TURN.on && forecastOn ? mayTurn(p) : []));
   // Where people stand talking, found from those in sight: the space
   // between them, still.
   found = forecastOn && tellGroups ? findGroups(on) : [];

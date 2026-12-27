@@ -34,7 +34,7 @@ async function runs(browser, base) {
       const k = next++, page = await browser.newPage();
       await page.route("**/*.mp4", (r) => r.fulfill({ status: 200, body: "" }));
       await page.addInitScript(() => { for (const f of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced", "clear"]) WebGL2RenderingContext.prototype[f] = () => {}; });
-      await page.goto(`${base}/index.html?record&scene=${process.env.SCENE || "loft"}&mode=${process.env.MODE || "forecast"}&eyes=${process.env.EYES || "told"}&lag=0.1&before=${(1.7 * k + Number(process.env.OFF || 0)).toFixed(2)}`);
+      await page.goto(`${base}/index.html?record&scene=${process.env.SCENE || "loft"}&mode=${process.env.MODE || "forecast"}&eyes=${process.env.EYES || "told"}&lag=0.1&${process.env.MORE || ""}&before=${(1.7 * k + Number(process.env.OFF || 0)).toFixed(2)}`);
       await page.waitForFunction(() => window.__rec && window.demo);
       const open = await page.evaluate(() => window.demo.eyes.open);
       if (open !== ((process.env.EYES || "told") !== "told")) throw new Error(`EYES=${process.env.EYES}, but its laser is ${open ? "on" : "off"}`);
