@@ -251,14 +251,19 @@ const groundAt = (x, y) => (terrain ? terrain(x, y) : 0);
 // or by the laser on its body ("laser": held level; "look": it leans its
 // body to see where it is going). The laser, whom it finds and the tracks
 // are the module's `sense`, in a worker of its own, 10 times a second.
-const eyesOpen = () => onGround() && $("mode").value === "forecast" && $("eyes").value !== "told";
+// So is the round robot's in a scene with `eyes` (it cannot lean).
+let sensed = false;
+const hasEyes = () => $("mode").value === "forecast" && (onGround() || (sensed && !shape.climb && !crawling()));
+const leaner = () => onGround() && $("eyes").value === "look";
+const eyesOpen = () => hasEyes() && $("eyes").value !== "told";
 const EYE = { hz: 10, leanRate: 1.2, lookM: 5, narrow: 0.1 };
+let eyesWish = "told"; // as picked; where it cannot lean, "look" is "laser"
 let eyeWorker = null, tracks = [], scan = null, sensing = false, scans = 0, scanned = -1;
 let lean = [0, 0], leans = [0, 0], eyeRun = 0;
 function eyeMessage(e) {
   if (e.data.id !== eyeRun) return; // from before a reset
   sensing = false;
-  if (e.data.blind) { $("eyes").value = "told"; reset(); return; }
+  if (e.data.blind) { eyesWish = "told"; reset(); return; }
   if (e.data.error) return;
   tracks = e.data.tracks;
   scan = e.data;
@@ -269,8 +274,10 @@ function openEyes() {
   eyeRun++;
   tracks = []; scan = null; sensing = false; scans = 0; scanned = -1;
   lean = [0, 0]; leans = [0, 0];
+  $("eyes").value = eyesWish === "look" && !onGround() ? "laser" : eyesWish;
   const on = eyesOpen();
-  $("eyes").disabled = !(onGround() && $("mode").value === "forecast");
+  $("eyes").disabled = !hasEyes();
+  $("eyes").querySelector("[value=look]").disabled = !onGround();
   if (!on) return;
   if (!eyeWorker) { eyeWorker = new Worker("worker.js"); eyeWorker.onmessage = eyeMessage; }
   const z = new Array(GW * GH).fill(0);
@@ -280,7 +287,7 @@ function openEyes() {
 function look(at_s) {
   const slope = (groundAt(robot.x + 0.3, robot.y) - groundAt(robot.x - 0.3, robot.y)) / 0.6;
   // Where the plan goes in the next 5 m, every third scan, to lean for.
-  const ahead = [], looked = $("eyes").value === "look" && plan && scans % 3 === 0;
+  const ahead = [], looked = leaner() && plan && scans % 3 === 0;
   if (looked) {
     let [lx, ly] = [robot.x, robot.y], gone = 0;
     for (let s = t; s <= plan.pts[plan.pts.length - 1][0] && gone <= EYE.lookM; s += 0.2) {
@@ -465,6 +472,7 @@ const SCENES = {
     },
   },
   lobby: {
+    eyes: true,
     floor: "tiles",
     label: JA ? "柱のあるロビー" : "Lobby with pillars",
     build() {
@@ -885,6 +893,7 @@ function loadScene(name) {
   start = s.start;
   goal = s.goal;
   terrain = s.ground || null;
+  sensed = !!SCENES[name].eyes;
   teamSpec = s.team || [];
   posture = !!s.posture;
   meet = s.meet ?? null;
@@ -930,7 +939,7 @@ function reset() {
   openEyes();
   // On its own eyes it has looked round for a second; people are as far on
   // their ways without them, for the two to compare (?record: as measured).
-  const n0 = Math.round(Math.max(BEFORE, eyesOpen() || (onGround() && !RECORD) ? 1 : 0) * 30);
+  const n0 = Math.round(Math.max(BEFORE, eyesOpen() || ((onGround() || sensed) && !RECORD) ? 1 : 0) * 30);
   for (let k = 0; k < n0; k++) {
     if (eyesOpen() && n0 - k <= 30 && (n0 - k) % 3 === 0) look((k - n0) / 30);
     stepPeople(1 / 30);
@@ -1421,7 +1430,7 @@ function requestPlan() {
         return { start: [mx, my, m.th], goal: m.goal };
       }) : undefined,
       people_sigma: eyes ? on.map((p) => p.sigma) : undefined,
-      narrow: eyes && $("eyes").value === "look" ? EYE.narrow : 0,
+      narrow: eyes && leaner() ? EYE.narrow : 0,
       team_static: !forecastOn,
       paths: doorPaths.length ? doorPaths : undefined,
       keep_out: keepOut,
@@ -2131,9 +2140,11 @@ function drawEyes() {
   const open = eyesOpen(), trunk = robotObj.getObjectByName("trunk");
   if (fan) fan.visible = open && !!scan;
   if (!open) return;
-  const c = Math.cos(robot.th), s = Math.sin(robot.th);
-  trunk.rotation.z = Math.atan(lean[0] * c + lean[1] * s);
-  trunk.rotation.x = -Math.atan(lean[1] * c - lean[0] * s);
+  if (trunk) {
+    const c = Math.cos(robot.th), s = Math.sin(robot.th);
+    trunk.rotation.z = Math.atan(lean[0] * c + lean[1] * s);
+    trunk.rotation.x = -Math.atan(lean[1] * c - lean[0] * s);
+  }
   if (!scan || fanOf === scan) return;
   fanOf = scan;
   drawFan(scan.scan);
@@ -2159,7 +2170,7 @@ function drawFan(q) {
     ends.push(v);
     if (q[k + 3]) hits.push(v);
   }
-  const from = V(robot.x, robot.y, robot.z + 0.31), sides = [];
+  const from = V(robot.x, robot.y, (onGround() ? robot.z : 0) + 0.31), sides = [];
   ends.forEach((v, k) => sides.push(from, v, ends[(k + 1) % ends.length]));
   [sides, ends, hits].forEach((pts, k) => { fan.children[k].geometry.dispose(); fan.children[k].geometry = new THREE.BufferGeometry().setFromPoints(pts); });
 }
@@ -2552,8 +2563,7 @@ function draw() {
   // Crouched (0.3 m) to standing (0.5 m).
   robotObj.scale.y = crouchScale(robot.z);
   if (RECORD && window.__scan) drawScan();
-  else if (shape.legs) drawEyes();
-  else if (fan) fan.visible = false;
+  else drawEyes();
   mates.forEach((m, n) => {
     const g = mateObjs[n];
     if (!g) return;
@@ -2860,7 +2870,7 @@ document.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("clic
 $("shape").addEventListener("change", () => { if (posture) sendMap(); reset(); });
 $("mode").addEventListener("change", reset);
 $("react").addEventListener("change", reset);
-$("eyes").addEventListener("change", reset);
+$("eyes").addEventListener("change", () => { eyesWish = $("eyes").value; reset(); });
 $("knows").addEventListener("change", reset);
 $("fly").addEventListener("change", () => { if (goal && shape.climb) goal[3] = flyZ(); if (shape.climb) reset(); });
 $("reset").addEventListener("click", reset);
@@ -2918,7 +2928,7 @@ for (const [k, s] of Object.entries(SCENES)) {
   $("scene").appendChild(o);
 }
 if (Q.get("mode")) $("mode").value = Q.get("mode");
-$("eyes").value = ["told", "laser", "look"].includes(Q.get("eyes")) ? Q.get("eyes") : EMBED || RECORD ? "told" : "look";
+eyesWish = ["told", "laser", "look"].includes(Q.get("eyes")) ? Q.get("eyes") : EMBED || RECORD ? "told" : "look";
 if (Q.get("st") === "1") $("st").checked = true;
 if (Q.get("cost") === "1") $("cost").checked = true;
 if (Q.get("aside") === "0") $("knows").checked = false;

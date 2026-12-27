@@ -3,7 +3,7 @@ const frames = { forecast: document.querySelector("#pane-forecast iframe"), now:
 const panes = { forecast: $("pane-forecast"), now: $("pane-now") };
 const REACT = { corridor: "1.2", door: "1.2" };
 const WATCH = {
-  lobby: "Six people cross a lobby and keep walking. Watch the right side plan round where people are and then meet them, while the left side's plan rises between their tubes.",
+  lobby: "Six people cross a lobby and keep walking. Watch the right side plan round where people are and then meet them, while the left side's plan rises between their tubes. Nobody tells the left where people are: it finds them with its own laser (blue), and whoever has no ring it has not seen; the right is told exactly.",
   corridor: "Someone comes the other way down a corridor too narrow to pass, and stops for a robot in front of them. Told so, the left side waits out of the way and goes after them. The right side meets them face to face, and neither moves.",
   door: "A 0.8 m door, one at a time; people stop for a robot in front of them. Both get through. The left side, told that they stop, does so sooner.",
   passage: "A crowd stands talking across the only way through, and two people walk through it. Both drones fly over heads. The right side brushes the people walking through.",
@@ -41,7 +41,7 @@ const WATCH_JA = {
   autodoor: "部屋を仕切る壁に引き戸の自動ドア。今は開いていて、4.5 秒で閉まり 10 秒閉じたままです。もう 1 つの道は壁の上を回る道です。左はドアの時刻表を知っていて、右は今の状態だけを見ます。",
   turn: "幅 2 m の廊下の十字路。下から来た人が交差点で左、つまりロボットの方へ曲がります。左はその人が行きうる 3 つの道を教えられ、右は今の位置だけを見ます。",
   blind: "幅 1.4 m の廊下の両側にドアがあり、人が部屋から部屋へ横切ります。ドアの直前まで姿は見えません。どちらも見えている人しか知りません。左は先のドアの向こうが見えない間は減速します（表示のメモに注目）。右は全速力で進みます。",
-  lobby: "6人がロビーを横切り、歩き続けます。右は今人がいる場所を避けて回り込み、そこで人と鉢合わせます。左の経路は人のチューブの間を縫って上っていきます。",
+  lobby: "6人がロビーを横切り、歩き続けます。右は今人がいる場所を避けて回り込み、そこで人と鉢合わせます。左の経路は人のチューブの間を縫って上っていきます。左は人の位置を教わらず、自分のレーザー（青い面）で見つけます。輪のない人は見えていません。右は正確な位置を教わっています。",
   corridor: "すれ違えない狭い廊下を、向こうから人が来ます。その人は前にロボットがいると立ち止まります。それを知っている左は、脇で待って人が出てから進みます。右は廊下の真ん中で鉢合わせ、どちらも動けなくなります。",
   door: "幅0.8 m のドアは一度に1人しか通れません。人は前にロボットがいると立ち止まります。両方とも通り抜けますが、人が止まると知っている左の方が早く抜けます。",
   passage: "唯一の通り道を、立ち話の人だかりがふさいでいます。その中を2人が歩いて抜けます。どちらのドローンも頭上を飛び越えますが、右は歩いて抜ける人をかすめます。",
@@ -92,7 +92,7 @@ const HEAD_ASIDE = JA
       winsF: "rounds won knowing",
       winsN: "rounds won not knowing",
     };
-// On the stairs the left has only its own laser.
+// On the stairs and in the lobby the left has only its own laser.
 const HEAD_EYES = JA
   ? "<b>人がこれから居る場所</b><span>自分のレーザーで見つけた人だけの予測。人の位置は教わらない</span>"
   : "<b>Where people will be</b><span>a forecast of those its own laser finds; nobody tells it where people are</span>";
@@ -225,7 +225,7 @@ function loadScene(name) {
   const aside = name === "crowdbot-aside";
   both({ cmd: "scene", name: aside ? "crowdbot" : name, react: Number($("react").value) });
   send("now", { cmd: "mode", value: aside ? "forecast" : "now", knows: !aside });
-  setPair(aside, name === "loft");
+  setPair(aside, name === "loft" || name === "lobby");
   layers();
   if (paused) both({ cmd: "pause", value: true });
 }
