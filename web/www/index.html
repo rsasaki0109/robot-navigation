@@ -69,6 +69,7 @@
     <button data-pick="lobby">Crowded lobby</button>
     <button data-pick="flow">Two-way corridor</button>
     <button data-pick="turn">Crossroads</button>
+    <button data-pick="thor">Real people in a lab</button>
     <button data-pick="crowdbot">Real market crowd</button>
     <button data-pick="team">Four robots, one door</button>
     <button data-pick="crawl">Crouch under tables</button>
@@ -77,7 +78,7 @@
 
   <div class="stage" id="stage"><div class="legend" aria-hidden="true"><span><i class="dot robot"></i>robot and its plan</span><span><i class="dot person"></i>people, and where they will be</span><span><i class="dot goal"></i>goal</span><span class="laser"><i class="dot robot"></i>blue: what its laser sees; no ring: unseen</span></div></div>
   <p class="hint">Click the floor for a new goal; add people and walls with the tools below. Right-drag or two fingers: turn the view. Wheel or pinch: zoom.</p>
-  <p class="hint" id="own-laser">On the stairs, in the lobby, in the two-way corridor and at the crossroads nobody tells the robot where people are: it finds them with the laser on its body, here in your browser. In the lobby, from 300 starts, it touched someone in 5, by 22 cm at most (told where people are: none of 100; planning round where they are now, as a costmap does, told exactly: 84 of 100). In the corridor it touched no one in 180 starts; planning round where people are now, someone in all 60 tried. At the crossroads it touched someone in 2 of 240 starts, by 35 cm at most, both times the one who turns towards it. Planning round where people are now, 149, all of them the one walking up and down the corridor beyond; told where people are and that they may turn, 1.</p>
+  <p class="hint" id="own-laser">On the stairs, in the lobby, in the two-way corridor, at the crossroads and among the people recorded in a lab nobody tells the robot where people are: it finds them with the laser on its body, here in your browser. In the lobby, from 300 starts, it touched someone in 5, by 22 cm at most (told where people are: none of 100; planning round where they are now, as a costmap does, told exactly: 84 of 100). In the corridor it touched no one in 180 starts; planning round where people are now, someone in all 60 tried. At the crossroads it touched someone in 2 of 240 starts, by 35 cm at most, both times the one who turns towards it. Planning round where people are now, 149, all of them the one walking up and down the corridor beyond; told where people are and that they may turn, 1. Among the recorded people it touched someone in 1 of 120 starts, by 1.5 cm (told where people are: 0; planning round where they are now: 21).</p>
   <p id="status" role="status"></p>
   <div class="links">
     <a class="cta" href="compare.html">Side by side with a costmap →</a>

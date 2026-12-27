@@ -100,7 +100,8 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   too, it touched no one in 180 starts, and planning round where people
   are now, someone in all 60 tried; at a crossroads, live too, in 2 of 240, and
   planning round where people are now, in 149, all of them someone met in the corridor
-  beyond
+  beyond; among people recorded in a lab (THÖR), live too, in 1 of 120, and
+  planning round where people are now, in 21
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt)).
   A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a

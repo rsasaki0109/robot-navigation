@@ -491,6 +491,7 @@ const SCENES = {
     },
   },
   thor: {
+    eyes: true,
     floor: "vinyl",
     label: JA ? "THÖR の実験室（記録された人）" : "THÖR lab (recorded people)",
     build() {

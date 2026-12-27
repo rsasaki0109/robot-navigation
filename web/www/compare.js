@@ -225,7 +225,7 @@ function loadScene(name) {
   const aside = name === "crowdbot-aside";
   both({ cmd: "scene", name: aside ? "crowdbot" : name, react: Number($("react").value) });
   send("now", { cmd: "mode", value: aside ? "forecast" : "now", knows: !aside });
-  setPair(aside, ["loft", "lobby", "flow", "turn"].includes(name));
+  setPair(aside, ["loft", "lobby", "flow", "turn", "thor"].includes(name));
   layers();
   if (paused) both({ cmd: "pause", value: true });
 }
