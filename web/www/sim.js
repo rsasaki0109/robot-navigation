@@ -1315,7 +1315,7 @@ function tracked(tt) {
 // walking at a wall does not walk through it: once there, they may stop or
 // turn either way or back. The ways they may go for the planner, as `[share,
 // after s, vx, vy]` each; none: on as they are.
-const TURN = { walks: 0.4, slows: 0.6, since: 4, ahead: 3, room: 0.5, on: Q.get("turn") !== "0" };
+const TURN = { walks: 0.4, slows: 0.6, since: 4, ahead: 3, room: 0.5, on: Q.get("turn") !== "0", short: Q.get("short") !== "0" };
 // Where a laser has someone is some centimetres off: so much more room (m).
 const SEEN_BERTH = Number(Q.get("berth") ?? 0.05);
 // Being out of sight of its way ahead costs more (s a second), for a robot
@@ -1463,7 +1463,12 @@ function mayTurn(p) {
     const i = Math.floor(x / CELL), j = Math.floor(y / CELL);
     // Out of the map: by a doorway, walking on.
     if ((i < 0 || j < 0 || i >= GW || j >= GH) && Q.get("exit") !== "0") break;
-    if (i < 0 || j < 0 || i >= GW || j >= GH || occ[(k * GH + j) * GW + i]) return all(ways(Math.max(0.05, s), last[0], last[1]).map((w) => w.slice(1)));
+    if (i < 0 || j < 0 || i >= GW || j >= GH || occ[(k * GH + j) * GW + i]) {
+      // At the wall, or as likely half way there already: people stop and
+      // turn back short of it. Not on the stairs.
+      const at = Math.max(0.05, s), short = TURN.short && !onGround() && p.id != null;
+      return all((short ? [at / 2, at] : [at]).flatMap((q) => ways(q, last[0], last[1]).map((w) => w.slice(1))));
+    }
   }
   return onward();
 }

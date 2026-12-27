@@ -8,7 +8,7 @@ pictures of
 
     python3 web/tools/flow_video.py OUT.mp4 DIR [--turn] [--upright] [--still S]
 
-For --turn, the crossroads: SCENE=turn BEFORE=700, 15 s.
+For --turn, the crossroads: SCENE=turn BEFORE=2020, 15 s.
 """
 
 import json
@@ -36,10 +36,10 @@ FLOW = {
 }
 TURN = {
     "title": "Across, then past someone coming", "crop": (90, 345, 1830, 815), "of": 240, "dots": True,
-    "rows": [(NOW, NAV2, 152, "12.8 s"), (WILL, OURS, 8, "13.0 s")],
-    "lines": ["All 152 touched the one in the corridor beyond. The 8: that one 5 times, the one who turns 3 times.",
-              "Shown: the start at the medians. Same planner twice, in simulation: not Nav2 itself."],
-    "tall": ["All 152 touched the one in the corridor", "beyond. The 8: that one 5 times, the one", "who turns 3 times. Shown: the start at the", "medians. Same planner twice, in", "simulation: not Nav2 itself."],
+    "rows": [(NOW, NAV2, 149, "12.8 s"), (WILL, OURS, 2, "13.1 s")],
+    "lines": ["All 149 touched the one in the corridor beyond, the 2 the one who turns.",
+              "Shown: the start nearest the medians. Same planner twice, in simulation: not Nav2 itself."],
+    "tall": ["All 149 touched the one in the corridor", "beyond, the 2 the one who turns.", "Shown: the start nearest the medians.", "Same planner twice, in simulation:", "not Nav2 itself."],
 }
 CARD_S = 6.0
 FLASH = 12  # pictures a touch stays marked

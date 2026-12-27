@@ -92,14 +92,14 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   Leaning its body back to look up the stairs first, and looking twice for a
   safe way, it touched someone in 1 of 100 other starts, not 10; the live
   demo does the same in your browser, on nothing but its laser. So does its
-  lobby of six people: someone touched in 3 of 100 starts, none when told where
-  they are, and 84 planning round where they are now, as a costmap does
+  lobby of six people: someone touched in 5 of 300 starts, none of 100 when told
+  where they are, and 84 of 100 planning round where they are now, as a costmap does
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/lobby_laser.txt)).
   In five other scenes on its laser it got there in all of 300 starts, touching
   someone in 13, or 5 when told; along a corridor of two-way traffic, live
-  too, it touched someone in 1 of 120 starts, and planning round where people
-  are now, in all 60 tried; at a crossroads, live too, in 8 of 240, and planning
-  round where people are now, in 152, all of them someone met in the corridor
+  too, it touched no one in 180 starts, and planning round where people
+  are now, someone in all 60 tried; at a crossroads, live too, in 2 of 240, and
+  planning round where people are now, in 149, all of them someone met in the corridor
   beyond
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt)).
   A quadruped up stairs to a loft and crouching
