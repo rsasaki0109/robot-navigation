@@ -1967,10 +1967,13 @@ function robotMesh(material) {
       g.add(rotor, blades);
     }
   } else if (shape.legs) {
-    // Body, four legs and a head, within the planner's 0.3 m.
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.26), material);
-    body.position.y = 0.36;
-    g.add(body);
+    // Body, four legs and a head, within the planner's 0.3 m. The body
+    // leans on its own (?record: `drawScan`).
+    const trunk = new THREE.Group();
+    trunk.name = "trunk";
+    trunk.position.y = 0.36;
+    trunk.add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.26), material), lidar(0.12, 0.07));
+    g.add(trunk);
     for (const [dx, dz] of [[0.19, 0.1], [-0.19, 0.1], [0.19, -0.1], [-0.19, -0.1]]) {
       const upper = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.05), M.dark);
       upper.position.set(dx, 0.27, dz + Math.sign(dz) * 0.04);
@@ -1979,7 +1982,6 @@ function robotMesh(material) {
       lower.rotation.z = 0.25;
       g.add(upper, lower);
     }
-    g.add(lidar(0.12, 0.43));
   } else if (shape.outline) {
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.26, 0.3), material);
     body.position.y = 0.17;
@@ -1992,8 +1994,8 @@ function robotMesh(material) {
   if (material !== M.planGhost) g.add(blob(shape.climb ? 0.7 : shape.outline ? 1.2 : 0.9));
   // A nose, to see which way it faces.
   const nose = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.06), M.dark);
-  nose.position.set(shape.outline ? 0.4 : shape.climb ? 0.16 : shape.legs ? 0.28 : shape.radius, shape.climb ? 0.03 : shape.legs ? 0.4 : 0.3, 0);
-  g.add(nose);
+  nose.position.set(shape.outline ? 0.4 : shape.climb ? 0.16 : shape.legs ? 0.28 : shape.radius, shape.climb ? 0.03 : shape.legs ? 0.04 : 0.3, 0);
+  (g.getObjectByName("trunk") || g).add(nose);
   g.traverse((o) => {
     if (o.isMesh && o.material === material) o.userData.paint = true;
     if (o.isMesh) o.castShadow = material !== M.planGhost && o.material !== M.blob;
@@ -2028,6 +2030,37 @@ function buildRobot() {
 function placeObj(o, x, y, z, th) {
   o.position.copy(V(x, y, shape.climb || onGround() ? z : 0));
   o.rotation.y = th;
+}
+
+// ?record, with `window.__scan`: another navigator's laser as it was at `t`,
+// rows [t, lean (m a metre), [x, y, z, on a person (0 or 1), ...]]: the
+// plane it saw, its rim, the hits on people, and the body's lean.
+let fan = null;
+function drawScan() {
+  const rows = window.__scan;
+  let row = rows[0];
+  for (const r of rows) { if (r[0] > t + 1e-6) break; row = r; }
+  robotObj.getObjectByName("trunk").rotation.z = Math.atan(row[1]);
+  if (!fan) {
+    const color = css("--plan");
+    fan = new THREE.Group();
+    fan.add(
+      new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })),
+      new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 })),
+      new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: 0xff2d55, size: 0.16 })),
+    );
+    fan.traverse((o) => { o.frustumCulled = false; });
+    scene.add(fan);
+  }
+  const ends = [], hits = [], q = row[2];
+  for (let k = 0; k < q.length; k += 4) {
+    const v = V(q[k], q[k + 1], q[k + 2] + 0.01);
+    ends.push(v);
+    if (q[k + 3]) hits.push(v);
+  }
+  const from = V(robot.x, robot.y, robot.z + 0.31), sides = [];
+  ends.forEach((v, k) => sides.push(from, v, ends[(k + 1) % ends.length]));
+  [sides, ends, hits].forEach((pts, k) => { fan.children[k].geometry.dispose(); fan.children[k].geometry = new THREE.BufferGeometry().setFromPoints(pts); });
 }
 
 let planLine = null;
@@ -2413,6 +2446,7 @@ function draw() {
   placeObj(robotObj, robot.x, robot.y, robot.z, robot.th);
   // Crouched (0.3 m) to standing (0.5 m).
   robotObj.scale.y = crouchScale(robot.z);
+  if (RECORD && window.__scan) drawScan();
   mates.forEach((m, n) => {
     const g = mateObjs[n];
     if (!g) return;
