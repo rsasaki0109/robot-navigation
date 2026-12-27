@@ -1313,26 +1313,32 @@ function tracked(tt) {
 const TURN = { walks: 0.4, slows: 0.6, since: 4, ahead: 3, room: 0.5, on: Q.get("turn") !== "0" };
 // Where a laser has someone is some centimetres off: so much more room (m).
 const SEEN_BERTH = Number(Q.get("berth") ?? 0.05);
-let walkers = new Map(); // by track, or person: [their last walking velocity, when]
+let walkers = new Map(); // by track, or person: their walking velocities of late, [when, vx, vy, speed]
 function mayTurn(p) {
   const speed = Math.hypot(p.vx, p.vy), key = p.id ?? p;
-  let last = walkers.get(key);
+  const walked = (walkers.get(key) || []).filter((q) => t - q[0] < TURN.since);
+  if (speed > TURN.walks) walked.push([t, p.vx, p.vy, speed]);
+  walkers.set(key, walked);
+  // Their pace: the middle one, as a new track's first speeds can be far
+  // off; none until they have walked for most of a second.
+  if (!walked.length || walked[walked.length - 1][0] - walked[0][0] < 0.8) return [];
+  const pace = walked.map((q) => q[3]).sort((a, b) => a - b)[walked.length >> 1];
+  const [, wx, wy, ws] = walked.findLast((q) => q[3] >= 0.9 * pace), last = [(wx / ws) * pace, (wy / ws) * pace];
+  const ways = (after, vx, vy, on = []) => {
+    const all = [[after, 0, 0], [after, -vx, -vy], [after, -vy, vx], [after, vy, -vx], ...on];
+    return all.map((w) => [1 / all.length, ...w]);
+  };
   // A track slows down over half a second when its person stops at once, and
-  // picks up as slowly: well below their pace, they may be doing either.
-  const pace = last && t - last[2] < TURN.since ? Math.hypot(last[0], last[1]) : 0;
-  if (speed > Math.max(TURN.walks, TURN.slows * pace)) {
-    // Their pace: as now, or a little less than before (a new track's first
-    // speeds can be far too high).
-    const v = Math.max(speed, pace + 0.2 * (speed - pace));
-    walkers.set(key, last = [(p.vx / speed) * v, (p.vy / speed) * v, t]);
-  }
-  else if (!pace) return [];
-  const ways = (after, vx, vy) => [[0.25, after, 0, 0], [0.25, after, -vx, -vy], [0.25, after, -vy, vx], [0.25, after, vy, -vx]];
-  if (last[2] < t) return ways(0.05, last[0], last[1]);
+  // picks up as slowly: well below their pace, they may be doing either, or
+  // walk on slower.
+  if (speed < TURN.slows * pace) return ways(0.05, last[0], last[1], speed > 0.1 ? [[0.05, p.vx, p.vy]] : []);
+  if (speed <= TURN.walks) return [];
   const k = Math.floor(1 / CELL);
   for (let s = 0; s <= TURN.ahead; s += CELL / speed) {
     const x = p.x + p.vx * s + (p.vx / speed) * TURN.room, y = p.y + p.vy * s + (p.vy / speed) * TURN.room;
     const i = Math.floor(x / CELL), j = Math.floor(y / CELL);
+    // Out of the map: by a doorway, walking on.
+    if ((i < 0 || j < 0 || i >= GW || j >= GH) && Q.get("exit") !== "0") return [];
     if (i < 0 || j < 0 || i >= GW || j >= GH || occ[(k * GH + j) * GW + i]) return ways(Math.max(0.05, s), last[0], last[1]);
   }
   return [];
