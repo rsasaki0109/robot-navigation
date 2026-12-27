@@ -7,7 +7,7 @@ const WATCH = {
   corridor: "Someone comes the other way down a corridor too narrow to pass, and stops for a robot in front of them. Told so, the left side waits out of the way and goes after them. The right side meets them face to face, and neither moves.",
   door: "A 0.8 m door, one at a time; people stop for a robot in front of them. Both get through. The left side, told that they stop, does so sooner.",
   passage: "A crowd stands talking across the only way through, and two people walk through it. Both drones fly over heads. The right side brushes the people walking through.",
-  loft: "A quadruped to a loft up a flight of stairs, people walking up and down them. The left plans on the ground's height and goes up among them. The right has a costmap's one floor, where the stairs and the loft are walls: there is no way to the goal, and it waits where it is.",
+  loft: "A quadruped to a loft up a flight of stairs, people walking up and down them. The left plans on the ground's height and goes up among them. Nobody tells it where they are: it finds them with the laser on its body (blue), leaning back to look up the stairs; whoever has no ring it has not seen. The right has a costmap's one floor, where the stairs and the loft are walls: there is no way to the goal, and it waits where it is.",
   team: "Four robots cross through one 0.9 m door, two from each side, with people walking about. On the left each plans around the plans of the robots before it, reserving space-time, and waits its turn at the door. On the right each sees the others only where they are now, and they meet in the door.",
   crawl: "A row of low tables (0.5 m) across the room, and the one way round at the far end, where people walk. The left crouches and goes under them. The right has one height, standing, so the tables are a wall: it goes round, through the people.",
   meet: "The goal is a person walking the length of the room (green ring): reach their side. The left goes to where it can meet them as they pass, on their forecast. The right heads for where they are now and re-aims as they move, as following a moving goal does: it ends up chasing them.",
@@ -32,7 +32,7 @@ const WATCH = {
   thor: "Real people: a lab recorded by motion capture in THÖR (CC BY 4.0), replayed on their own paths; walls are wherever nobody walked. They do not react to the robots. Try a few rounds: the forecast does not win them all.",
 };
 const WATCH_JA = {
-  loft: "四足ロボットが階段を登って中2階へ行きます。階段は人が上り下りしています。左は地面の高さの上で計画し、人の間を登っていきます。右はコストマップと同じ 1 フロアの地図しかなく、階段も中2階も壁です。ゴールへの道がなく、その場で待ちます。",
+  loft: "四足ロボットが階段を登って中2階へ行きます。階段は人が上り下りしています。左は地面の高さの上で計画し、人の間を登っていきます。人の位置は教わらず、体に付いたレーザー（青い面）で見つけ、体を傾けて階段の上も見ます。輪のない人は見えていません。右はコストマップと同じ 1 フロアの地図しかなく、階段も中2階も壁です。ゴールへの道がなく、その場で待ちます。",
   team: "4台のロボットが、両側から2台ずつ、幅0.9 m のドア1つを通り抜けます。人も歩いています。左は各ロボットが先に計画したロボットの経路を避けて時空間を予約し、ドアの前で順番を待ちます。右は互いを今の位置でしか見ず、ドアで鉢合わせます。",
   crawl: "高さ0.5 m の低いテーブルが部屋を横切って並び、回り道は奥の1か所だけで、そこを人が歩いています。左はしゃがんでテーブルの下をくぐります。右は立った時の高さしかないので、テーブルは壁です。人の間を回り道します。",
   meet: "ゴールは部屋を端から端へ歩いている人（緑の輪）で、その横に着くことです。左は予測から、相手が通りかかる所へ先回りします。右は相手の今の位置へ向かい、動くたびに向け直します。動くゴールを追いかける方式と同じで、後を追う形になります。",
@@ -92,10 +92,14 @@ const HEAD_ASIDE = JA
       winsF: "rounds won knowing",
       winsN: "rounds won not knowing",
     };
-function setPair(aside) {
+// On the stairs the left has only its own laser.
+const HEAD_EYES = JA
+  ? "<b>人がこれから居る場所</b><span>自分のレーザーで見つけた人だけの予測。人の位置は教わらない</span>"
+  : "<b>Where people will be</b><span>a forecast of those its own laser finds; nobody tells it where people are</span>";
+function setPair(aside, eyes) {
   const h = aside ? HEAD_ASIDE : HEAD;
   NAME = aside ? NAMES.aside : NAMES.costmap;
-  $("pane-forecast").querySelector("header").innerHTML = h.forecast;
+  $("pane-forecast").querySelector("header").innerHTML = eyes ? HEAD_EYES : h.forecast;
   $("pane-now").querySelector("header").innerHTML = h.now;
   $("score-forecast").querySelector("span").textContent = h.winsF;
   $("score-now").querySelector("span").textContent = h.winsN;
@@ -221,7 +225,7 @@ function loadScene(name) {
   const aside = name === "crowdbot-aside";
   both({ cmd: "scene", name: aside ? "crowdbot" : name, react: Number($("react").value) });
   send("now", { cmd: "mode", value: aside ? "forecast" : "now", knows: !aside });
-  setPair(aside);
+  setPair(aside, name === "loft");
   layers();
   if (paused) both({ cmd: "pause", value: true });
 }

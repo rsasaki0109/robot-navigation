@@ -928,8 +928,9 @@ function reset() {
     p.s = p.s0; p.dir = 1; p.wait = p.wait0 || 0; place(p);
   }
   openEyes();
-  // On its own eyes it has looked round for a second.
-  const n0 = Math.round(Math.max(BEFORE, eyesOpen() ? 1 : 0) * 30);
+  // On its own eyes it has looked round for a second; people are as far on
+  // their ways without them, for the two to compare (?record: as measured).
+  const n0 = Math.round(Math.max(BEFORE, eyesOpen() || (onGround() && !RECORD) ? 1 : 0) * 30);
   for (let k = 0; k < n0; k++) {
     if (eyesOpen() && n0 - k <= 30 && (n0 - k) % 3 === 0) look((k - n0) / 30);
     stepPeople(1 / 30);
