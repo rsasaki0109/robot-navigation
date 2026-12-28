@@ -140,17 +140,18 @@ people at once (36 tracked; half of what is shown is filled in where the
 tracks break), who step aside for the robot as fitted on those recordings
 (they made room for the robot recorded among them). The forecast planner is
 told how (`SpaceTimeAstar::step_aside`: each branch of its search carries
-how far it has pushed the nearest eight people off their way). In an
-earlier, denser version of the scene, over 10 rounds to random goals the
-forecast touched nobody and took 12.6 s on average; the costmap view touched someone in 1 and took 16.2 s.
+how far it has pushed the nearest eight people off their way). In 40
+runs, from 35 moments of the recording, neither it nor the costmap view
+touched anyone; it took 13.2 s on average, the costmap view 15.1 s, and on the
+robot's own laser, not live in this scene, 19.4 s.
 Unchecking *Planner knows people step aside* (`?aside=0`) plans on the
-same people seen only where they are, walking on: over the same 10 rounds it
-touched nobody either but took 14.8 s on average, longer in all 10. In the
+same people seen only where they are, walking on: over the same 40 runs it
+took 15.4 s on average, longer in 29, and brushed someone in 2, by 1 mm. In the
 demo people step aside exactly as the planner assumes; on the recordings
 themselves, with a forecast that widens faster, robot-autonomy's
 `crowdbot_crossing` (`aside`) found no gain from it.
-Plans that come late hurt either way: with every plan held 0.5 s
-(`?record&lag=0.5`) the same 10 rounds touched someone in 8 knowing and 7
+Plans that come late hurt either way: in an earlier, denser version of the
+scene, with every plan held 0.5 s (`?record&lag=0.5`), 10 rounds to random goals touched someone in 8 knowing and 7
 not. So when plans come over 0.05 s late on average, the robot does not
 take a step that brings it within 5 cm of someone and waits for a newer
 plan, as Nav2's `collision_monitor` stops a robot: 0 contacts in both
@@ -179,7 +180,7 @@ corridor the costmap view meets a person head-on and is still waiting at
 30 s, while the forecast takes the side passage and arrives in 20.2 s. One
 run each, chosen because they differ: in the same setting the crossing and
 door scenes are about even (12.2 vs 12.5 s, 12.9 vs 13.4 s, no contacts),
-on THÖR (the scene as it then was) neither touches anyone, and in the CrowdBot market, where the
+on THÖR (the scene as it then was) neither touches anyone, and in the CrowdBot market (denser then), where the
 forecast planner knows how people step aside, it arrives in 15.5 s with 0
 contacts and the costmap view in 18.4 s with 2 (over 10 rounds to random
 goals: the forecast 0 contacts and 12.6 s on average, the costmap view
