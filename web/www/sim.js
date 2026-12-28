@@ -933,7 +933,7 @@ function reset() {
   pending = false;
   planId++; // answers to earlier queries are dropped
   t = 0;
-  lastReplan = -1;
+  lastReplan = heldAt = -1;
   seen = null;
   lastWhy = null; whyUntil = -1; slowed = false;
   calmUntil = -1;
@@ -1431,6 +1431,9 @@ function mayTurn(p) {
   return onward();
 }
 
+// Which plan is followed at tt: one that came may wait for its first moment.
+const planAt = (r, tt) => (r.nextPlan && tt >= r.nextPlan.pts[0][0] ? r.nextPlan : r.plan);
+let heldAt = -1; // when it last stopped short of someone, off its plan
 function requestPlan() {
   if (pending || !goal) return;
   // Plan from where the robot will be once the answer is back, by the
@@ -1442,7 +1445,8 @@ function requestPlan() {
   const lead = Math.min(1.0, Math.max(0.15, 1.5 * avg));
   askedAt = t;
   const tq = t + lead;
-  const [x, y, z] = plan ? at(plan, tq) : [robot.x, robot.y, robot.z];
+  const from = planAt({ plan, nextPlan }, tq);
+  const [x, y, z] = from ? at(from, tq) : [robot.x, robot.y, robot.z];
   if (meet != null && stats.arrived == null) goal = meetGoal(tq, x, y);
   const forecastOn = $("mode").value === "forecast";
   // With people who stand for it, the forecast planner knows they do; a
@@ -1569,7 +1573,7 @@ function requestPlan() {
       kept: walk && plan ? [[tq, x, y, z], ...plan.pts.filter((q) => q[0] > tq)] : undefined,
       gain: Number(Q.get("gain") ?? 1), // s; ?gain= to try others
       team: mates.length ? mates.map((m) => {
-        const [mx, my] = m.plan ? at(m.plan, tq) : [m.x, m.y];
+        const its = planAt(m, tq), [mx, my] = its ? at(its, tq) : [m.x, m.y];
         return { start: [mx, my, m.th], goal: m.goal };
       }) : undefined,
       people_sigma: eyes ? on.map((p) => (yields ? Math.min(p.sigma, 0.1) : p.sigma)) : undefined,
@@ -1615,6 +1619,8 @@ worker.onmessage = (e) => {
   if (r.id !== planId) return;
   pending = false;
   stats.lag.push(t - askedAt);
+  // Asked for from further on, before it stopped: not from where it is.
+  if (askedAt < heldAt) { requestPlan(); return; }
   (r.team || []).forEach((a, n) => {
     const m = mates[n];
     if (!m) return;
@@ -1732,11 +1738,19 @@ function stepRobot(dt) {
     return;
   }
   stepMates(dt);
-  if (nextPlan && t >= nextPlan.pts[0][0]) { plan = nextPlan; nextPlan = null; showPlan(); }
+  if (nextPlan && t >= nextPlan.pts[0][0]) {
+    // Come late to a robot still at its start: it sets off now, not from
+    // where it would have been by now.
+    const [t0, x0, y0] = nextPlan.pts[0], late = t - t0;
+    if (late > 0.1 && Math.hypot(x0 - robot.x, y0 - robot.y) < 0.05) nextPlan.pts = nextPlan.pts.map(([s, ...p]) => [s + late, ...p]);
+    plan = nextPlan; nextPlan = null; showPlan();
+  }
   if (!plan) return;
   const [x, y, z, i] = at(plan, t);
   if (blocked(x, y, z)) {
     // Hold here until a newer plan comes: the old one walks into someone.
+    heldAt = t;
+    nextPlan = null;
     plan = { pts: [[t, robot.x, robot.y, robot.z], [t + 60, robot.x, robot.y, robot.z]] };
     showPlan();
     return;
