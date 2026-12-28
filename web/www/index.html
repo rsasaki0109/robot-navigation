@@ -29,6 +29,7 @@
   </header>
   <figure class="top">
     <video autoplay muted loop playsinline controls preload="auto" poster="short.jpg" src="short.mp4" aria-label="Six scenes in 30 seconds, one above the other: planning for where people will be on top, seeing them where they are now below: blind doorways, two-way foot traffic in a corridor, a queue at a counter, people getting out of a lift, a wheelchair user coming through a door, and a child who runs across"></video>
+    <script>if (/[?&]embed\b/.test(location.search)) { const v = document.currentScript.previousElementSibling; v.removeAttribute("src"); v.load(); } // Hidden there.</script>
     <nav class="chapters" aria-label="All fifteen scenes: the whole video, by scene">
       <a href="short.mp4#t=0" data-loop data-scenes="blind@0 flow@5.3 queue@9.37 lift@13.43 wheelchair@17.5 child@21.57 @25.63" data-label="Six scenes in 30 seconds">30 s cut</a>
       <a data-scene="corner" href="seven_more.mp4#t=7.03"><span>0:07</span> Blind corner</a>
@@ -52,7 +53,7 @@
     <figcaption>In 30 s: the same planner and people, on top planning for where people will be, below seeing them only where they are now, as a costmap does. Six clips in simulation, picked for where the difference shows. <a href="seven_more.mp4">All fifteen scenes, whole</a> (177 s) end with where it is close or slower, and every number is on the <a href="compare.html">side-by-side page</a>. Upright, for phones: <a href="short_vertical.mp4">30 s</a>, <a href="seven_more_vertical.mp4">177 s</a>.</figcaption>
   </figure>
   <figure class="minute" id="minute">
-    <video controls muted loop playsinline preload="none" poster="pains.jpg" src="pains.mp4" aria-label="The six pains one after another, Nav2 beside this planner: people, finding its place, pushed, settings, memory, stairs; under each the count over all runs, and at the end all six in a table"></video>
+    <video controls muted loop playsinline preload="none" data-poster="pains.jpg" src="pains.mp4" aria-label="The six pains one after another, Nav2 beside this planner: people, finding its place, pushed, settings, memory, stairs; under each the count over all runs, and at the end all six in a table"></video>
     <figcaption>All six pains in a minute, Nav2 beside this: one run shown of each, sped up, and under it the count over all runs (memory: the median of five). Each has its own video and its fine print below.</figcaption>
   </figure>
   <ul class="pains" aria-label="Nav2's pain, and here">
@@ -159,15 +160,16 @@
         <tr class="ours"><th scope="row">This planner, on its own laser</th><td><i style="--of:0.015"></i><b>3</b></td></tr>
       </table>
       <figure class="real">
-        <video autoplay muted loop playsinline poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="One recorded THÖR crossing three times: real Nav2 with DWB is hit at 5.0 s, real Nav2 with MPPI at 3.0 s, and this planner, seeing people only through its own laser, arrives in 8.0 s without contact"></video>
+        <video autoplay muted loop playsinline data-poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="One recorded THÖR crossing three times: real Nav2 with DWB is hit at 5.0 s, real Nav2 with MPPI at 3.0 s, and this planner, seeing people only through its own laser, arrives in 8.0 s without contact"></video>
+        <script>if (/[?&]embed\b/.test(location.search)) { const v = document.currentScript.previousElementSibling; v.removeAttribute("src"); v.load(); } // Hidden there.</script>
         <figcaption>Real Nav2, not a look-alike: one crossing of THÖR's recorded people, driven by ROS 2 Jazzy's Nav2 with DWB (hit at 5.0 s) and with MPPI (hit at 3.0 s), and by this planner seeing them only through its own simulated laser and tracker (no contact, there in 8.0 s). One crossing of 197; the totals are above.</figcaption>
       </figure>
       <figure class="real" id="corridor">
-        <video controls muted loop playsinline preload="none" poster="flow.jpg" src="flow.mp4" aria-label="A 3 m corridor with people walking both ways, twice. Planning round where people are now the robot touches someone six times on the way through; planning for where they will be, on its own laser, it touches no one"></video>
+        <video controls muted loop playsinline preload="none" data-poster="flow.jpg" src="flow.mp4" aria-label="A 3 m corridor with people walking both ways, twice. Planning round where people are now the robot touches someone six times on the way through; planning for where they will be, on its own laser, it touches no one"></video>
         <figcaption>Through a corridor of two-way traffic (31 s, real time). Below, the robot finds people with its own laser and plans for where they will be; above, the same planner is told exactly where they are, but only that, as a costmap would hold them: not Nav2 itself. From 60 starts it touched someone in none below and in all 60 above. All got there, 3 s later below (medians 24.9 s and 21.7 s). The start shown is the one nearest the medians. In simulation; people walk on and make way for nobody. <a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt">Every run</a>. <a href="compare.html?scene=flow">Try it side by side</a>. Upright, for phones: <a href="flow_vertical.mp4">the same</a>.</figcaption>
       </figure>
       <figure class="real" id="crossroads">
-        <video controls muted loop playsinline preload="none" poster="turn.jpg" src="turn.mp4" aria-label="A crossroads of corridors, twice. Planning round where people are now the robot touches someone it meets in the corridor beyond; planning for where they will be, on its own laser, it touches no one"></video>
+        <video controls muted loop playsinline preload="none" data-poster="turn.jpg" src="turn.mp4" aria-label="A crossroads of corridors, twice. Planning round where people are now the robot touches someone it meets in the corridor beyond; planning for where they will be, on its own laser, it touches no one"></video>
         <figcaption>Over a crossroads, where someone turns towards the robot, and past someone else in the corridor beyond (20 s, real time). Below, on its own laser, planning for where people will be; above, the same planner told exactly where they are, but only that: not Nav2 itself. From 240 starts it touched someone in 2 below and in 149 above; all got there, in 13.1 s and 12.8 s (medians). To be fair: all 149 are the one in the corridor beyond. The one who turns was touched twice below, never above. The start shown is the one nearest the medians, in simulation. <a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt">Every run</a>. <a href="compare.html?scene=turn">Try it side by side</a>. Upright, for phones: <a href="turn_vertical.mp4">the same</a>.</figcaption>
       </figure>
       <details>
@@ -187,7 +189,7 @@
         <tr class="ours"><th scope="row">This node</th><td><i style="--of:1.000"></i><b>72</b></td></tr>
       </table>
       <figure class="real" id="located">
-        <video controls muted loop playsinline preload="none" poster="located.jpg" src="located.mp4" aria-label="The same start and drive on Nav2's depot map, twice, nobody told where: AMCL takes itself to be metres away from where it is; this node says it does not know, finds its place after a few metres, and again after being carried elsewhere. Then all 72 tries as squares, right or wrong"></video>
+        <video controls muted loop playsinline preload="none" data-poster="located.jpg" src="located.mp4" aria-label="The same start and drive on Nav2's depot map, twice, nobody told where: AMCL takes itself to be metres away from where it is; this node says it does not know, finds its place after a few metres, and again after being carried elsewhere. Then all 72 tries as squares, right or wrong"></video>
         <figcaption>Set down and told nothing (32 s), on Nav2's own depot map: the same start and the same drive for both, AMCL asked to search the whole map. The red dots are the laser's view, put where the robot believes it is; on the walls, it is right. This node first says it does not know, and finds its place as it drives; AMCL gives a wrong one. Then both are picked up and set down elsewhere: both are wrong at first, this node finds itself again. One try, picked because AMCL fails in it; the squares at the end are all 72, those where AMCL is right and those where this is wrong among them.</figcaption>
       </figure>
     </article>
@@ -201,7 +203,7 @@
         <tr class="ours"><th scope="row">This node</th><td><i style="--of:0.000"></i><b>0</b></td></tr>
       </table>
       <figure class="real" id="pushed">
-        <video controls muted loop playsinline preload="none" poster="pushed.jpg" src="pushed.mp4" aria-label="The same start among the same people in Nav2's Gazebo world, twice: Nav2 is pushed, takes itself to be elsewhere and says its goal is reached 3.8 m away from it; this planner is pushed too, keeps its place and reaches all five goals"></video>
+        <video controls muted loop playsinline preload="none" data-poster="pushed.jpg" src="pushed.mp4" aria-label="The same start among the same people in Nav2's Gazebo world, twice: Nav2 is pushed, takes itself to be elsewhere and says its goal is reached 3.8 m away from it; this planner is pushed too, keeps its place and reaches all five goals"></video>
         <figcaption>Pushed by people (30 s): Nav2 and this planner from the same start among the same people. The red dots are the laser's view, put where the robot believes it is; on the walls, it is right. Both are pushed at the same moment, 38 s in. This one keeps its place (a few centimetres off) and reaches 5 of 5; Nav2 loses it, says “goal reached” 3.8 m from the goal, and ends with 3 of 5. One of 16 starts, picked because both are pushed at once; over 32 starts Nav2 lost its place in 16, this in none (2 with the version filmed).</figcaption>
       </figure>
     </article>
@@ -218,7 +220,7 @@
       <p class="note">For three of the six, Nav2 also needed an extra filter for its odometry. It was told where the robot starts and whether time is simulated; this node was not. Set up, Nav2 drives them all: the difference is the setting up.</p>
       <pre><code>brain_node --ros-args -p map:=FILE.yaml -p radius:=0.22</code></pre>
       <figure class="real" id="six">
-        <video controls muted loop playsinline preload="none" poster="six.jpg" src="six.mp4" aria-label="Six robots, each on its own copy of a map of two rooms. With Nav2 as shipped one reaches the goal and five never move. With this node all six reach it, in 25 to 51 s"></video>
+        <video controls muted loop playsinline preload="none" data-poster="six.jpg" src="six.mp4" aria-label="Six robots, each on its own copy of a map of two rooms. With Nav2 as shipped one reaches the goal and five never move. With this node all six reach it, in 25 to 51 s"></video>
         <figcaption>The six (29 s, five times real time), first with Nav2 as shipped, then with this node. Under each robot is what the node has found out: which laser it has, where it is, that it is slower than it was told to go. Robots made up for this, on a drawn map with no simulator, one run each.</figcaption>
       </figure>
     </article>
@@ -227,7 +229,7 @@
       <p><b class="nav2">In Nav2</b> Navigation and localisation hold 224 MB, on a large map about a gigabyte, and take over half of a processor core.</p>
       <p><b>Here</b> 23 MB and 4 % of a core for the same drive, 31 MB on the large map, reading the map and finding the robot on it included: planner and node are written in Rust.</p>
       <figure class="real" id="heavy">
-        <video controls muted loop playsinline preload="none" poster="heavy.jpg" src="heavy.mp4" aria-label="The same five goals driven by Nav2 and by this node, with a square for every MB held and a graph of processor use. On the 100 m map Nav2's squares fill the panel, over a thousand, and this node's a line of 31"></video>
+        <video controls muted loop playsinline preload="none" data-poster="heavy.jpg" src="heavy.mp4" aria-label="The same five goals driven by Nav2 and by this node, with a square for every MB held and a graph of processor use. On the 100 m map Nav2's squares fill the panel, over a thousand, and this node's a line of 31"></video>
         <figcaption>The same five goals, side by side (29 s, eight times real time): a square for every MB held, and the share of one processor core. First on the simulation's 20 m map, then on a 100 m one. One run each; the table below has five.</figcaption>
       </figure>
       <figure class="memory" id="memory">
@@ -265,15 +267,15 @@
       <p><b class="nav2">In Nav2</b> A costmap has one floor, and no height and no time in it: stairs are a wall, a table is a wall or nothing, and two robots at one door see each other as things in the way.</p>
       <p><b>Here</b> The search has height and time in it: up the stairs to a loft among people, crouching under 0.5 m tables, a drone over heads, four robots through one door reserving space-time.</p>
       <figure class="real" id="stairs">
-        <video controls muted loop playsinline preload="none" poster="stairs.jpg" src="stairs.mp4" aria-label="One room with stairs to a loft and four people walking, four times. Nav2 on the map its laser makes never starts; with the stairs drawn free by hand it stops before them; with its laser ignored too it climbs and touches someone; this planner climbs in 16 s on the same laser and touches no one"></video>
+        <video controls muted loop playsinline preload="none" data-poster="stairs.jpg" src="stairs.mp4" aria-label="One room with stairs to a loft and four people walking, four times. Nav2 on the map its laser makes never starts; with the stairs drawn free by hand it stops before them; with its laser ignored too it climbs and touches someone; this planner climbs in 16 s on the same laser and touches no one"></video>
         <figcaption>The real Nav2 at the stairs (27 s, twice real time), told three ways, and this planner. Of 20 starts each, up at the loft: 0 on the map its laser makes, 0 with the stairs drawn free by hand (its laser still sees a wall there, also with nobody about), 20 with the laser ignored as well, touching someone in all 20. This planner on the same laser: 20, touching someone in 1, and in 8 of 100 further starts, half of them people who came down the stairs where the laser cannot see them. Told where people are: 20, in none, and in 1 of the 100. Still not quite like for like: this planner has the ground's height as its map, and can walk sideways. People walk on regardless, also into a robot that stands still, and the simulated robot can walk the steps. <a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/stairs_nav2.txt">Every run</a>.</figcaption>
       </figure>
       <figure class="real" id="look">
-        <video controls muted loop playsinline preload="none" poster="look.jpg" src="look.mp4" aria-label="A quadruped at the stairs as someone comes down, twice. With its laser level it does not see them and touches them; leaning its body back it sees them on the steps, steps aside and climbs after"></video>
+        <video controls muted loop playsinline preload="none" data-poster="look.jpg" src="look.mp4" aria-label="A quadruped at the stairs as someone comes down, twice. With its laser level it does not see them and touches them; leaning its body back it sees them on the steps, steps aside and climbs after"></video>
         <figcaption>Looking up before it climbs (19 s). The laser is fixed to the body, so a quadruped can aim it: it leans back by up to 22° when that shows it more of its way. In 100 other starts, on the same laser, 10 touched someone with the laser level, 5 leaning, and 1 when it also looks a second time for a safe way, on a tighter forecast, before it takes the least risky one. That second look alone does nothing (10). All reached the loft, no slower. Told where people are: 0. The video is one of the 10. Simulated; its sense of its own tilt is half a degree off. The live demo above does it too, in your browser, on nothing but its laser (1 of the same 100 touched, 7 level): change “It knows of people” there to compare.</figcaption>
       </figure>
       <figure class="real">
-        <video controls muted playsinline preload="none" poster="beyond_flat.jpg" src="beyond_flat.mp4" aria-label="Three scenes side by side, this planner on the left and a costmap's view on the right: a quadruped up stairs to a loft, four robots through one door, and a quadruped crouching under low tables"></video>
+        <video controls muted playsinline preload="none" data-poster="beyond_flat.jpg" src="beyond_flat.mp4" aria-label="Three scenes side by side, this planner on the left and a costmap's view on the right: a quadruped up stairs to a loft, four robots through one door, and a quadruped crouching under low tables"></video>
         <figcaption>What a flat costmap cannot plan (71 s): stairs to a loft, four robots through one door, crouching under 0.5 m tables. Left this planner, right the same planner with a costmap's view; one run each, the numbers in the video. Scenes where the costmap view does as well are on the <a href="compare.html">side-by-side page</a>.</figcaption>
       </figure>
     </article>
@@ -306,7 +308,7 @@
 
   <section class="game clip">
     <h2>Watch: from behind the robot</h2>
-    <video controls playsinline preload="none" poster="follow.jpg" src="follow.mp4" aria-label="First real Nav2 on one recorded THÖR crossing, hit by people, beside this planner on its own laser; then side by side from behind each robot at eye height: left plans on where people will be, right on where they are now"></video>
+    <video controls playsinline preload="none" data-poster="follow.jpg" src="follow.mp4" aria-label="First real Nav2 on one recorded THÖR crossing, hit by people, beside this planner on its own laser; then side by side from behind each robot at eye height: left plans on where people will be, right on where they are now"></video>
     <p class="hint">100 s. It opens with real Nav2 (ROS 2 Jazzy) on one recorded THÖR crossing: with DWB and with MPPI it is hit, while this planner, seeing people only through its own laser, gets there untouched (over all 197 crossings, 54 hits against 3). Then the same people on both sides; left, planning on where they will be, right, on where they are now (a costmap, as Nav2 keeps people). In the lobby the left arrives in 16.6 s with no contacts and the right in 24.5 s with 3; in the corridor the right meets a person head-on and is still waiting at 30 s. One run each, chosen because they differ: in the crossing and door scenes the two are about even, on THÖR neither touches anyone, and in the CrowdBot market the left arrives in 15.5 s with no contacts and the right in 18.4 s with 2 (over 10 rounds to random goals the left touched nobody and took 12.6 s on average, the right touched someone in 1 and took 16.2 s). Try it yourself with “Follow robot”. On a phone the video is a 47 s upright cut: real Nav2, then the lobby and the corridor at 2× speed.</p>
   </section>
 

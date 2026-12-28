@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { makePerson, makeTable, makeCounter, makePillar, makeShelf, makeStall, makeStep, makeLoft, makeRail, makeLowTable, floorTexture, FLOOR_M, makeRoundRobot } from "./models.js";
+import { Crowd, makePerson, makeTable, makeCounter, makePillar, makeShelf, makeStall, makeStep, makeLoft, makeRail, makeLowTable, floorTexture, FLOOR_M, makeRoundRobot } from "./models.js";
 
 const W = 14, H = 8, TOP = 2.6, CELL = 0.1;
 const GW = Math.round(W / CELL), GH = Math.round(H / CELL), GD = Math.round(TOP / CELL);
@@ -89,16 +89,6 @@ let recClock = 0;
 const wall = () => (RECORD ? recClock * 1000 : performance.now());
 const post = (m) => { if (EMBED) window.parent.postMessage(m, location.origin); };
 if (EMBED) document.body.classList.add("embed");
-// On a phone, the upright cuts of the videos.
-if (matchMedia("(max-width: 700px)").matches) {
-  for (const [where, name] of [[".clip video", "follow"], ["#pushed video", "pushed"], ["#located video", "located"], ["#six video", "six"], ["#heavy video", "heavy"], ["#minute video", "pains"], ["#stairs video", "stairs"]]) {
-    const clip = document.querySelector(where);
-    if (!clip) continue;
-    clip.poster = `${name}_vertical.jpg`;
-    clip.src = `${name}_vertical.mp4`;
-  }
-}
-
 const SHAPES = {
   round: { radius: 0.25, z: 0.15, tall: 0.3 },
   long: {
@@ -1993,6 +1983,7 @@ const SOLID_K = Math.round(0.6 / CELL);
 let walls = null, glass = null;
 const propGroup = new THREE.Group();
 scene.add(propGroup);
+let propCrowd = null;
 function buildWalls() {
   for (const o of [walls, glass]) if (o) { scene.remove(o); o.geometry.dispose(); }
   // Furniture as models; its cells are not drawn as blocks.
@@ -2018,6 +2009,12 @@ function buildWalls() {
     o.traverse((m) => { if (m.isMesh) m.receiveShadow = true; });
     propGroup.add(o);
   });
+  if (propCrowd) { scene.remove(propCrowd); propCrowd.clearAll(); }
+  propCrowd = new Crowd();
+  propGroup.children.forEach((o) => propCrowd.take(o));
+  propGroup.updateMatrixWorld(true);
+  propCrowd.fill(propGroup.children);
+  scene.add(propCrowd);
   const runs = [];
   for (let j = 0; j < GH; j++)
     for (let i = 0; i < GW; i++) {
@@ -2061,7 +2058,11 @@ function buildWalls() {
 // they walk, a pause sign over someone standing for the robot, and ghosts
 // where the forecast has them in 1-3 s.
 const peopleGroup = new THREE.Group();
-scene.add(peopleGroup);
+const crowd = new Crowd();
+scene.add(peopleGroup, crowd);
+// Called by the renderer once every matrix is up to date.
+scene.onBeforeRender = () => crowd.fill(peopleGroup.children
+  .filter((g) => g.visible && g.userData.model?.visible).map((g) => g.userData.model));
 const personRingGeo = new THREE.RingGeometry(0.26, 0.31, 32).rotateX(-Math.PI / 2).translate(0, 0.006, 0);
 const ghostGeo = new THREE.CylinderGeometry(1, 1, PERSON_TALL, 24);
 const arrowGeo = new THREE.BufferGeometry().setFromPoints([
@@ -2129,7 +2130,7 @@ function syncPeople() {
     // The body, made when first seen; it walks as far as they moved.
     if (u.model && u.is !== p.kind) { g.remove(u.model); u.model = null; }
     if (!u.model) {
-      u.model = makePerson(n, p.kind); u.is = p.kind; g.add(u.model);
+      u.model = makePerson(n, p.kind); u.is = p.kind; g.add(u.model); crowd.take(u.model);
       // Neither a wheelchair nor a wide load turns on the spot to set off.
       if (p.kind) u.heading = p.face ?? Math.atan2(p.vy, p.vx);
     }
@@ -2711,6 +2712,9 @@ function resize() {
 
 const crouchScale = (z) => (crawling() ? 0.6 + 0.4 * Math.max(0, Math.min(1, (z - POSE.crouch) / (POSE.stand - POSE.crouch))) : 1);
 
+// Scrolled out of sight, the room goes on but is not drawn.
+let inView = true;
+new IntersectionObserver((e) => { inView = e[e.length - 1].isIntersecting; }).observe(stage);
 function draw() {
   if (mapDirty) buildWalls();
   syncPeople();
@@ -2769,7 +2773,7 @@ function draw() {
   // Near the people, their forecasts would fill the view: fainter.
   M.ghost.opacity = follow ? 0.05 : 0.12;
   controls.update();
-  renderer.render(scene, camera);
+  if (inView || RECORD) renderer.render(scene, camera);
   syncHud();
 
   const ms = stats.msWay.length ? stats.msWay : stats.ms.slice(-20);

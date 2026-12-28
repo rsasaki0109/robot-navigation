@@ -1,3 +1,21 @@
+// On a phone, the upright cuts of the videos.
+if (matchMedia("(max-width: 700px)").matches) {
+  for (const [where, name] of [[".clip video", "follow"], ["#pushed video", "pushed"], ["#located video", "located"], ["#six video", "six"], ["#heavy video", "heavy"], ["#minute video", "pains"], ["#stairs video", "stairs"]]) {
+    const clip = document.querySelector(where);
+    if (!clip) continue;
+    clip.dataset.poster = `${name}_vertical.jpg`;
+    clip.src = `${name}_vertical.mp4`;
+  }
+}
+// Their stills, large together, as each comes near.
+const near = new IntersectionObserver((seen) => {
+  for (const { target, isIntersecting } of seen) if (isIntersecting) {
+    target.poster = target.dataset.poster;
+    near.unobserve(target);
+  }
+}, { rootMargin: "800px" });
+for (const v of document.querySelectorAll("video[data-poster]")) near.observe(v);
+
 // The chapters under the video at the top: each plays the whole film from
 // its scene, in the same place. Without this file they are plain links to
 // the film at that time.

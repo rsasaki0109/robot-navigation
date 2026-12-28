@@ -30,6 +30,7 @@
   </header>
   <figure class="top">
     <video autoplay muted loop playsinline controls preload="auto" poster="short.jpg" src="short.mp4" aria-label="6つのシーンを30秒で上下に比較: 上は人がこれから居る所を知るプランナー、下は人を今の位置で見るもの。死角の出入り口、対面通行の廊下、カウンターの行列、エレベーターから降りる人、ドアを通る車いすの人、急に走り出す子ども"></video>
+    <script>if (/[?&]embed\b/.test(location.search)) { const v = document.currentScript.previousElementSibling; v.removeAttribute("src"); v.load(); } // Hidden there.</script>
     <nav class="chapters" aria-label="全15場面の動画の目次">
       <a href="short.mp4#t=0" data-loop data-scenes="blind@0 flow@5.3 queue@9.37 lift@13.43 wheelchair@17.5 child@21.57 @25.63" data-label="6つのシーンを30秒で">30秒版</a>
       <a data-scene="corner" href="seven_more.mp4#t=7.03"><span>0:07</span> 見えない曲がり角</a>
@@ -53,7 +54,7 @@
     <figcaption>30秒の見どころ（英語字幕）。同じプランナー、同じ人です。上は人がこれから居る所を見て計画し、下はコストマップと同じく人を今の位置でしか見ません。シミュレーションから、差がよく見える6場面を抜き出しました。<a href="seven_more.mp4">全15場面の通し</a>（177秒）では、差が小さい所や遅くなる所も最後に示しています。すべての数字は<a href="compare.ja.html">左右比較のページ</a>にあります。スマホ向けの縦長版: <a href="short_vertical.mp4">30秒</a>、<a href="seven_more_vertical.mp4">177秒</a>。</figcaption>
   </figure>
   <figure class="minute" id="minute">
-    <video controls muted loop playsinline preload="none" poster="pains.jpg" src="pains.mp4" aria-label="6 つの困りごとを順に、Nav2 とこのプランナーを並べて見せる。人、居場所探し、押される、設定、メモリ、階段。それぞれの下に全回数の集計、最後に 6 つをまとめた表"></video>
+    <video controls muted loop playsinline preload="none" data-poster="pains.jpg" src="pains.mp4" aria-label="6 つの困りごとを順に、Nav2 とこのプランナーを並べて見せる。人、居場所探し、押される、設定、メモリ、階段。それぞれの下に全回数の集計、最後に 6 つをまとめた表"></video>
     <figcaption>6 つの困りごとを 1 分で（英語字幕）。Nav2 とこちらを並べ、それぞれ 1 回分を早回しで見せます。下の数字は全部の回の集計です（メモリは 5 回の中央値）。それぞれの詳しい動画と注意書きは、この下にあります。</figcaption>
   </figure>
   <ul class="pains" aria-label="Nav2 の困りごとと、こちら">
@@ -160,15 +161,16 @@
         <tr class="ours"><th scope="row">このプランナー（自分のレーザーで見る）</th><td><i style="--of:0.015"></i><b>3 回</b></td></tr>
       </table>
       <figure class="real">
-        <video autoplay muted loop playsinline poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="THÖR の記録された横断1回を3通りで: 本物の Nav2 の DWB は5.0秒で、MPPI は3.0秒で人に当たり、このプランナーは自分のレーザーだけで人を見て、接触なしで8.0秒で着く"></video>
+        <video autoplay muted loop playsinline data-poster="real_nav2.jpg" src="real_nav2.mp4" aria-label="THÖR の記録された横断1回を3通りで: 本物の Nav2 の DWB は5.0秒で、MPPI は3.0秒で人に当たり、このプランナーは自分のレーザーだけで人を見て、接触なしで8.0秒で着く"></video>
+        <script>if (/[?&]embed\b/.test(location.search)) { const v = document.currentScript.previousElementSibling; v.removeAttribute("src"); v.load(); } // Hidden there.</script>
         <figcaption>似せたものではなく本物の Nav2 です。THÖR に記録された人の中を横切る1回を、ROS 2 Jazzy の Nav2（DWB：5.0秒で接触、MPPI：3.0秒で接触）と、自分のシミュレーションのレーザーとトラッカーだけで人を見るこのプランナー（接触なし、8.0秒で到着）で走らせました。197回のうちの1回で、全体の数字は上のとおりです。</figcaption>
       </figure>
       <figure class="real" id="corridor">
-        <video controls muted loop playsinline preload="none" poster="flow.jpg" src="flow.mp4" aria-label="人が両方向に歩く幅 3 m の廊下を 2 通りで通る。人が今いる場所だけを避けると、途中で 6 回人に触れる。これから居る場所を自分のレーザーで見て計画すると、誰にも触れない"></video>
+        <video controls muted loop playsinline preload="none" data-poster="flow.jpg" src="flow.mp4" aria-label="人が両方向に歩く幅 3 m の廊下を 2 通りで通る。人が今いる場所だけを避けると、途中で 6 回人に触れる。これから居る場所を自分のレーザーで見て計画すると、誰にも触れない"></video>
         <figcaption>対面通行の廊下を通ります（31秒、等速、英語字幕）。下は、ロボットが自分のレーザーで人を見つけ、これから居る場所を見て計画します。上は同じプランナーに正確な位置を教えていますが、コストマップと同じく今いる場所だけです（Nav2 そのものではありません）。60 回試すと、人に触れたのは、下が 0 回、上は 60 回とも。どちらも毎回着き、下のほうが 3 秒ほど遅く着きます（中央値 24.9 秒と 21.7 秒）。動画は、時間と接触の回数が中央値に最も近い回です。シミュレーションで、人は道を譲りません。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt">全部の回の記録</a>。<a href="compare.ja.html?scene=flow">左右に並べて試す</a>。スマホ用の<a href="flow_vertical.mp4">縦長版</a>。</figcaption>
       </figure>
       <figure class="real" id="crossroads">
-        <video controls muted loop playsinline preload="none" poster="turn.jpg" src="turn.mp4" aria-label="通路の十字路を 2 通りで通る。人が今いる場所だけを避けると、先の通路で出会う人に触れる。これから居る場所を自分のレーザーで見て計画すると、誰にも触れない"></video>
+        <video controls muted loop playsinline preload="none" data-poster="turn.jpg" src="turn.mp4" aria-label="通路の十字路を 2 通りで通る。人が今いる場所だけを避けると、先の通路で出会う人に触れる。これから居る場所を自分のレーザーで見て計画すると、誰にも触れない"></video>
         <figcaption>こちらへ曲がってくる人のいる十字路を渡り、その先の通路で別の人とすれ違います（20秒、等速、英語字幕）。下は、自分のレーザーで人を見つけ、これから居る場所を見て計画します。上は同じプランナーに正確な位置を教えていますが、今いる場所だけです（Nav2 そのものではありません）。240 回試すと、人に触れたのは、下が 2 回、上が 149 回。どちらも毎回着き、時間の中央値は 13.1 秒と 12.8 秒です。公平のために：149 回の相手はすべて先の通路の人です。曲がってくる人に触れたのは、下が 2 回、上は 0 回でした。動画は、時間と接触の回数が中央値に最も近い回で、シミュレーションです。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt">全部の回の記録</a>。<a href="compare.ja.html?scene=turn">左右に並べて試す</a>。スマホ用の<a href="turn_vertical.mp4">縦長版</a>。</figcaption>
       </figure>
       <details>
@@ -188,7 +190,7 @@
         <tr class="ours"><th scope="row">こちらのノード</th><td><i style="--of:1.000"></i><b>72 回</b></td></tr>
       </table>
       <figure class="real" id="located">
-        <video controls muted loop playsinline preload="none" poster="located.jpg" src="located.mp4" aria-label="Nav2 付属の倉庫の地図で、同じ場所から同じ動きを2回。どちらも居場所を教えられていない。AMCL は何 m も離れた場所を答える。こちらのノードは「分からない」と答え、数 m 走って見つけ、別の場所へ運ばれた後も見つけ直す。最後に 72 回すべての正解と間違いをマス目で示す"></video>
+        <video controls muted loop playsinline preload="none" data-poster="located.jpg" src="located.mp4" aria-label="Nav2 付属の倉庫の地図で、同じ場所から同じ動きを2回。どちらも居場所を教えられていない。AMCL は何 m も離れた場所を答える。こちらのノードは「分からない」と答え、数 m 走って見つけ、別の場所へ運ばれた後も見つけ直す。最後に 72 回すべての正解と間違いをマス目で示す"></video>
         <figcaption>何も教えずに置いた場面（32秒、英語字幕）。Nav2 付属の倉庫の地図で、両方とも同じ場所から同じ動きをします。AMCL には、地図全体を探すよう頼んであります。赤い点はレーザーで見えたもので、ロボットが「自分はここだ」と思っている場所から描いています。壁に重なっていれば、位置は合っています。こちらのノードは最初「分からない」と答え、走りながら見つけます。AMCL は間違った場所を答えます。次に両方を持ち上げて、別の場所へ置きます。最初はどちらも間違えますが、こちらは見つけ直します。AMCL が失敗する回を1つ選びました。最後のマス目は 72 回すべてで、AMCL が正解した回も、こちらが間違えた回も入っています。</figcaption>
       </figure>
     </article>
@@ -202,7 +204,7 @@
         <tr class="ours"><th scope="row">こちらのノード</th><td><i style="--of:0.000"></i><b>0 回</b></td></tr>
       </table>
       <figure class="real" id="pushed">
-        <video controls muted loop playsinline preload="none" poster="pushed.jpg" src="pushed.mp4" aria-label="Nav2 公式の Gazebo で、同じ開始位置、同じ人の動きで2回：Nav2 は押されて自分の位置を取り違え、ゴールから3.8 m 離れた所で到着と報告する。このプランナーも押されるが、位置を保ち、5つのゴールすべてに着く"></video>
+        <video controls muted loop playsinline preload="none" data-poster="pushed.jpg" src="pushed.mp4" aria-label="Nav2 公式の Gazebo で、同じ開始位置、同じ人の動きで2回：Nav2 は押されて自分の位置を取り違え、ゴールから3.8 m 離れた所で到着と報告する。このプランナーも押されるが、位置を保ち、5つのゴールすべてに着く"></video>
         <figcaption>人に押される場面（30秒、英語字幕）：Nav2 とこのプランナーを、同じ開始位置、同じ人の動きで走らせました。赤い点はレーザーで見えたもので、ロボットが「自分はここだ」と思っている場所から描いています。壁に重なっていれば、位置は合っています。38 秒ごろ、両方がほぼ同時に人に押されます。このプランナーは位置を保ち（ずれは数 cm）、5 つのゴールすべてに着きます。Nav2 は位置を見失い、ゴールから 3.8 m 離れた所で「到着」と報告し、着いたのは 5 つのうち 3 つです。16 通りの開始位置のうち、両方が同時に押される1回を選びました。32 通りで走らせて位置を見失ったのは、Nav2 が 16 回、こちらは 0 回です（撮影した版では 2 回）。</figcaption>
       </figure>
     </article>
@@ -219,7 +221,7 @@
       <p class="note">6 種類のうち 3 種類では、Nav2 に位置を補うフィルタも足しました。Nav2 には、出発点とシミュレーション時刻かどうかも教えています（こちらのノードには教えていません）。設定さえ合わせれば、Nav2 も全部走ります。違うのは準備の手間です。</p>
       <pre><code>brain_node --ros-args -p map:=地図.yaml -p radius:=0.22</code></pre>
       <figure class="real" id="six">
-        <video controls muted loop playsinline preload="none" poster="six.jpg" src="six.mp4" aria-label="6 種類のロボットが、それぞれ 2 部屋の地図の上にいる。付属の設定の Nav2 では 1 台だけがゴールに着き、5 台は動かない。こちらのノードでは 6 台とも 25〜51 秒で着く"></video>
+        <video controls muted loop playsinline preload="none" data-poster="six.jpg" src="six.mp4" aria-label="6 種類のロボットが、それぞれ 2 部屋の地図の上にいる。付属の設定の Nav2 では 1 台だけがゴールに着き、5 台は動かない。こちらのノードでは 6 台とも 25〜51 秒で着く"></video>
         <figcaption>6 種類のロボットを走らせた様子（29秒、5倍速、英語字幕）。先に付属の設定の Nav2、次にこちらのノードです。それぞれの下には、ノードが見つけたことが出ます。使うレーザー、自分の居場所、指令した速さが出ないこと、などです。ロボットはこの確認のために作ったもので、描いた地図の上を1回ずつ走らせました（シミュレータは使っていません）。</figcaption>
       </figure>
     </article>
@@ -228,7 +230,7 @@
       <p><b class="nav2">Nav2 では</b> ナビゲーションと自己位置推定で 224 MB、広い地図では約 1 GB を使い、CPU も 1 コアの半分以上を使います。</p>
       <p><b>こちらでは</b> 同じ走行を 23 MB、1 コアの 4 % でこなします。広い地図でも 31 MB です。地図の読み込みと、居場所を探す処理も含みます。プランナーもノードも Rust で書きました。</p>
       <figure class="real" id="heavy">
-        <video controls muted loop playsinline preload="none" poster="heavy.jpg" src="heavy.mp4" aria-label="Nav2 とこちらのノードが、同じ 5 つのゴールを走る。使っているメモリを 1 MB 1 マスで、CPU の使用率をグラフで示す。100 m の地図では Nav2 のマスは 1000 を超えて画面を埋め、こちらは 31 マスで 1 列だけ"></video>
+        <video controls muted loop playsinline preload="none" data-poster="heavy.jpg" src="heavy.mp4" aria-label="Nav2 とこちらのノードが、同じ 5 つのゴールを走る。使っているメモリを 1 MB 1 マスで、CPU の使用率をグラフで示す。100 m の地図では Nav2 のマスは 1000 を超えて画面を埋め、こちらは 31 マスで 1 列だけ"></video>
         <figcaption>同じ 5 つのゴールを並べて走らせた様子（29秒、8倍速、英語字幕）。1 マスがメモリ 1 MB で、グラフは CPU 1 コアのうち使った割合です。先にシミュレーション付属の 20 m の地図、次に 100 m の地図です。1回ずつの記録で、下の表は5回ずつの結果です。</figcaption>
       </figure>
       <figure class="memory" id="memory">
@@ -266,15 +268,15 @@
       <p><b class="nav2">Nav2 では</b> コストマップは 1 つの階だけで、高さも時間もありません。階段は壁になり、机は壁になるか無いことになり、ドアで出会った 2 台は互いを障害物として見ます。</p>
       <p><b>こちらでは</b> 高さと時間も含めて探します。人が行き来する階段で中 2 階へ登り、高さ 0.5 m の机の下をしゃがんでくぐり、ドローンは人の頭上を飛び、4 台のロボットは 1 つのドアを順番に通ります。</p>
       <figure class="real" id="stairs">
-        <video controls muted loop playsinline preload="none" poster="stairs.jpg" src="stairs.mp4" aria-label="中2階への階段があり、4 人が歩く同じ部屋を 4 通りで見せる。レーザーで作った地図の Nav2 は出発できず、階段を手で通れるように描いた地図では手前で止まり、レーザーも無視させると登るが人に触れる。このプランナーは同じレーザーで 16 秒で登り、誰にも触れない"></video>
+        <video controls muted loop playsinline preload="none" data-poster="stairs.jpg" src="stairs.mp4" aria-label="中2階への階段があり、4 人が歩く同じ部屋を 4 通りで見せる。レーザーで作った地図の Nav2 は出発できず、階段を手で通れるように描いた地図では手前で止まり、レーザーも無視させると登るが人に触れる。このプランナーは同じレーザーで 16 秒で登り、誰にも触れない"></video>
         <figcaption>本物の Nav2 に階段を登らせてみました（27秒、2倍速、英語字幕）。Nav2 は 3 通りの条件で、最後がこのプランナーです。各 20 回のうち中 2 階に着いた回数は、レーザーで作った地図で 0 回、階段を手で「通れる」と描き直した地図でも 0 回（レーザーには壁に見えるためで、人がいなくても同じ）、レーザーも無視させると 20 回ですが、20 回とも人に触れました。このプランナーは同じレーザーで 20 回とも着き、人に触れたのは 1 回でした。別の始まり方で試した 100 回では 8 回触れ、その半分は、レーザーから見えない階段の上から下りてきた人です。人の位置を教わると、20 回では 0 回、100 回では 1 回です。条件はまだ完全に同じではありません。こちらは地面の高さを地図として持ち、横にも歩けます。人は止まっているロボットにもかまわず歩いてきます。ロボットは段を歩けるものとしたシミュレーションです。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/stairs_nav2.txt">全部の回の記録</a>。</figcaption>
       </figure>
       <figure class="real" id="look">
-        <video controls muted loop playsinline preload="none" poster="look.jpg" src="look.mp4" aria-label="階段を人が下りてくるところへ四足ロボットが来る場面を 2 通りで見せる。レーザーが水平だと見えずに触れ、体を後ろに傾けると段の上の人が見え、よけてから登る"></video>
+        <video controls muted loop playsinline preload="none" data-poster="look.jpg" src="look.mp4" aria-label="階段を人が下りてくるところへ四足ロボットが来る場面を 2 通りで見せる。レーザーが水平だと見えずに触れ、体を後ろに傾けると段の上の人が見え、よけてから登る"></video>
         <figcaption>見上げてから登ります（19秒、英語字幕）。レーザーは体に固定なので、四足ロボットなら体ごと向きを変えられます。行く先がよく見えるときだけ、最大 22° 後ろに傾きます。同じレーザーで別の 100 回を試すと、人に触れたのは、水平のままで 10 回、傾けると 5 回、さらに、安全な道がないときに予測の幅を狭めてもう一度探すようにすると 1 回でした。探し直すだけでは 10 回のままです。どれも 100 回とも中 2 階に着き、遅くもなりません。人の位置を教わると 0 回です。動画は、水平で触れた 10 回のうちの 1 回です。シミュレーションで、傾きの測定には 0.5° の誤差を入れています。上のライブデモの階段でも、ブラウザの中で同じようにレーザーだけで動いています（同じ 100 回で接触 1 回、水平のままだと 7 回）。「人の見つけ方」を変えると違いを試せます。</figcaption>
       </figure>
       <figure class="real">
-        <video controls muted playsinline preload="none" poster="beyond_flat.jpg" src="beyond_flat.mp4" aria-label="3つのシーンを左右で比較: 左がこのプランナー、右がコストマップの見方。四足ロボットが階段で中2階へ、4台のロボットが1つのドアを通る、四足ロボットが低いテーブルの下をしゃがんでくぐる"></video>
+        <video controls muted playsinline preload="none" data-poster="beyond_flat.jpg" src="beyond_flat.mp4" aria-label="3つのシーンを左右で比較: 左がこのプランナー、右がコストマップの見方。四足ロボットが階段で中2階へ、4台のロボットが1つのドアを通る、四足ロボットが低いテーブルの下をしゃがんでくぐる"></video>
         <figcaption>平面のコストマップでは計画できないこと（71秒、英語字幕）：階段で中2階へ、4台のロボットと1つのドア、高さ0.5 m のテーブルの下をしゃがんでくぐる。左がこのプランナー、右が同じプランナーにコストマップの見方をさせたもの。それぞれ1回ずつで、数字は動画の中にあります。コストマップ側でも十分な場面は<a href="compare.ja.html">左右比較のページ</a>にあります。</figcaption>
       </figure>
     </article>
@@ -307,7 +309,7 @@
 
   <section class="game clip">
     <h2>見る: ロボットの後ろから</h2>
-    <video controls playsinline preload="none" poster="follow.jpg" src="follow.mp4" aria-label="最初に、THÖR の記録された横断1回で本物の Nav2 が人に当たり、このプランナーは自分のレーザーで当たらない様子。続いて、ロボットの後ろ、目の高さから見た比較。左は人がこれから居る場所で計画、右は人が今居る場所で計画"></video>
+    <video controls playsinline preload="none" data-poster="follow.jpg" src="follow.mp4" aria-label="最初に、THÖR の記録された横断1回で本物の Nav2 が人に当たり、このプランナーは自分のレーザーで当たらない様子。続いて、ロボットの後ろ、目の高さから見た比較。左は人がこれから居る場所で計画、右は人が今居る場所で計画"></video>
     <p class="hint">100秒。最初は、THÖR に記録された横断1回を走る本物の Nav2（ROS 2 Jazzy）です。DWB でも MPPI でも人に当たり、自分のレーザーだけで人を見るこのプランナーは当たらずに着きます（197回全体では54回対3回）。続いて、両側とも同じ人の動きです。左は人がこれから居る場所、右は人が今居る場所（Nav2 と同じくコストマップ）で計画します。ロビーでは左が接触なしで16.6秒、右は3回接触して24.5秒で着きます。廊下では右が人と正面から向き合い、30秒たっても待ったままです。各1回の結果で、差が出た場面を選んでいます。交差点とドアではほぼ同じ、THÖR ではどちらも接触なし、CrowdBot の市場では左が接触なしで15.5秒、右は2回接触して18.4秒でした（ランダムなゴールへの10ラウンドでは、左は一度も触れず平均12.6秒、右は1ラウンドで人に触れ平均16.2秒でした）。「ロボットを追う」ボタンで自分でも試せます。スマホでは、本物の Nav2 のあとにロビーと廊下を2倍速で見せる47秒の縦長版になります。</p>
   </section>
 

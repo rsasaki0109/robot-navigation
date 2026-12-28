@@ -553,6 +553,68 @@ export function makeStall(w, d, h, n = 0) {
   return g;
 }
 
+// ----------------------------------------------------------------- crowd
+
+// Draws the parts of many people, or stalls, together, one draw call for each shape and
+// finish rather than one for each part. The parts stay in the scene for
+// where they are, on no layer, so that they are not drawn themselves.
+export class Crowd extends THREE.Group {
+  constructor() {
+    super();
+    this.batches = new Map();
+  }
+
+  // The meshes of a model, and the batch each goes to. See-through and
+  // patterned ones stay as they are.
+  take(model) {
+    model.userData.parts = [];
+    model.traverse((mesh) => {
+      if (!mesh.isMesh || mesh.isInstancedMesh) return;
+      const m = mesh.material;
+      if (!m.isMeshStandardMaterial || m.transparent || m.map || m.side !== THREE.FrontSide || m.vertexColors || m.flatShading) return;
+      const key = [mesh.geometry.uuid, m.roughness, m.metalness, mesh.castShadow, mesh.receiveShadow].join();
+      if (!this.batches.has(key)) {
+        const material = m.clone();
+        material.color.set("#fff");
+        this.batches.set(key, { geometry: mesh.geometry, material, castShadow: mesh.castShadow, receiveShadow: mesh.receiveShadow, mesh: null, n: 0 });
+      }
+      mesh.layers.mask = 0;
+      model.userData.parts.push([mesh, this.batches.get(key)]);
+    });
+  }
+
+  clearAll() {
+    for (const b of this.batches.values()) { b.mesh?.dispose(); b.material.dispose(); }
+    this.clear();
+    this.batches.clear();
+  }
+
+  // From the models to draw, once their matrices are up to date.
+  fill(models) {
+    for (const b of this.batches.values()) b.n = 0;
+    for (const model of models) for (const [mesh, b] of model.userData.parts) if (mesh.visible) b.n++;
+    for (const b of this.batches.values()) {
+      if (!b.mesh || b.mesh.instanceMatrix.count < b.n) {
+        if (b.mesh) { this.remove(b.mesh); b.mesh.dispose(); }
+        b.mesh = new THREE.InstancedMesh(b.geometry, b.material, Math.max(4, Math.ceil(b.n * 1.5)));
+        b.mesh.setColorAt(0, b.material.color);
+        b.mesh.castShadow = b.castShadow;
+        b.mesh.receiveShadow = b.receiveShadow;
+        b.mesh.frustumCulled = false;
+        this.add(b.mesh);
+      }
+      b.mesh.count = b.n;
+      b.mesh.visible = b.n > 0;
+      b.mesh.instanceMatrix.needsUpdate = b.mesh.instanceColor.needsUpdate = b.n > 0;
+      b.n = 0;
+    }
+    for (const model of models) for (const [mesh, b] of model.userData.parts) if (mesh.visible) {
+      b.mesh.setMatrixAt(b.n, mesh.matrixWorld);
+      b.mesh.setColorAt(b.n++, mesh.material.color);
+    }
+  }
+}
+
 // ---------------------------------------------------------------- floors
 
 export function floorTexture(kind, dark) {
