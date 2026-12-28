@@ -91,8 +91,8 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/stairs_nav2.txt)).
   Leaning its body back to look up the stairs first, and looking twice for a
   safe way, it touched someone in 2 of 100 other starts, not 12; the live
-  demo does the same in your browser, on nothing but its laser (5 of the same
-  100). So does its lobby of six people: someone touched in 2 of 300 starts, none of 100 when told
+  demo does the same in your browser, on nothing but its laser (1 of the same
+  100, as it also reckons that someone who has just stopped may set off again). So does its lobby of six people: someone touched in 2 of 300 starts, none of 100 when told
   where they are, and 84 of 100 planning round where they are now, as a costmap does
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/lobby_laser.txt)).
   In five other scenes on its laser it got there in all of 300 starts, touching

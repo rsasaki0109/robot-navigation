@@ -1271,7 +1271,8 @@ function tracked(tt) {
 // Someone who has just stopped may set off again, any way; and someone
 // walking at a wall does not walk through it: once there, they may stop or
 // turn either way or back. The ways they may go for the planner, as `[share,
-// after s, vx, vy]` each; none: on as they are.
+// after s, vx, vy]` each; none: on as they are. On its laser on the stairs
+// too: there it went close by people who stood, and they walked back into it.
 const TURN = { walks: 0.4, slows: 0.6, since: 4, ahead: 3, room: 0.5, on: Q.get("turn") !== "0", short: Q.get("short") !== "0" };
 // Where a laser has someone is some centimetres off: so much more room (m).
 const SEEN_BERTH = Number(Q.get("berth") ?? 0.05);
@@ -1534,7 +1535,7 @@ function requestPlan() {
   // it, any moment.
   went = went.filter((q) => t - q[4] < FOLLOWS.for);
   const modes = on.map((p) => (p.aboard && p.wait > 0 && p.s === 0 ? [[1, 0.05, p.v * p.out[0], p.v * p.out[1]]]
-    : p.turnIn != null ? p.ways.map(([ux, uy]) => [1 / p.ways.length, p.turnIn, p.v * ux, p.v * uy]) : wary && TURN.on && forecastOn ? mayTurn(p) : []));
+    : p.turnIn != null ? p.ways.map(([ux, uy]) => [1 / p.ways.length, p.turnIn, p.v * ux, p.v * uy]) : (wary || (eyes && walk)) && TURN.on && forecastOn ? mayTurn(p) : []));
   on.forEach((p, i) => { if (p.off) sent[i][4] += OPENS.room; });
   // Where people stand talking, found from those in sight: the space
   // between them, still.
