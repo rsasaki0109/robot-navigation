@@ -257,6 +257,11 @@ const hasEyes = () => $("mode").value === "forecast" && (onGround() || (sensed &
 const leaner = () => onGround() && $("eyes").value === "look";
 const eyesOpen = () => hasEyes() && $("eyes").value !== "told";
 const EYE = { hz: 10, leanRate: 1.2, lookM: 5, narrow: 0.1 };
+// Whether it plans on people stepping aside, where they do: as set by hand;
+// else when told where people are, not on its own laser, where with a
+// quarter of them walking on regardless it touched someone in 15 of 40
+// runs, 3 without.
+let knowsWish = null;
 let eyesWish = "told"; // as picked; where it cannot lean, "look" is "laser"
 let eyeWorker = null, tracks = [], scan = null, sensing = false, scans = 0, scanned = -1;
 let lean = [0, 0], leans = [0, 0], eyeRun = 0;
@@ -280,6 +285,7 @@ function openEyes() {
   lean = [0, 0]; leans = [0, 0];
   $("eyes").value = eyesWish === "look" && !onGround() ? "laser" : eyesWish;
   const on = eyesOpen();
+  $("knows").checked = knowsWish ?? !on;
   $("eyes").disabled = !hasEyes();
   $("eyes").querySelector("[value=look]").disabled = !onGround();
   if (!on) return;
@@ -1477,7 +1483,8 @@ function requestPlan() {
   // behind another, or are not where they seem) it then leaves out: with
   // it, it hangs back in a crowd that would let it through.
   const yields = eyes && sensed && forecastOn && $("knows").checked && !$("knows").disabled;
-  const wary = sensed && !yields;
+  // Told where they are, it is wary only where nobody makes way.
+  const wary = sensed && (eyes ? !yields : $("knows").disabled);
   const on = eyes ? tracked(tq - lead) : people.filter((p) => p.on !== false && !p.unseen);
   const sent = on.map((p) => {
     const [vx, vy] = giveWay && p.standing ? [p.wx, p.wy] : [p.vx, p.vy];
@@ -3019,7 +3026,7 @@ $("shape").addEventListener("change", () => { if (posture) sendMap(); reset(); }
 $("mode").addEventListener("change", reset);
 $("react").addEventListener("change", reset);
 $("eyes").addEventListener("change", () => { eyesWish = $("eyes").value; reset(); });
-$("knows").addEventListener("change", reset);
+$("knows").addEventListener("change", () => { knowsWish = $("knows").checked; reset(); });
 $("fly").addEventListener("change", () => { if (goal && shape.climb) goal[3] = flyZ(); if (shape.climb) reset(); });
 $("reset").addEventListener("click", reset);
 if ($("random")) $("random").addEventListener("click", randomGoal);
@@ -3053,7 +3060,7 @@ window.addEventListener("message", (e) => {
   } else if (m.cmd === "reset") reset();
   else if (m.cmd === "pause") paused = !!m.value;
   else if (m.cmd === "react") { $("react").value = String(m.value); reset(); }
-  else if (m.cmd === "mode") { $("mode").value = m.value; $("knows").checked = m.knows !== false; if (m.eyes) eyesWish = m.eyes; reset(); }
+  else if (m.cmd === "mode") { $("mode").value = m.value; knowsWish = m.knows ?? null; if (m.eyes) eyesWish = m.eyes; reset(); }
   else if (m.cmd === "layers") { $("st").checked = !!m.st; $("cost").checked = !!m.cost; }
   else if (m.cmd === "tool") tool = m.value;
   else if (m.cmd === "goal") setGoal(m.goal);
@@ -3079,7 +3086,7 @@ if (Q.get("mode")) $("mode").value = Q.get("mode");
 eyesWish = ["told", "laser", "look"].includes(Q.get("eyes")) ? Q.get("eyes") : EMBED || RECORD ? "told" : "look";
 if (Q.get("st") === "1") $("st").checked = true;
 if (Q.get("cost") === "1") $("cost").checked = true;
-if (Q.get("aside") === "0") $("knows").checked = false;
+if (Q.has("aside")) knowsWish = Q.get("aside") !== "0";
 // On a phone the second row of settings starts folded away.
 if ($("more") && window.innerWidth < 700) $("more").open = false;
 resize();

@@ -143,9 +143,11 @@ told how (`SpaceTimeAstar::step_aside`: each branch of its search carries
 how far it has pushed the nearest eight people off their way). In 40
 runs, from 35 moments of the recording, neither it nor the costmap view
 touched anyone; it took 13.2 s on average, the costmap view 15.1 s. On the robot's
-own laser, as it runs live, 40 other runs took 14.3 s, against 13.2 s told and
-15.3 s for the costmap view, and touched someone in 3, by 6 mm in two; in the
-third, as in the others, someone appears where the robot is.
+own laser, as it runs live, it does not count on their making way: 40 other
+runs took 18.7 s and touched someone in 1 (the costmap view 15.3 s and the
+same 1, where someone appears on the robot); with a quarter of the people
+walking on regardless (`?stubborn=0.25`), 18.9 s and 3 (16.7 s and 15).
+Counting on it (`?aside=1`) takes 14.3 s, but then touches someone in 15.
 Unchecking *Planner knows people step aside* (`?aside=0`) plans on the
 same people seen only where they are, walking on: over the same 40 runs it
 took 15.4 s on average, longer in 29, and brushed someone in 2, by 1 mm. In the

@@ -27,7 +27,7 @@ const WATCH = {
   child: "A child stands by someone, then runs across without warning. The left gives a child more room, so it has time to get clear; the right passes close by and is caught.",
   counter: "A drone past a crowd at a counter. Here neither touches anyone and the right side gets there sooner: not every scene shows a difference.",
   crossing: "People cross a corridor at its side doors. Here both get through untouched.",
-  crowdbot: "A real market crowd from CrowdBot_v2 (CC BY 4.0), up to 36 people at once. The robot starts where the recorded robot Qolo came in and goes where it left; people step aside for it as fitted on these recordings. Tracks come from a detector, so some break or jump. Both sides touch people here, as in robot-autonomy's benchmark of this market; the forecast less often.",
+  crowdbot: "A real market crowd from CrowdBot_v2's tracks (CC BY 4.0), up to 56 people at once. The robot starts where the recorded robot Qolo came in and goes where it left; people step aside for it as fitted on these recordings. The left sees them only with its own laser and does not count on their making way, so it is often the later one; both seldom touch anyone. Tracks come from a detector and break; half of what is shown is filled in.",
   "crowdbot-aside": "The same market crowd, both sides on a forecast. The left is told people step aside for it and how far it has pushed each; the right sees them only where they are, walking on. Neither usually touches anyone; watch the right hang back for room the people would have made.",
   thor: "Real people: a lab recorded by motion capture in THÖR (CC BY 4.0), replayed on their own paths; walls are wherever nobody walked. They do not react to the robots. Try a few rounds: the forecast does not win them all.",
 };
@@ -56,7 +56,7 @@ const WATCH_JA = {
   child: "大人のそばに立つ子どもが、前ぶれなく走って横切ります。左は子どもに余分に間を空けて通るので、避ける時間があります。右は近くを通り、よけきれません。",
   counter: "カウンター前の人だかりの横を、ドローンが抜けます。ここではどちらも誰にも触れず、右の方が早く着きます。どの場面でも差が出るわけではありません。",
   crossing: "廊下の横のドアから人が横切ります。ここではどちらも誰にも触れずに通り抜けます。",
-  crowdbot: "CrowdBot_v2（CC BY 4.0）の本物の市場の人混みで、同時に最大36人います。記録されたロボット Qolo が入ってきた所から出ていった所へ向かいます。人はこの記録から当てはめた避け方で道を譲ります。検出器による追跡なので、途切れたり跳んだりする軌跡があります。ここでは robot-autonomy のこの市場でのベンチマークと同じく、左右とも人に触れます。予測の方が回数は少なめです。",
+  crowdbot: "CrowdBot_v2（CC BY 4.0）の記録から作った本物の市場の人混みで、同時に最大56人います。記録されたロボット Qolo が入ってきた所から出ていった所へ向かいます。人はこの記録から当てはめた避け方で道を譲ります。左は自分のレーザーだけで人を見て、よけてもらうことを当てにしないので、右より遅く着くことが多いです。どちらもめったに人に触れません。検出器による追跡は途切れるので、表示する動きの半分は補ったものです。",
   "crowdbot-aside": "同じ市場の人混みで、左右とも予測で計画します。左は人がよけてくれることと、どれだけ押しのけたかを知っています。右は人を今の位置からそのまま歩き続けるとだけ見ます。どちらもたいてい誰にも触れません。右が、人が空けてくれるはずの道を待ってしまう所を見てください。",
   thor: "本物の人です。THÖR（CC BY 4.0）がモーションキャプチャで記録した実験室を、それぞれの実際の経路で再生します。誰も歩かなかった所は壁です。人はロボットに反応しません。何ラウンドか試してください。予測が毎回勝つわけではありません。",
 };
