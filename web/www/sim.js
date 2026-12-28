@@ -253,11 +253,11 @@ const EYE = { hz: 10, leanRate: 1.2, lookM: 5, narrow: 0.1 };
 // runs, 3 without.
 let knowsWish = null;
 let eyesWish = "told"; // as picked; where it cannot lean, "look" is "laser"
-let eyeWorker = null, tracks = [], scan = null, sensing = false, scans = 0, scanned = -1;
+let eyeWorker = null, tracks = [], scan = null, sensing = 0, scans = 0, scanned = -1; // sensing: scans not yet answered
 let lean = [0, 0], leans = [0, 0], eyeRun = 0;
 function eyeMessage(e) {
   if (e.data.id !== eyeRun) return; // from before a reset
-  sensing = false;
+  sensing--;
   if (e.data.blind) { eyesWish = "told"; reset(); return; }
   if (e.data.error) return;
   tracks = e.data.tracks;
@@ -271,7 +271,7 @@ function openEyes() {
   went = [];
   streams = [];
   ahead = null;
-  tracks = []; scan = null; sensing = false; scans = 0; scanned = -1;
+  tracks = []; scan = null; sensing = 0; scans = 0; scanned = -1;
   lean = [0, 0]; leans = [0, 0];
   $("eyes").value = eyesWish === "look" && !onGround() ? "laser" : eyesWish;
   const on = eyesOpen();
@@ -296,7 +296,7 @@ function look(at_s) {
       if (Math.hypot(x - robot.x, y - robot.y) > shape.radius + 0.25) ahead.push([x, y, groundAt(x, y)]);
     }
   }
-  sensing = true;
+  sensing++;
   eyeWorker.postMessage({
     kind: "sense", id: eyeRun, looked,
     body: {
@@ -953,7 +953,6 @@ function reset() {
     stepPeople(1 / 30);
   }
   t = 0;
-  sensing = false;
   for (const m of mates) if (m.line) { scene.remove(m.line); m.line.geometry.dispose(); }
   mates = teamSpec.map(([x, y, th, gx, gy]) => ({ x, y, z, th, goal: [gx, gy], plan: null, nextPlan: null, arrived: null, line: null, shown: null }));
   stats = { contacts: 0, touching: false, closest: Infinity, ms: [], msWay: [], lag: [], arrived: null, cuts: 0, inGroup: false, cutsQ: 0, qSide: [] };
