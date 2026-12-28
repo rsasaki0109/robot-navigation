@@ -39,6 +39,18 @@ walking: such a walk is carried on straight, at its last velocity, until it
 is out, and backwards likewise from where it begins (gaps of up to 2 s are
 filled in). Walks under way when the recording starts or ends are left out,
 so it can go round again. How much is added is printed.
+
+CrowdBot's tracks are a detector's, and break: most begin and end in the
+middle of the floor, half of them within 2 s. A piece that ends is taken for
+the same person as one that begins up to 5 s later about where they were
+heading (0.6 m off, and 0.4 m more a second), each piece once, best fits
+first, and the way between filled in straight. What is then left of under 3
+samples is left out, and the rest carried back and on along its first and
+last steps until a wall or the room's edge (at most 10 s), or stood there
+for 3 s if barely moving. The numbers are printed. On a scene already made
+without this, and changed in place:
+
+      python3 web/tools/scene_from_tracks.py mend web/www/crowdbot.json
 """
 
 import csv
@@ -152,7 +164,119 @@ def doors(walks):
     return got
 
 
+def mend(scene):
+    """CrowdBot's people made whole (see the module's docstring): the
+    scene's "people", changed."""
+    n, nx = scene["n"], scene["nx"]
+
+    def wall(x, y):
+        if x < 0.2 or y < 0.2 or x > W - 0.2 or y > H - 0.2:
+            return True
+        return scene["walls"][int(y / CELL) * nx + int(x / CELL)] == "1"
+
+    pieces = []
+    for q in scene["people"]:
+        piece = None
+        for i in range(len(q["xy"]) // 2):
+            if q["xy"][2 * i] is None:
+                piece = None
+                continue
+            if piece is None:
+                piece = {}
+                pieces.append(piece)
+            piece[q["k"] + i] = (q["xy"][2 * i], q["xy"][2 * i + 1])
+    recorded = sum(map(len, pieces))
+
+    def step(w, end):
+        """Metres a sample over the last (or first) four samples."""
+        ks = sorted(w)
+        ks = ks[-4:] if end else ks[:4]
+        if len(ks) < 2:
+            return None
+        return tuple((w[ks[-1]][i] - w[ks[0]][i]) / (ks[-1] - ks[0]) for i in (0, 1))
+
+    pairs = []
+    for a, first in enumerate(pieces):
+        ka = max(first)
+        p, vp = first[ka], step(first, True)
+        for b, then in enumerate(pieces):
+            kb = min(then)
+            g, s = kb - ka, (kb - ka) * DT
+            if a == b or g < 1 or s > 5.0:
+                continue
+            q, vq = then[kb], step(then, False)
+            if math.dist(p, q) > 1.6 * s + 0.3:
+                continue
+            u, v = vp or vq or (0, 0), vq or vp or (0, 0)
+            on = math.dist((p[0] + u[0] * g, p[1] + u[1] * g), q)
+            back = math.dist((q[0] - v[0] * g, q[1] - v[1] * g), p)
+            off = min(on, back) if g > 5 else (on + back) / 2
+            if math.hypot(*u) < 0.1:
+                off = min(off, math.dist(p, q))
+            if off < 0.6 + 0.4 * s:
+                pairs.append((off / (0.6 + 0.4 * s) + 0.1 * s, a, b))
+    after, before = {}, {}
+    for _, a, b in sorted(pairs):
+        if a not in after and b not in before:
+            after[a], before[b] = b, a
+    whole, filled, dropped = [], 0, 0
+    for a in range(len(pieces)):
+        if a in before:
+            continue
+        w, seen, c = dict(pieces[a]), len(pieces[a]), a
+        while c in after:
+            b = after[c]
+            ka, kb = max(pieces[c]), min(pieces[b])
+            p, q = pieces[c][ka], pieces[b][kb]
+            for k in range(ka + 1, kb):
+                f = (k - ka) / (kb - ka)
+                w[k] = tuple(p[i] + f * (q[i] - p[i]) for i in (0, 1))
+                filled += 1
+            w.update(pieces[b])
+            seen += len(pieces[b])
+            c = b
+        if seen < 3:
+            dropped += seen
+        else:
+            whole.append(w)
+    carried = 0
+    for w in whole:
+        for end, by in ((True, 1), (False, -1)):
+            v = step(w, end) or (0, 0)
+            speed = math.hypot(*v)
+            moving = speed >= 0.1  # 0.25 m/s
+            k = max(w) if end else min(w)
+            x, y = w[k]
+            f = by * max(speed, 0.8 * DT) / speed if moving else 0
+            for _ in range(round((10.0 if moving else 3.0) / DT)):
+                x, y, k = x + v[0] * f, y + v[1] * f, k + by
+                if not 0 <= k < n or wall(x, y):
+                    break
+                w[k] = (x, y)
+                carried += 1
+    whole.sort(key=min)
+    scene["people"] = [
+        {"k": min(w), "xy": [round(c, 2) for k in range(min(w), max(w) + 1) for c in w[k]]} for w in whole
+    ]
+    total = sum(map(len, whole))
+    most = max(sum(1 for w in whole if k in w) for k in range(n))
+    print(
+        f"{len(pieces)} pieces, {len(after)} joined to an earlier one: {len(whole)} people, at most {most} at once; "
+        f"{recorded} samples recorded, {dropped} of them left out, {filled} filled in, {carried} carried on "
+        f"({100 * (filled + carried) / total:.0f}% of what is shown)"
+    )
+    scene["mended"] = True
+
+
 def main():
+    if sys.argv[1] == "mend":
+        out = Path(sys.argv[2])
+        scene = json.loads(out.read_text())
+        if scene.get("mended"):
+            sys.exit(f"{out}: done already")
+        mend(scene)
+        out.write_text(json.dumps(scene, separators=(",", ":")))
+        return
     kind, src, run, out = sys.argv[1], Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4])
     if kind == "thor":
         exp = run.rsplit("_run_", 1)[0]
@@ -259,6 +383,9 @@ def main():
             qolo_s=round((inside[-1][0] - k0) * DT, 1),
         )
     scene["people"] = people
+    if kind == "crowdbot":
+        mend(scene)
+        people = scene["people"]
     out.write_text(json.dumps(scene, separators=(",", ":")))
     extra = f", Qolo {scene['start']} -> {scene['goal']} from {scene['t0']} s in {scene['qolo_s']} s" if way else ""
     print(out, f"{len(people)} tracks, {end * DT:.0f} s, turned {math.degrees(a):.0f} deg{extra}")

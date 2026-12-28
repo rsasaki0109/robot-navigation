@@ -135,13 +135,14 @@ walk in and out at its ends. In 120 runs across the room, from 97 moments
 of the recording, the forecast touched nobody (9.5 s), nor anyone by more than 1.5 cm on
 the robot's own laser (1 start of 120), and the costmap view touched someone
 in 21 (9.2 s). Another replays a market crowd from
-[CrowdBot_v2](https://doi.org/10.5281/zenodo.17694140) (CC BY 4.0), up to 36
-people at once, who step aside for the robot as fitted on those recordings
+[CrowdBot_v2](https://doi.org/10.5281/zenodo.17694140) (CC BY 4.0), up to 56
+people at once (36 tracked; half of what is shown is filled in where the
+tracks break), who step aside for the robot as fitted on those recordings
 (they made room for the robot recorded among them). The forecast planner is
 told how (`SpaceTimeAstar::step_aside`: each branch of its search carries
-how far it has pushed the nearest eight people off their way). Over 10
-rounds to random goals the forecast touched nobody and took 12.6 s on
-average; the costmap view touched someone in 1 and took 16.2 s.
+how far it has pushed the nearest eight people off their way). In an
+earlier, denser version of the scene, over 10 rounds to random goals the
+forecast touched nobody and took 12.6 s on average; the costmap view touched someone in 1 and took 16.2 s.
 Unchecking *Planner knows people step aside* (`?aside=0`) plans on the
 same people seen only where they are, walking on: over the same 10 rounds it
 touched nobody either but took 14.8 s on average, longer in all 10. In the

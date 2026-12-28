@@ -511,7 +511,7 @@ const SCENES = {
       // not shown): they step aside, as fitted on these recordings. The
       // robot starts where and when Qolo came in and goes where it left.
       const d = REC.crowdbot;
-      return recordedScene(d, d ? { t0: d.t0, aside: true, stalls: true, start: [...d.start, 0], goal: [...d.goal, null] } : {});
+      return recordedScene(d, d ? { t0: d.t0, aside: true, stalls: true, clear: 1, start: [...d.start, 0], goal: [...d.goal, null] } : {});
     },
   },
   loft: {
@@ -1008,59 +1008,6 @@ function sendPostureMap() {
 // sample k, null where they were not tracked or were outside the room.
 // Played from recT0, round again at the end.
 const REC = {};
-// CrowdBot's tracks are a detector's around Qolo: most begin and end in the
-// middle of the floor, where someone came into or left its lidar's range,
-// and would appear out of nowhere next to these robots. They walk in and
-// out instead: each piece is carried back and on at a walk (1 m/s) along
-// its first and last step for up to 10 s (25 samples), stopping at walls,
-// the room's edge and the person's other pieces; someone barely moving
-// stands there as long. Gaps of up to 3 samples are filled in a line.
-function walkIn(d, most = 25) {
-  const wallAt = (x, y) => {
-    if (x < 0.2 || y < 0.2 || x > W - 0.2 || y > H - 0.2) return true;
-    return d.walls[Math.floor(y / d.cell) * d.nx + Math.floor(x / d.cell)] === "1";
-  };
-  for (const p of d.people) {
-    const at = new Map();
-    for (let i = 0; i < p.xy.length / 2; i++) if (p.xy[2 * i] != null) at.set(p.k + i, [p.xy[2 * i], p.xy[2 * i + 1]]);
-    const idx = [...at.keys()].sort((a, b) => a - b);
-    for (let n = 0; n + 1 < idx.length; n++) {
-      const a = idx[n], b = idx[n + 1];
-      if (b - a > 1 && b - a <= 4) {
-        const [ax, ay] = at.get(a), [bx, by] = at.get(b);
-        for (let i = a + 1; i < b; i++) { const u = (i - a) / (b - a); at.set(i, [ax + u * (bx - ax), ay + u * (by - ay)]); }
-      }
-    }
-    const keys = [...at.keys()].sort((a, b) => a - b);
-    const extend = (from, step) => {
-      // Along the first (last) step at a walk, from (to) the edge of where
-      // people walked; someone seen only once, or barely moving, stood
-      // there unseen.
-      const [x0, y0] = at.get(from);
-      const next = at.get(from + step) || [x0, y0];
-      let vx = x0 - next[0], vy = y0 - next[1];
-      const sp = Math.hypot(vx, vy), walk = 1.0 * d.dt;
-      if (sp > 0.02) { vx *= walk / sp; vy *= walk / sp; } else { vx = vy = 0; }
-      for (let s = 1; s <= most; s++) {
-        const i = from - s * step, x = x0 + vx * s, y = y0 + vy * s;
-        if (i < 0 || i >= d.n || at.has(i) || wallAt(x, y)) break;
-        at.set(i, [x, y]);
-      }
-    };
-    for (const i of keys) {
-      if (!at.has(i - 1)) extend(i, 1);
-      if (!at.has(i + 1)) extend(i, -1);
-    }
-    const all = [...at.keys()].sort((a, b) => a - b);
-    p.k = all[0];
-    p.xy = [];
-    for (let i = all[0]; i <= all[all.length - 1]; i++) {
-      const q = at.get(i);
-      p.xy.push(q ? q[0] : null, q ? q[1] : null);
-    }
-  }
-  return d;
-}
 let recT0 = 0;
 // How the CrowdBot people made room for a robot, as robot-autonomy fitted
 // it on these recordings (examples/crowdbot_crossing.rs, crowd_reaction):
@@ -3128,7 +3075,7 @@ await Promise.all(
   ["thor", "crowdbot"].map((k) =>
     fetch(`${k}.json`)
       .then((r) => r.json())
-      .then((d) => { REC[k] = k === "crowdbot" ? walkIn(d) : d; })
+      .then((d) => { REC[k] = d; })
       // Without its recording, a scene is an empty room.
       .catch(() => {}),
   ),
