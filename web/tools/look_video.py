@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Leaning back to look up the stairs, beside the level laser: one start, from
-the pictures `SCAN=1 BEFORE=429.7 stairs.js film SITE DIR laser|look 17` made.
+the pictures `SCAN=1 BEFORE=429.7 stairs.js film SITE DIR laser|look 18` made,
+of the runs start 82 of the 100 left (`stairs_laser laser|look OUT 100 290.3 DIR`).
 
     python3 web/tools/look_video.py OUT.mp4 DIR [--upright] [--still S]
 """
@@ -17,11 +18,11 @@ from pains_video import BG, DIM, FPS, NAV2, OURS, TEXT, font  # noqa: E402
 
 BAD, GOOD = (255, 77, 90), (62, 207, 142)
 SIDES = [("laser", "Laser level", NAV2), ("look", "Leans back to look", OURS)]
-SAW, HIT = 90, 114  # pictures: on the stairs; the touch
+SAW, HIT = 90, 115  # pictures: on the stairs; the touch
 # Who comes down, in the picture at SAW.
 WHO = (1092, 345)
 # Of the 100 starts from 290.3 s on (robot-autonomy's results/stairs_nav2.txt).
-ROWS = [("Laser level", NAV2, 10), ("Leans back to look", TEXT, 5), ("and looks twice for a safe way", OURS, 1)]
+ROWS = [("Laser level", NAV2, 12), ("Leans back to look", TEXT, 5), ("and looks twice for a safe way", OURS, 2)]
 CARD_S = 6.0
 
 

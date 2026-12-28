@@ -158,6 +158,9 @@ struct Node {
     t_s: f64,
     g: f64,
     parent: Option<usize>,
+    /// Still at the start itself, which is off the nodes: `ix`, `iy` is the
+    /// nearest.
+    off: bool,
     /// Predicted risk here, when above the threshold: only while escaping
     /// from a start that is already at risk; 0 otherwise.
     risk: f64,
@@ -315,12 +318,23 @@ impl TerrainSpaceTimeAstar {
                 .node_position(ix, iy)
                 .extend(field.node_height(ix, iy))
         };
+        // The path begins where the robot is, not at the node nearest to it.
+        let begin = field
+            .surface_point(p.start_m)
+            .filter(|b| b.truncate().distance(field.node_position(start.0, start.1)) > 1e-6);
+        let place_of = |n: &Node| match begin {
+            Some(b) if n.off => b,
+            _ => surface(n.ix, n.iy),
+        };
         let risk = |q: DVec3, t: f64| p.forecast.collision_probability(q, p.robot_radius_m, t);
         // A start already at risk (someone is closing in, or the forecast
         // changed under the robot) is not a dead end: the robot may move,
         // or wait, while the risk does not grow, until it is below the
         // threshold again.
-        let start_risk = risk(surface(start.0, start.1), p.start_t_s);
+        let start_risk = risk(
+            begin.unwrap_or_else(|| surface(start.0, start.1)),
+            p.start_t_s,
+        );
         let start_risk = if soft.is_none() && start_risk > p.risk_threshold {
             start_risk
         } else {
@@ -336,12 +350,15 @@ impl TerrainSpaceTimeAstar {
         };
         let t_max = p.start_t_s + p.max_duration_s;
         let bucket = |t: f64| ((t - p.start_t_s) / self.time_bucket_s).round() as i64;
+        // Waiting at the start, off the nodes, is a place of its own.
+        let key = |ix: usize, iy: usize, off: bool, b: i64| (ix + usize::from(off) * nx, iy, b);
         let mut nodes = vec![Node {
             ix: start.0,
             iy: start.1,
             t_s: p.start_t_s,
             g: 0.0,
             parent: None,
+            off: begin.is_some(),
             risk: start_risk,
         }];
         let mut open = BinaryHeap::new();
@@ -361,24 +378,40 @@ impl TerrainSpaceTimeAstar {
         let mut expansions = 0usize;
         while let Some(Reverse((_, _, i))) = open.pop() {
             let n = nodes[i];
-            if reached.insert((n.ix, n.iy, bucket(n.t_s)), CLOSED) == Some(CLOSED) {
+            if reached.insert(key(n.ix, n.iy, n.off, bucket(n.t_s)), CLOSED) == Some(CLOSED) {
                 continue;
             }
-            if (n.ix, n.iy) == goal && n.risk == 0.0 {
-                return Ok(Self::reconstruct(field, &nodes, i));
+            if (n.ix, n.iy) == goal && !n.off && n.risk == 0.0 {
+                return Ok(Self::reconstruct(&nodes, i, place_of));
             }
             expansions += 1;
             if expansions > self.max_expansions {
                 return Err(none("expansion budget exhausted"));
             }
-            let here = surface(n.ix, n.iy);
-            let mut succ = vec![(n.ix, n.iy, self.wait_s)];
+            let here = place_of(&n);
+            let mut succ = vec![(n.ix, n.iy, n.off, self.wait_s)];
+            if n.off {
+                // On to the nearest node, however steep the ground under it
+                // (it may stand where no move is allowed), or past it.
+                let at = here.truncate();
+                let to = field.node_position(n.ix, n.iy);
+                let dt = move_time(field, &p.vehicle, at, to)
+                    .unwrap_or_else(|| at.distance(to) / p.vehicle.flat_speed_mps);
+                succ.push((n.ix, n.iy, false, dt));
+            }
             for (m, (dx, dy)) in MOVES.into_iter().enumerate() {
                 let (cx, cy) = (n.ix as i64 + dx, n.iy as i64 + dy);
                 if cx < 0 || cy < 0 || cx >= nx as i64 || cy >= ny as i64 {
                     continue;
                 }
                 let (cx, cy) = (cx as usize, cy as usize);
+                if n.off {
+                    let to = field.node_position(cx, cy);
+                    if let Some(dt) = move_time(field, &p.vehicle, here.truncate(), to) {
+                        succ.push((cx, cy, false, dt));
+                    }
+                    continue;
+                }
                 let dt = &mut times[(n.iy * nx + n.ix) * MOVES.len() + m];
                 if dt.is_nan() {
                     let to = field.node_position(cx, cy);
@@ -386,15 +419,15 @@ impl TerrainSpaceTimeAstar {
                         move_time(field, &p.vehicle, here.truncate(), to).unwrap_or(f64::INFINITY);
                 }
                 if dt.is_finite() {
-                    succ.push((cx, cy, *dt));
+                    succ.push((cx, cy, false, *dt));
                 }
             }
-            for (cx, cy, dt) in succ {
+            for (cx, cy, off, dt) in succ {
                 let t = n.t_s + dt;
                 if t > t_max {
                     continue;
                 }
-                let place = (cx, cy, bucket(t));
+                let place = key(cx, cy, off, bucket(t));
                 let h = h(cx, cy);
                 let rank = |g: f64| ((g + h).to_bits(), Reverse(g.to_bits()));
                 let first = reached.get(&place).copied();
@@ -402,7 +435,7 @@ impl TerrainSpaceTimeAstar {
                 if first.is_some_and(|r| r <= rank(n.g + dt)) {
                     continue;
                 }
-                let there = surface(cx, cy);
+                let there = if off { here } else { surface(cx, cy) };
                 // Risk along the move every 0.25 s or less (the certifier's
                 // rate); while escaping, it may not grow (beyond a 0.02
                 // tolerance: near contact it saturates at 1).
@@ -451,6 +484,7 @@ impl TerrainSpaceTimeAstar {
                     t_s: t,
                     g,
                     parent: Some(i),
+                    off,
                     risk: r_end,
                 });
                 open.push(Reverse((rank.0, rank.1, nodes.len() - 1)));
@@ -459,17 +493,16 @@ impl TerrainSpaceTimeAstar {
         Err(none("no safe path within the time limit"))
     }
 
-    fn reconstruct(field: &HeightField, nodes: &[Node], goal: usize) -> TimedTerrainPath {
+    fn reconstruct(
+        nodes: &[Node],
+        goal: usize,
+        place_of: impl Fn(&Node) -> DVec3,
+    ) -> TimedTerrainPath {
         let mut rev = Vec::new();
         let mut cur = Some(goal);
         while let Some(i) = cur {
             let n = nodes[i];
-            rev.push((
-                field
-                    .node_position(n.ix, n.iy)
-                    .extend(field.node_height(n.ix, n.iy)),
-                n.t_s,
-            ));
+            rev.push((place_of(&n), n.t_s));
             cur = n.parent;
         }
         rev.reverse();
@@ -825,6 +858,20 @@ mod tests {
         assert!(path.wait_s() < 1e-9);
         // Flat ground at Tobler's flat speed (1 m/s for the legged preset).
         assert!((path.end_t_s() - 36.0).abs() < 4.0, "{}", path.end_t_s());
+    }
+
+    #[test]
+    fn begins_where_the_robot_is_and_not_at_the_nearest_node() {
+        let mut p = problem(ForecastSet::empty(0.0));
+        p.start_m = DVec2::new(2.4, 5.3);
+        let path = TerrainSpaceTimeAstar::default().plan(&p).unwrap();
+        assert!(path.points[0].distance(DVec3::new(2.4, 5.3, 0.0)) < 1e-9);
+        assert!(TimedTerrainCertifier::default()
+            .certify(&p, &path)
+            .is_certified());
+        // Forwards from there, not back to the node at (2, 5) first.
+        assert!(path.points[1].x > 2.4);
+        assert!(path.wait_s() < 1e-9);
     }
 
     #[test]

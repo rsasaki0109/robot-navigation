@@ -87,11 +87,11 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   20 starts, also with the stairs drawn free on its map; with its laser
   ignored as well in 20, touching someone in every one. This planner, with
   the ground's height as its map and the same laser: 20, touching someone
-  in 1, and in 8 of 100 further starts (told where people are: 0 and 1)
+  in 1, and in 12 of 100 further starts (told where people are: 0 and 1)
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/stairs_nav2.txt)).
   Leaning its body back to look up the stairs first, and looking twice for a
-  safe way, it touched someone in 1 of 100 other starts, not 10; the live
-  demo does the same in your browser, on nothing but its laser (3 of the same
+  safe way, it touched someone in 2 of 100 other starts, not 12; the live
+  demo does the same in your browser, on nothing but its laser (5 of the same
   100). So does its lobby of six people: someone touched in 2 of 300 starts, none of 100 when told
   where they are, and 84 of 100 planning round where they are now, as a costmap does
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/lobby_laser.txt)).

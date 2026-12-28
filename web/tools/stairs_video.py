@@ -69,10 +69,10 @@ def frames(tall, d):
         c.text((a, yy), str(up), font=font(48), fill=GOOD if up == 20 else BAD, anchor="mm")
         c.text((b, yy), str(hit), font=font(48), fill=TEXT, anchor="mm")
     lines = ["With nobody about, its laser still stops it at the stairs (0 of 3); ignored, it climbs (3 of 3).",
-             "100 further starts: this planner touched someone in 8 on its laser, in 1 told where people are.",
+             "100 further starts: this planner touched someone in 12 on its laser, in 1 told where people are.",
              "Simulated. This planner has the ground's height as its map, and can walk sideways."]
     if tall:
-        lines = ["With nobody about, its laser still stops it", "at the stairs (0 of 3); ignored, it climbs (3 of 3).", "", "100 further starts: this planner touched someone", "in 8 on its laser, in 1 told where people are.", "",
+        lines = ["With nobody about, its laser still stops it", "at the stairs (0 of 3); ignored, it climbs (3 of 3).", "", "100 further starts: this planner touched someone", "in 12 on its laser, in 1 told where people are.", "",
                  "Simulated. This planner has the ground's height", "as its map, and can walk sideways."]
     for k, line in enumerate(lines):
         c.text((size[0] / 2, (760 if tall else 550) + k * 36), line, font=font(25 if tall else 23, False), fill=DIM, anchor="mm")
