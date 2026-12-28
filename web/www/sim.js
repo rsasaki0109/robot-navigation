@@ -1466,20 +1466,28 @@ function requestPlan() {
   for (const p of people) p.unseen = (blind.length > 0 && !los(x, y, p.x, p.y)) || (p.aboard && p.s === 0 && doorOpen(t) < 0.3);
   // On its own eyes: the people it tracks, whoever that is of those there.
   const eyes = eyesOpen();
+  // People who step aside (CrowdBot's), with the forecast planner told how.
+  // On its own eyes it knows no more than that people here do: how far each
+  // is off their way it cannot tell, so where they go is their way. What it
+  // allows for people who may not make way (that they turn, come out from
+  // behind another, or are not where they seem) it then leaves out: with
+  // it, it hangs back in a crowd that would let it through.
+  const yields = eyes && sensed && forecastOn && $("knows").checked && !$("knows").disabled;
+  const wary = sensed && !yields;
   const on = eyes ? tracked(tq - lead) : people.filter((p) => p.on !== false && !p.unseen);
   const sent = on.map((p) => {
     const [vx, vy] = giveWay && p.standing ? [p.wx, p.wy] : [p.vx, p.vy];
-    return [p.x + p.vx * lead, p.y + p.vy * lead, forecastOn ? vx : 0, forecastOn ? vy : 0, p.r + (crawling() ? shape.radius : 0) + (eyes && sensed ? SEEN_BERTH : 0), PERSON_TALL];
+    return [p.x + p.vx * lead, p.y + p.vy * lead, forecastOn ? vx : 0, forecastOn ? vy : 0, p.r + (crawling() ? shape.radius : 0) + (eyes && wary ? SEEN_BERTH : 0), PERSON_TALL];
   });
-  // People who step aside (CrowdBot's), with the forecast planner told
-  // how: forecast along their path, from where they are pushed off it.
-  const aside = forecastOn && $("knows").checked && on.some((p) => p.aside);
+  // Those who step aside: forecast along their path, from where they are
+  // pushed off it.
+  const aside = yields || (forecastOn && $("knows").checked && on.some((p) => p.aside));
   // Drawn as they are, not grown by the robot's radius.
   const shown = sent.map((s) => { const c = s.slice(); if (crawl) c[4] -= shape.radius; return c; });
-  const offsets = aside ? on.map((p) => [p.ox + p.ovx * lead, p.oy + p.ovy * lead, p.ovx, p.ovy]) : [];
+  const offsets = aside ? on.map((p) => eyes ? [0, 0, 0, 0] : [p.ox + p.ovx * lead, p.oy + p.ovy * lead, p.ovx, p.ovy]) : [];
   if (aside) on.forEach((p, i) => {
     const s = sent[i];
-    s[0] -= offsets[i][0]; s[1] -= offsets[i][1]; s[2] -= p.ovx; s[3] -= p.ovy; s[4] += AMARGIN;
+    s[0] -= offsets[i][0]; s[1] -= offsets[i][1]; s[2] -= offsets[i][2]; s[3] -= offsets[i][3]; s[4] += AMARGIN;
   });
   // A child standing there may run any moment: a wide berth, so that there
   // is time to get out of the way once they do.
@@ -1498,7 +1506,7 @@ function requestPlan() {
   // When no plan keeps that wide a berth (a dense crowd), plan for a
   // while on a narrower forecast rather than freeze in place.
   const sigma = forecastOn ? (t < calmUntil ? 0.05 : 0.2) : 0.0;
-  if (forecastOn && eyes && sensed && !onGround()) for (const [nx, ny, vx, vy] of nextOnes(on, robot.x, robot.y)) {
+  if (forecastOn && eyes && wary && !onGround()) for (const [nx, ny, vx, vy] of nextOnes(on, robot.x, robot.y)) {
     sent.push([nx + vx * lead, ny + vy * lead, vx, vy, 0.25, PERSON_TALL]);
     if (aside) offsets.push([0, 0, 0, 0]);
   }
@@ -1522,7 +1530,7 @@ function requestPlan() {
   // it, any moment.
   went = went.filter((q) => t - q[4] < FOLLOWS.for);
   const modes = on.map((p) => (p.aboard && p.wait > 0 && p.s === 0 ? [[1, 0.05, p.v * p.out[0], p.v * p.out[1]]]
-    : p.turnIn != null ? p.ways.map(([ux, uy]) => [1 / p.ways.length, p.turnIn, p.v * ux, p.v * uy]) : sensed && TURN.on && forecastOn ? mayTurn(p) : []));
+    : p.turnIn != null ? p.ways.map(([ux, uy]) => [1 / p.ways.length, p.turnIn, p.v * ux, p.v * uy]) : wary && TURN.on && forecastOn ? mayTurn(p) : []));
   on.forEach((p, i) => { if (p.off) sent[i][4] += OPENS.room; });
   // Where people stand talking, found from those in sight: the space
   // between them, still.
@@ -1563,8 +1571,8 @@ function requestPlan() {
         const [mx, my] = m.plan ? at(m.plan, tq) : [m.x, m.y];
         return { start: [mx, my, m.th], goal: m.goal };
       }) : undefined,
-      people_sigma: eyes ? on.map((p) => p.sigma) : undefined,
-      dear: forecastOn && eyes && sensed && !onGround() && DEAR.sight ? dearCells(x, y) : undefined,
+      people_sigma: eyes ? on.map((p) => (yields ? Math.min(p.sigma, 0.1) : p.sigma)) : undefined,
+      dear: forecastOn && eyes && wary && !onGround() && DEAR.sight ? dearCells(x, y) : undefined,
       narrow: eyes && leaner() ? EYE.narrow : 0,
       team_static: !forecastOn,
       paths: doorPaths.length ? doorPaths : undefined,
