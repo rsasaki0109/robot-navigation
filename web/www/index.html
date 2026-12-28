@@ -326,11 +326,22 @@
 </main>
 <script type="importmap">
 { "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  "three": "./three/three.module.min.js",
+  "three/addons/controls/": "./three/",
+  "three/addons/environments/": "./three/"
 } }
 </script>
+<link rel="modulepreload" href="three/three.module.min.js">
+<link rel="modulepreload" href="three/OrbitControls.js">
+<link rel="modulepreload" href="three/RoomEnvironment.js">
+<link rel="modulepreload" href="models.js">
+<link rel="preload" as="fetch" crossorigin href="thor.json">
+<link rel="preload" as="fetch" crossorigin href="crowdbot.json">
 <script type="module" src="film.js"></script>
-<script type="module" src="sim.js"></script>
+<script>
+  // sim.js, or something it imports, could not be fetched: say so.
+  function noDemo() { document.getElementById("status").innerHTML = 'The demo did not load: a file could not be fetched. <a href="">Load the page again</a>.'; }
+</script>
+<script type="module" src="sim.js" onerror="noDemo()"></script>
 </body>
 </html>

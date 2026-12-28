@@ -31,7 +31,7 @@ jobs:
         working-directory: web
       - run: |
           mkdir -p _site
-          cp web/www/* _site/
+          cp -r web/www/* _site/
           cp web/target/wasm32-unknown-unknown/release/robot_navigation_web.wasm _site/nav.wasm
       # Every scene and page in a browser, before any of it is published.
       - uses: actions/setup-node@v4

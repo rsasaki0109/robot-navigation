@@ -42,6 +42,8 @@ async function open(browser, url, { draw }) {
   page.on("pageerror", (e) => errors.push(e.stack.split("\n").slice(0, 2).join(" ")));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   page.on("requestfailed", (r) => { if (!r.url().endsWith(".mp4")) errors.push(`not loaded: ${r.url()}`); });
+  // One file another site fails to give, and the demo never starts.
+  page.on("request", (r) => { if (/^https?:/.test(r.url()) && !r.url().startsWith(new URL(url).origin + "/")) errors.push(`from another site: ${r.url()}`); });
   // The videos are large, and not what is checked.
   await page.route("**/*.mp4", (r) => r.fulfill({ status: 200, contentType: "video/mp4", body: "" }));
   await page.addInitScript((draw) => {
