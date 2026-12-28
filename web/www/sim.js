@@ -1043,8 +1043,11 @@ function recordedScene(d, o) {
   // Where people walk in and out of the room.
   for (const [end, y0, y1] of d.doors || []) box(end ? W - 0.1 : 0, y0, end ? W : 0.1, y1, TOP, 0);
   recT0 = (o.t0 || 0) + BEFORE;
-  people = d.people.map((q) => ({
-    rec: d, k: q.k, xy: q.xy, aside: o.aside, r: 0.25, v: 0, a: [0, 0], b: [0, 0], s: 0, s0: 0, dir: 1, wait: 0,
+  // ?stubborn=0.25: a quarter of them, spread over the recording, walk on
+  // regardless; the planner is not told.
+  const stubborn = Number(Q.get("stubborn")) || 0;
+  people = d.people.map((q, i) => ({
+    rec: d, k: q.k, xy: q.xy, aside: o.aside && (i * 0.618034) % 1 >= stubborn, r: 0.25, v: 0, a: [0, 0], b: [0, 0], s: 0, s0: 0, dir: 1, wait: 0,
     x: -100, y: -100, vx: 0, vy: 0, wx: 0, wy: 0, ox: 0, oy: 0, ovx: 0, ovy: 0,
   }));
   // With "clear", from when nobody is that near the robot's start.
