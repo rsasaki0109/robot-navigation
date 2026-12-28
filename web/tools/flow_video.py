@@ -2,13 +2,13 @@
 """The corridor with two-way traffic, or the crossroads, planning for where people will be (on
 the robot's own laser) and round where they are now: one start, from the
 pictures of
-    export SCENE=flow SCAN=1 BEFORE=523.2
-    MODE=forecast EYES=laser stairs.js film SITE DIR laser 26
-    MODE=now EYES=told stairs.js film SITE DIR now 26
+    export SCENE=flow SCAN=1 BEFORE=480.7
+    MODE=forecast EYES=laser stairs.js film SITE DIR laser 27
+    MODE=now EYES=told stairs.js film SITE DIR now 27
 
     python3 web/tools/flow_video.py OUT.mp4 DIR [--turn] [--upright] [--still S]
 
-For --turn, the crossroads: SCENE=turn BEFORE=2020, 15 s.
+For --turn, the crossroads: SCENE=turn BEFORE=1963.9, 15 s.
 """
 
 import json
@@ -29,17 +29,17 @@ SIDES = [
 NOW, WILL = "Where people are now", "Where people will be"
 # What was measured: robot-autonomy's results/laser_elsewhere.txt.
 FLOW = {
-    "title": "Through a corridor full of people", "crop": (90, 270, 1830, 740), "of": 60, "dots": False,
-    "rows": [(NOW, NAV2, 60, "21.7 s"), (WILL, OURS, 0, "24.9 s")],
+    "title": "Through a corridor full of people", "crop": (90, 270, 1830, 740), "of": 180, "dots": False,
+    "rows": [(NOW, NAV2, 180, "24.2 s"), (WILL, OURS, 2, "24.5 s")],
     "lines": ["All got there. People walk on and make way for nobody.", "Shown: the start nearest the medians. Same planner twice, in simulation: not Nav2 itself."],
     "tall": ["All got there. People walk on and make", "way for nobody. Shown: the start nearest", "the medians. Same planner twice, in", "simulation: not Nav2 itself."],
 }
 TURN = {
     "title": "Across, then past someone coming", "crop": (90, 345, 1830, 815), "of": 240, "dots": True,
-    "rows": [(NOW, NAV2, 149, "12.8 s"), (WILL, OURS, 2, "13.1 s")],
-    "lines": ["All 149 touched the one in the corridor beyond, the 2 the one who turns.",
+    "rows": [(NOW, NAV2, 163, "13.1 s"), (WILL, OURS, 2, "13.1 s")],
+    "lines": ["All 163 touched the one in the corridor beyond, the 2 the one who turns.",
               "Shown: the start nearest the medians. Same planner twice, in simulation: not Nav2 itself."],
-    "tall": ["All 149 touched the one in the corridor", "beyond, the 2 the one who turns.", "Shown: the start nearest the medians.", "Same planner twice, in simulation:", "not Nav2 itself."],
+    "tall": ["All 163 touched the one in the corridor", "beyond, the 2 the one who turns.", "Shown: the start nearest the medians.", "Same planner twice, in simulation:", "not Nav2 itself."],
 }
 CARD_S = 6.0
 FLASH = 12  # pictures a touch stays marked
