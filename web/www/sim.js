@@ -286,7 +286,7 @@ function openEyes() {
 }
 // The laser meets shins, not bodies: which way someone faces, and how far one
 // leg is before the other (m): a step of up to 0.2 m either way, two in 1.1 m.
-const SHINS = Q.has("shins");
+const SHINS = Q.get("shins") !== "0"; // ?shins=0: round bodies, as before
 function stride(p) {
   if (!SHINS || p.kind === "chair") return [];
   const s = (p.stride ??= { x: p.x, y: p.y, gone: 0, to: p.face ?? 0 });

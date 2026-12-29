@@ -23,7 +23,7 @@ const NOISE_M: f64 = 0.02;
 const STEP_M: f64 = 0.02;
 const LASER_M: f64 = 0.3;
 /// A body as the detector takes it to be, and how far off it may be (m).
-const BODY_M: f64 = 0.25;
+pub(crate) const BODY_M: f64 = 0.25;
 pub(crate) const SIGMA_M: f64 = 0.1;
 /// A leg: its radius, how far to a side it is and how high it goes (m).
 const SHIN_M: f64 = 0.06;
@@ -251,6 +251,17 @@ fn lean(tops: &Tops, eye: Eye, slope: DVec2, ahead: &[[f64; 3]]) -> DVec2 {
     best.1
 }
 
+/// Someone found is who was nearest. One is not two people for a leg found
+/// beside them, unless it is found again and again.
+fn tracking() -> Cartesian3DTrackerConfig {
+    Cartesian3DTrackerConfig {
+        max_association_distance_m: Some(0.8),
+        min_birth_distance_m: Some(0.5),
+        birth_persistence: Some(5),
+        ..Cartesian3DTrackerConfig::default()
+    }
+}
+
 /// The laser, detector and tracker since the last reset.
 pub(crate) struct Eyes {
     tracker: Cartesian3DTracker,
@@ -261,7 +272,7 @@ pub(crate) struct Eyes {
 impl Eyes {
     pub(crate) fn new() -> Option<Self> {
         Some(Self {
-            tracker: Cartesian3DTracker::new(Cartesian3DTrackerConfig::default()).ok()?,
+            tracker: Cartesian3DTracker::new(tracking()).ok()?,
             kind: Kind::default(),
             sequence: 0,
         })
