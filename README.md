@@ -112,8 +112,9 @@ Where it is not ahead: nothing has run on a real robot yet. In CrowdBot's
 dense market it is not significantly better than a Nav2-style navigator
 (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and it
 still touches people who walk on regardless: in Nav2's own Gazebo world on
-12 of 160 legs (Nav2 55 of 156), and in a corridor one person fills, on 96
-of 120. Five goals there take it 54 s (median of 32 runs, all 160 goals
+12 of 160 legs (Nav2 55 of 156), or 24 of 160 when the laser meets two
+walking legs a person instead of a round body (Nav2 55 of 160), and in a
+corridor one person fills, on 96 of 120. Among the round people five goals take it 54 s (median of 32 runs, all 160 goals
 reached; Nav2 59 s in the 19 runs where it reaches all five, 120 goals in
 all), but where people give way 57 s against Nav2's 55 s.
 
