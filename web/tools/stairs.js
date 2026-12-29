@@ -4,6 +4,7 @@
 //     this planner from start k, people 1.7 k + OFF s further on (environment
 //     variable, 0); plans 0.1 s late; EYES=laser or look: on its own laser,
 //     told where people are otherwise. SCENE=lobby, MODE=now: others
+//     MORE=shins: the laser meets people's two legs, not a round body
 //   node web/tools/stairs.js film SITE DIR NAME [SECONDS, 37]
 //     start 0 as pictures DIR/NAME/0000.jpg, 1/15 s apart, for stairs_video.py;
 //     NAME ours, or another's run: its trace is DIR/NAME.0.json (of Nav2's,

@@ -284,6 +284,17 @@ function openEyes() {
   for (let i = 0; i < occ.length; i++) if (occ[i]) z[i % (GW * GH)] = Math.max(z[i % (GW * GH)], Math.round((Math.floor(i / (GW * GH)) + 1) * 10) / 100);
   eyeWorker.postMessage({ kind: "tops", body: { width: GW, height: GH, cell: CELL, z } });
 }
+// The laser meets shins, not bodies: which way someone faces, and how far one
+// leg is before the other (m): a step of up to 0.2 m either way, two in 1.1 m.
+const SHINS = Q.has("shins");
+function stride(p) {
+  if (!SHINS || p.kind === "chair") return [];
+  const s = (p.stride ??= { x: p.x, y: p.y, gone: 0, to: p.face ?? 0 });
+  const dx = p.x - s.x, dy = p.y - s.y, d = Math.hypot(dx, dy);
+  if (d > 1e-3 && d < 0.5) { s.gone += d; s.to = Math.atan2(dy, dx); }
+  s.x = p.x; s.y = p.y;
+  return [s.to, 0.2 * Math.sin((2 * Math.PI * s.gone) / 1.1)];
+}
 function look(at_s) {
   const slope = (groundAt(robot.x + 0.3, robot.y) - groundAt(robot.x - 0.3, robot.y)) / 0.6;
   // Where the plan goes in the next 5 m, every third scan, to lean for.
@@ -301,7 +312,7 @@ function look(at_s) {
     kind: "sense", id: eyeRun, looked,
     body: {
       t: at_s, at: [robot.x, robot.y, groundAt(robot.x, robot.y)], slope: Math.abs(slope) < 0.5 ? slope : 0, lean,
-      people: people.filter((p) => p.on !== false).map((p) => [p.x, p.y, groundAt(p.x, p.y), p.r, PERSON_TALL]),
+      people: people.filter((p) => p.on !== false).map((p) => [p.x, p.y, groundAt(p.x, p.y), p.r, PERSON_TALL, ...stride(p)]),
       seed: scans++, ahead,
     },
   });

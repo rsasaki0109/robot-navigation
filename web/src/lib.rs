@@ -49,6 +49,7 @@
 //!   robot sees the others only where they are now, as a costmap does. The
 //!   answer then has `"team": [{plan...} or {"error"}]`.
 
+mod legs;
 mod sense;
 
 use std::cell::RefCell;

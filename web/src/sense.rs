@@ -15,6 +15,8 @@ use nalgebra::{Matrix3, Vector3};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::legs::{self, Kind};
+
 const BEAMS: usize = 360;
 const RANGE_M: f64 = 8.0;
 const NOISE_M: f64 = 0.02;
@@ -22,7 +24,11 @@ const STEP_M: f64 = 0.02;
 const LASER_M: f64 = 0.3;
 /// A body as the detector takes it to be, and how far off it may be (m).
 const BODY_M: f64 = 0.25;
-const SIGMA_M: f64 = 0.1;
+pub(crate) const SIGMA_M: f64 = 0.1;
+/// A leg: its radius, how far to a side it is and how high it goes (m).
+const SHIN_M: f64 = 0.06;
+const APART_M: f64 = 0.1;
+const HIP_M: f64 = 0.8;
 /// How far off the robot's sense of its tilt is, a scan (0.5 degrees).
 const TILT_SIGMA: f64 = 0.009;
 /// The most the body leans to look (m a metre: 22 degrees).
@@ -56,7 +62,7 @@ pub(crate) struct Look {
     at: [f64; 3],
     slope: f64,
     lean: [f64; 2],
-    people: Vec<[f64; 5]>,
+    people: Vec<Vec<f64>>,
     seed: u64,
     #[serde(default)]
     ahead: Vec<[f64; 3]>,
@@ -64,9 +70,37 @@ pub(crate) struct Look {
 
 struct Person {
     at: DVec2,
+    /// What it stands on, or how high up it starts.
     ground: f64,
     radius: f64,
     tall: f64,
+}
+
+/// What the laser meets of someone, `[x, y, ground, radius, height]`: a round
+/// body, or with `[..., heading, swing]` two legs up to the hip, one `swing`
+/// before the other (m), and the body above.
+fn body(p: &[f64]) -> Vec<Person> {
+    let &[x, y, ground, radius, tall, ref walk @ ..] = p else {
+        return Vec::new();
+    };
+    let at = DVec2::new(x, y);
+    let whole = |ground: f64, tall: f64| Person {
+        at,
+        ground,
+        radius,
+        tall,
+    };
+    let &[heading, swing] = walk else {
+        return vec![whole(ground, tall)];
+    };
+    let on = DVec2::from_angle(heading);
+    let leg = |side: f64| Person {
+        at: at + (on * swing + on.perp() * APART_M) * side,
+        ground,
+        radius: SHIN_M,
+        tall: HIP_M,
+    };
+    vec![leg(1.0), leg(-1.0), whole(ground + HIP_M, tall - HIP_M)]
 }
 
 /// Where a beam starts: the robot's place, and the laser's height there.
@@ -131,15 +165,15 @@ fn person(people: &[Person], eye: Eye, tilt: DVec2, d: DVec2, max_m: f64) -> Opt
 
 /// One beam: its end, where the building was expected to stop it, and
 /// whether that is a person.
-struct Beam {
-    d: DVec2,
-    r: f64,
-    found: bool,
+pub(crate) struct Beam {
+    pub(crate) d: DVec2,
+    pub(crate) r: f64,
+    pub(crate) found: bool,
 }
 
 /// People in a scan: neighbouring beams that end short of the building, up
-/// to 1.2 m wide, each at the centre of the circle that best fits them.
-fn detect(at: DVec2, beams: &[Beam]) -> Vec<DVec2> {
+/// to 1.2 m wide.
+fn clusters(at: DVec2, beams: &[Beam]) -> Vec<Vec<DVec2>> {
     let Some(first) = beams.iter().position(|b| !b.found) else {
         return Vec::new();
     };
@@ -158,15 +192,12 @@ fn detect(at: DVec2, beams: &[Beam]) -> Vec<DVec2> {
         }
         open = true;
     }
+    clusters.retain(|c| c[0].distance(c[c.len() - 1]) <= 1.2);
     clusters
-        .iter()
-        .filter(|c| c[0].distance(c[c.len() - 1]) <= 1.2)
-        .map(|c| centre(c, at))
-        .collect()
 }
 
 /// The centre of the body whose near side `points` are, seen from `at`.
-fn centre(points: &[DVec2], at: DVec2) -> DVec2 {
+pub(crate) fn centre(points: &[DVec2], at: DVec2) -> DVec2 {
     let n = points.len() as f64;
     let mean = points.iter().sum::<DVec2>() / n;
     let away = (mean - at).normalize_or_zero();
@@ -223,6 +254,7 @@ fn lean(tops: &Tops, eye: Eye, slope: DVec2, ahead: &[[f64; 3]]) -> DVec2 {
 /// The laser, detector and tracker since the last reset.
 pub(crate) struct Eyes {
     tracker: Cartesian3DTracker,
+    kind: Kind,
     sequence: u64,
 }
 
@@ -230,6 +262,7 @@ impl Eyes {
     pub(crate) fn new() -> Option<Self> {
         Some(Self {
             tracker: Cartesian3DTracker::new(Cartesian3DTrackerConfig::default()).ok()?,
+            kind: Kind::default(),
             sequence: 0,
         })
     }
@@ -245,16 +278,7 @@ impl Eyes {
         let tilt = slope + DVec2::from_array(q.lean);
         let off = |k: u64| TILT_SIGMA * noise((k << 40) + q.seed);
         let really = tilt + DVec2::new(off(1), off(2));
-        let people: Vec<Person> = q
-            .people
-            .iter()
-            .map(|&[x, y, ground, radius, tall]| Person {
-                at: DVec2::new(x, y),
-                ground,
-                radius,
-                tall,
-            })
-            .collect();
+        let people: Vec<Person> = q.people.iter().flat_map(|p| body(p)).collect();
         let beams: Vec<Beam> = (0..BEAMS)
             .map(|k| {
                 let d = DVec2::from_angle(-PI + 2.0 * PI * k as f64 / BEAMS as f64);
@@ -276,7 +300,13 @@ impl Eyes {
                 Beam { d, r, found }
             })
             .collect();
-        let tracks = self.track(&detect(at, &beams), q.t);
+        let seen = clusters(at, &beams);
+        let found = if self.kind.legs(&seen, at, &beams) {
+            legs::people(&seen, at, &beams)
+        } else {
+            seen.iter().map(|c| (centre(c, at), SIGMA_M)).collect()
+        };
+        let tracks = self.track(&found, q.t);
         let leans = lean(tops, eye, slope, &q.ahead);
         let cm = |v: f64| (v * 100.0).round() / 100.0;
         json!({
@@ -296,8 +326,7 @@ impl Eyes {
 
     /// The people of one scan into the tracker; everyone it is sure of, as
     /// `[id, x, y, vx, vy, standard deviation]` at `t`.
-    fn track(&mut self, found: &[DVec2], t: f64) -> Vec<[f64; 6]> {
-        let var = SIGMA_M * SIGMA_M;
+    fn track(&mut self, found: &[(DVec2, f64)], t: f64) -> Vec<[f64; 6]> {
         let batch = ObservationBatch3D {
             sensor_id: SensorId::new(0),
             sequence: self.sequence,
@@ -305,9 +334,13 @@ impl Eyes {
             frame_id: FrameId::new("world"),
             observations: found
                 .iter()
-                .map(|d| Position3DObservation {
+                .map(|(d, sigma)| Position3DObservation {
                     position: Vector3::new(d.x, d.y, 0.0),
-                    covariance: Matrix3::from_diagonal(&Vector3::new(var, var, 1e-4)),
+                    covariance: Matrix3::from_diagonal(&Vector3::new(
+                        sigma * sigma,
+                        sigma * sigma,
+                        1e-4,
+                    )),
                     class_label: None,
                     appearance: None,
                     score: Some(0.9),
