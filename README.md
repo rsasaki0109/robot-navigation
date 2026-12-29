@@ -90,15 +90,16 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   in 1, and in 12 of 100 further starts (told where people are: 0 and 1)
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/stairs_nav2.txt)).
   Leaning its body back to look up the stairs first, and looking twice for a
-  safe way, it touched someone in 2 of 100 other starts, not 12; the live
-  demo does the same in your browser, on nothing but its laser (1 of the same
-  100, as it also reckons that someone who has just stopped may set off again). So does its lobby of six people: someone touched in 2 of 300 starts, none of 100 when told
+  safe way, it touched someone in 2 of 100 other starts, not 12. People are
+  round bodies to the laser there; in the live demo, in your browser, they are
+  two walking legs, harder to see: 4 of the same 100, and 27 held level (1 and
+  8 with round bodies). In its lobby of six people, on nothing but its laser too, someone was touched in 6 of 300 starts, none of 100 when told
   where they are, and 84 of 100 planning round where they are now, as a costmap does
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/lobby_laser.txt)).
-  In five other scenes on its laser it got there in all of 300 starts, touching
-  someone in 13, or 5 when told; along a corridor of two-way traffic, live
-  too, it touched someone in 2 of 180 starts, and planning round where people
-  are now, in all 180; at a crossroads, live too, in 2 of 240, and
+  In five other scenes on its laser, people round, it got there in all of 300
+  starts, touching someone in 13, or 5 when told; on two legs again, along a corridor of two-way traffic, live
+  too, it touched someone in 3 of 180 starts, and planning round where people
+  are now, in all 180; at a crossroads, live too, in 10 of 240 (the one who turns), and
   planning round where people are now, in 163, all of them someone met in the corridor
   beyond; among people recorded in a lab (THÖR), live too, in none of 120, and
   planning round where people are now, in 22
@@ -134,7 +135,7 @@ One scene replays real people: a lab recorded by motion capture in
 walked (`web/tools/scene_from_tracks.py` makes `web/www/thor.json`). They
 walk in and out at its ends. In 120 runs across the room, from 97 moments
 of the recording, the forecast touched nobody, told where people are or on the
-robot's own laser (medians 9.8 and 9.9 s), and the costmap view touched someone
+robot's own laser (medians 9.8 and 10.4 s), and the costmap view touched someone
 in 22 (9.2 s). Another replays a market crowd from
 [CrowdBot_v2](https://doi.org/10.5281/zenodo.17694140) (CC BY 4.0), up to 56
 people at once (36 tracked; half of what is shown is filled in where the
@@ -145,9 +146,9 @@ how far it has pushed the nearest eight people off their way). In 40
 runs, from 35 moments of the recording, neither it nor the costmap view
 touched anyone; it took 13.3 s on average, the costmap view 15.1 s. On the robot's
 own laser, as it runs live, it does not count on their making way: 40 other
-runs took 20.7 s and touched someone in 1 (the costmap view 15.3 s and the
+runs took 22.4 s and touched someone in 1 (the costmap view 15.3 s and the
 same 1, where someone appears on the robot); with a quarter of the people
-walking on regardless (`?stubborn=0.25`), 19.2 s and 3 (16.5 s and 15).
+walking on regardless (`?stubborn=0.25`), 21.6 s and 4 (16.5 s and 15).
 Counting on it (`?aside=1`) takes 14.7 s, but then touches someone in 15.
 Unchecking *Planner knows people step aside* (`?aside=0`) plans on the
 same people seen only where they are, walking on: over the same 40 runs it
