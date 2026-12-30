@@ -6,7 +6,7 @@
 //     one of those as pictures DIR/SCENE-MODE/0000.jpg, 1/15 s apart, and
 //     DIR/SCENE-MODE.json: [t, contacts, cuts through a group or queue, arrived]
 // In the corridor and at the door people stop for a robot in front of them.
-// SIZE=640x360 (film): the pictures' size, at 1.5 times.
+// MODES=forecast (count): only that side. SIZE=640x360 (film): the pictures' size, at 1.5 times.
 // SITE: web/www with nav.wasm in it. Needs playwright with its Chromium.
 const http = require("http"), fs = require("fs"), path = require("path");
 const { chromium } = require("playwright");
@@ -36,7 +36,7 @@ const react = (f, scene) => STOPS[scene] && f.evaluate((v) => {
 
 async function count(browser, base) {
   const n = Number(rest[0] || 20), jobs = [];
-  for (let k = 0; k < n; k++) for (const s of rest.length > 1 ? rest.slice(1) : SCENES) for (const m of ["forecast", "now"]) jobs.push([s, m, k]);
+  for (let k = 0; k < n; k++) for (const s of rest.length > 1 ? rest.slice(1) : SCENES) for (const m of (process.env.MODES || "forecast,now").split(",")) jobs.push([s, m, k]);
   const file = fs.createWriteStream(out);
   const work = async () => {
     for (let j; (j = jobs.shift());) {

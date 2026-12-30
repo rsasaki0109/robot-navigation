@@ -187,7 +187,7 @@ under low tables):
 of the people each, both sides told where they are: in the lobby the forecast
 touched no one (16.6 s, median) and the costmap view someone in all 20 (17.4 s);
 in the corridor the costmap view meets a person head-on and never got there,
-the forecast always (19.1 s). In the market neither touched anyone (13.6 s and
+the forecast always (19.1 s). In the market neither touched anyone (13.2 s and
 14.4 s), nor in the door scene, where the two are about even (12.7 s and 12.6 s).
 [Every scene's counts](https://rsasaki0109.github.io/robot-navigation/compare.html#counts). The video is recorded with `?record`,
 which steps the sim 1/30 s at a time and waits

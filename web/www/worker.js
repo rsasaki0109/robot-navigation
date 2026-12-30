@@ -1,7 +1,8 @@
 // Runs the planner (nav.wasm) off the page's thread: {map} sets the map, {ground}
 // the ground to walk on,
 // {tops} what the laser looks at, {sense} takes a scan and posts back what
-// it shows, {plan} plans and posts back {plan, facing, ms} or {error, ms}.
+// it shows, {plan} plans and posts back {plan, facing, ms} or {error, ms}; when there is
+// no plan, again with each of `retry` in turn, `tried` of them.
 let ex = null;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -39,12 +40,17 @@ onmessage = async (e) => {
     return;
   }
   const t0 = performance.now();
-  const r = BigInt.asUintN(64, BigInt(call(kind, body)));
-  const ptr = Number(r >> 32n);
-  const len = Number(r & 0xffffffffn);
-  const text = dec.decode(new Uint8Array(ex.memory.buffer, ptr, len).slice());
-  ex.dealloc(ptr, len);
-  const reply = JSON.parse(text);
+  const ask = (what) => {
+    const r = BigInt.asUintN(64, BigInt(call(kind, what)));
+    const ptr = Number(r >> 32n);
+    const len = Number(r & 0xffffffffn);
+    const text = dec.decode(new Uint8Array(ex.memory.buffer, ptr, len).slice());
+    ex.dealloc(ptr, len);
+    return JSON.parse(text);
+  };
+  let reply = ask(body), tried = 0;
+  while (reply.error && e.data.retry && tried < e.data.retry.length) reply = ask({ ...body, ...e.data.retry[tried++] });
+  reply.tried = tried;
   reply.ms = performance.now() - t0;
   reply.id = id;
   reply.looked = looked;

@@ -978,7 +978,6 @@ function reset() {
   seen = null;
   lastWhy = null; whyUntil = -1; slowed = false;
   calmUntil = -1;
-  escape = false;
   buildSeen();
   for (const p of people) {
     if (p.rec) { p.ox = p.oy = p.ovx = p.ovy = 0; recorded(p); continue; }
@@ -1274,7 +1273,7 @@ function at(pl, tt) {
   return [e[1], e[2], e[3], pts.length - 1];
 }
 
-let calmUntil = -1, escape = false, shortRun = 0;
+let calmUntil = -1, shortRun = 0;
 
 // Where to meet the person walking, planning from (x, y) at tq: on a
 // forecast, the first point 0.8 m to their side of where they will be
@@ -1604,17 +1603,21 @@ function requestPlan() {
     sent.push([gx, gy, 0, 0, 0.6 * gr, TOP]);
     if (aside) offsets.push([0, 0, 0, 0]);
   }
-  // And when there is none even then, the least risky move, however
-  // risky: someone pushed as far off their way as they go walks back into
-  // a robot that waits for them.
-  const maxRisk = escape ? 1.0 : on.some((p) => p.off && Math.hypot(p.x - robot.x, p.y - robot.y) < OPENS.near) && t >= calmUntil ? OPENS.gamble : 0.5;
-  escape = false;
+  const maxRisk = on.some((p) => p.off && Math.hypot(p.x - robot.x, p.y - robot.y) < OPENS.near) && t >= calmUntil ? OPENS.gamble : 0.5;
   seen = { t: tq, people: shown, maxRisk, sigma, now: !forecastOn, who: [...on, ...(eyes ? [] : people.filter((p) => p.on === false && p.rec && upcoming(p, tq)))] };
   buildSeen();
   pending = true;
+  // When there is no plan: on the narrower forecast, and when there is none
+  // even then, the least risky move, however risky: someone pushed as far off
+  // their way as they go walks back into a robot that waits for them. All in
+  // one question: someone in a hurry does not wait for three answers.
+  const retry = [];
+  if (sigma > 0.05) retry.push({ sigma_growth: 0.05, max_risk: 0.5 });
+  if (sigma > 0) retry.push({ sigma_growth: 0.05, max_risk: 1.0 });
   worker.postMessage({
     kind: "plan",
     id: ++planId,
+    retry,
     body: {
       start: [x, y, robot.th],
       goal: goal[2] == null || !shape.outline ? [goal[0], goal[1]] : [goal[0], goal[1], goal[2]],
@@ -1677,16 +1680,7 @@ worker.onmessage = (e) => {
     if (a.plan) m.nextPlan = { pts: a.plan };
     else { m.nextPlan = null; m.plan = { pts: [[t, m.x, m.y, m.z], [t + 60, m.x, m.y, m.z]] }; }
   });
-  if (r.error && seen.sigma > 0.05) {
-    calmUntil = t + 3;
-    requestPlan();
-    return;
-  }
-  if (r.error && seen.sigma > 0 && seen.maxRisk < 1) {
-    escape = true;
-    requestPlan();
-    return;
-  }
+  if (r.tried && seen.sigma > 0.05) calmUntil = t + 3;
   if (r.error) {
     // No plan that does not go through someone: stop where it is and wait,
     // rather than follow the old plan into them.
