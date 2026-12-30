@@ -25,6 +25,7 @@ six robots too. The details, and where this is not ahead, are
 **[▶ Try it live in your browser](https://rsasaki0109.github.io/robot-navigation/)** ([日本語](https://rsasaki0109.github.io/robot-navigation/ja.html))
 · [27 s video: the real Nav2 at the stairs](https://rsasaki0109.github.io/robot-navigation/stairs.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/stairs_vertical.mp4))
 · [19 s: leaning back to look up the stairs](https://rsasaki0109.github.io/robot-navigation/look.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/look_vertical.mp4))
+· [20 s: a 3D laser at the stairs, beside a level one](https://rsasaki0109.github.io/robot-navigation/dome.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/dome_vertical.mp4))
 · [32 s: through a corridor of two-way traffic, on its own laser](https://rsasaki0109.github.io/robot-navigation/flow.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/flow_vertical.mp4))
 · [21 s: over a crossroads and past someone coming, on its own laser](https://rsasaki0109.github.io/robot-navigation/turn.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/turn_vertical.mp4))
 · [58 s video: six pains of Nav2, and without them](https://rsasaki0109.github.io/robot-navigation/pains.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/pains_vertical.mp4))

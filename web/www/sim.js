@@ -296,7 +296,7 @@ function openEyes() {
   went = [];
   streams = [];
   ahead = null;
-  tracks = []; scan = null; sensing = 0; scans = 0; scanned = -1; known = new Map();
+  tracks = []; scan = null; lately = []; sensing = 0; scans = 0; scanned = -1; known = new Map();
   lean = [0, 0]; leans = [0, 0];
   $("eyes").value = ["look", "dome"].includes(eyesWish) && !onGround() ? "laser" : eyesWish;
   const on = eyesOpen();
@@ -2390,7 +2390,7 @@ function drawScan() {
   drawFan(row[2]);
 }
 // Its own laser: the body leans, whichever way it faces.
-let fanOf = null;
+let fanOf = null, lately = [];
 function drawEyes() {
   const open = eyesOpen(), trunk = robotObj.getObjectByName("trunk");
   if (fan) fan.visible = open && !!scan;
@@ -2402,7 +2402,9 @@ function drawEyes() {
   }
   if (!scan || fanOf === scan) return;
   fanOf = scan;
-  drawFan(scan.scan, scan.dome);
+  // A half sphere is a few lines a scan: the last ones with it.
+  lately = scan.dome ? [...lately, scan.scan].slice(-3) : [];
+  drawFan(scan.dome ? lately.flat() : scan.scan, scan.dome);
 }
 // The plane a laser saw, its rim and the hits on people: [x, y, z, on a
 // person (0 or 1), ...].
@@ -2415,7 +2417,7 @@ function drawFan(q, dome) {
       new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false })),
       new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 })),
       new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: 0xff2d55, size: 0.16 })),
-      new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color, size: 0.05, transparent: true, opacity: 0.8 })),
+      new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color, size: 0.08 })),
     );
     fan.traverse((o) => { o.frustumCulled = false; });
     scene.add(fan);
@@ -2429,7 +2431,7 @@ function drawFan(q, dome) {
   const from = V(robot.x, robot.y, (onGround() ? robot.z : 0) + 0.31), sides = [];
   // Of a half sphere the points themselves: there is no plane.
   if (!dome) ends.forEach((v, k) => sides.push(from, v, ends[(k + 1) % ends.length]));
-  fan.children[2].material.size = dome ? 0.08 : 0.16;
+  fan.children[2].material.size = dome ? 0.11 : 0.16;
   [sides, dome ? [] : ends, hits, dome ? ends : []].forEach((pts, k) => { fan.children[k].geometry.dispose(); fan.children[k].geometry = new THREE.BufferGeometry().setFromPoints(pts); });
 }
 
