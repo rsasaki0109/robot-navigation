@@ -810,13 +810,15 @@ const glassPane = new THREE.MeshStandardMaterial({color:"#cfe3ea",transparent:tr
 
 // The floor's own parquet, laid on what is walked on up there.
 const parquet = new THREE.MeshStandardMaterial({color:"#c08f5c",roughness:.5});
-picture("wood").then((p) => {
+let laying = null; // its pictures, fetched once some is laid
+const lay = () => picture("wood").then((p) => {
   Object.assign(parquet,{map:p.map.clone(),normalMap:p.normalMap.clone(),roughness:.55});
   for (const k of ["map","normalMap"]) { parquet[k].repeat.set(1/p.size,1/p.size); parquet[k].needsUpdate = true; }
   parquet.color.set("#ffffff");
   parquet.needsUpdate = true;
 }).catch(() => {});
 function laid(g, w, d, y, x = 0) {
+  laying ??= lay();
   const geo = shared(`laid/${w}/${d}`, () => {
     const p = new THREE.PlaneGeometry(w,d).rotateX(-Math.PI/2), uv = p.attributes.uv;
     for (let i=0; i<uv.count; i++) uv.setXY(i,uv.getX(i)*w,uv.getY(i)*d);

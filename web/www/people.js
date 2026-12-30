@@ -6,53 +6,88 @@ import { makeParcel, makeWheelchair } from "./models.js";
 
 const LODS = [350, 140]; // pixels tall: above, all triangles; above, some
 const LEG = 0.42, HIP = 0.91; // thigh and shin (m), as built
-let kinds = null; // who is there, once loaded: { v, i, scale, geometry, material, joints }
+let kinds = null, folder = "people/"; // who there is: { child, scale, joints, ... }, with geometry and material once fetched
 
-async function one(base, meta, n, names, coarse) {
-  const [packed, picture] = await Promise.all([
-    fetch(`${base}${n}.bin`).then((r) => (r.ok ? r : Promise.reject(new Error(r.status)))),
-    new THREE.TextureLoader().loadAsync(`${base}${n}.webp`),
-  ]);
-  const b = await new Response(packed.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
-  const g = new THREE.BufferGeometry(), v = meta.v;
+const unzip = (r) => (r.ok ? new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer() : Promise.reject(new Error(r.status)));
+// Reads what people_pack.mjs wrote: numbers as steps from the one before.
+function reader(buffer) {
+  const b = new Uint8Array(buffer);
   let o = 0;
-  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(new Int16Array(b, o, v * 3)).map((x) => x / 16000), 3)); o += v * 6;
-  g.setAttribute("uv", new THREE.BufferAttribute(new Uint16Array(b, o, v * 2), 2, true)); o += v * 4;
-  g.setAttribute("normal", new THREE.BufferAttribute(new Int8Array(b, o, v * 3), 3, true)); o += v * 3;
-  g.setAttribute("skinIndex", new THREE.BufferAttribute(new Uint8Array(b, o, v * 4), 4)); o += v * 4;
-  g.setAttribute("skinWeight", new THREE.BufferAttribute(new Uint8Array(b, o, v * 4), 4, true)); o += v * 4;
-  // One after another: all its triangles, then those for some way off and for
-  // far off (people_coarse.mjs). `lods`: where each starts, and how many.
-  const index = new Uint16Array(meta.i + coarse.length);
-  index.set(new Uint16Array(b, o + (o % 2), meta.i));
-  index.set(coarse, meta.i);
+  const step = (z) => (z & 1 ? -(z + 1) / 2 : z / 2);
+  return {
+    // `n` of `size` numbers each, one column after another, into `out` from `at`.
+    columns(out, at, n, size) {
+      const N = n * size, wide = out.BYTES_PER_ELEMENT === 2;
+      for (let i = 0, x = 0; i < N; i++) {
+        x += step(wide ? b[o + i] | (b[o + N + i] << 8) : b[o + i]);
+        out[(at + (i % n)) * size + Math.floor(i / n)] = x;
+      }
+      o += wide ? 2 * N : N;
+    },
+    triangles(n) {
+      const out = new Uint16Array(n);
+      for (let i = 0; i < n; i++) out[i] = step(b[o + i] | (b[o + n + i] << 8)) + (i % 3 ? out[i - 1] : i ? out[i - 3] : 0);
+      o += 2 * n;
+      return out;
+    },
+  };
+}
+const COLUMNS = [["position", Int16Array, 3], ["uv", Uint16Array, 2], ["normal", Int8Array, 3], ["skinIndex", Uint8Array, 4], ["skinWeight", Uint8Array, 4]];
+// `lods`: where the triangles for close by, some way off and far off start,
+// and how many; the first two alike until those for close by are here.
+function build(k, raw, v, parts, lods) {
+  const g = new THREE.BufferGeometry();
+  for (const [name, , size] of COLUMNS) {
+    const a = raw[name].subarray(0, v * size);
+    g.setAttribute(name, name === "position" ? new THREE.BufferAttribute(Float32Array.from(a, (x) => x / 16000), 3) : new THREE.BufferAttribute(a, size, name !== "skinIndex"));
+  }
+  const index = new Uint16Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) { index.set(p, o); o += p.length; }
   g.setIndex(new THREE.BufferAttribute(index, 1));
-  const lods = [[0, meta.i]];
-  for (const c of coarse.length ? meta.coarse : []) lods.push([lods.at(-1)[0] + lods.at(-1)[1], c]);
+  g.userData.lods = lods;
+  k.geometry = g;
+}
+async function fetchOne(k) {
+  const [b, picture] = await Promise.all([fetch(`${folder}${k.n}a.bin`).then(unzip), new THREE.TextureLoader().loadAsync(`${folder}${k.n}.webp`)]);
+  const read = reader(b), raw = {}, [, some, far] = k.i;
+  for (const [name, Type, size] of COLUMNS) read.columns((raw[name] = new Type((k.v + k.more) * size)), 0, k.v, size);
+  const parts = [read.triangles(some), read.triangles(far)];
+  build(k, raw, k.v, parts, [[0, some], [0, some], [some, far]]);
+  k.fine = async () => {
+    const read = reader(await fetch(`${folder}${k.n}b.bin`).then(unzip)), i = k.i[0];
+    for (const [name, , size] of COLUMNS) read.columns(raw[name], k.v, k.more, size);
+    build(k, raw, k.v + k.more, [read.triangles(i), ...parts], [[0, i], [i, some], [i + some, far]]);
+  };
   picture.colorSpace = THREE.SRGBColorSpace;
   picture.flipY = false;
   picture.anisotropy = 4;
-  const material = new THREE.MeshStandardMaterial({ map: picture, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.82 });
-  return { ...meta, geometry: g, material, names, lods };
+  k.material = new THREE.MeshStandardMaterial({ map: picture, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.82 });
 }
+const failed = (e) => console.warn("people:", e);
+const get = (k) => (k.coming ??= fetchOne(k));
+// All of someone, once they are first seen close by.
+const getFine = (k) => (k.finer ??= get(k).then(() => k.fine()));
 
-/// Fetches everyone; resolves once they can be drawn.
-export async function loadPeople(base = "people/") {
-  const all = await fetch(`${base}people.json`).then((r) => r.json());
-  const coarse = await fetch(`${base}coarse.bin`).then((r) => (r.ok ? r : Promise.reject(new Error(r.status))))
-    .then((r) => new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()).then((b) => {
-      const c = new Uint8Array(b), n = c.length / 2, out = new Uint16Array(n);
-      for (let i = 0; i < n; i++) {
-        const z = c[i] | (c[n + i] << 8);
-        out[i] = (z & 1 ? -(z + 1) / 2 : z / 2) + (i % 3 ? out[i - 1] : i ? out[i - 3] : 0);
-      }
-      return out;
-    });
-  let from = 0;
-  const own = all.people.map((m) => coarse.subarray(from, (from += m.coarse[0] + m.coarse[1])));
-  kinds = await Promise.all(all.people.map((m, n) => one(base, m, n, all.joints, own[n])));
+/// Who there is. Each is fetched when first wanted; `all`: everyone, now.
+export async function loadPeople(all = false) {
+  const list = await fetch(`${folder}people.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))));
+  kinds = list.people.map((k, n) => ({ ...k, n, names: list.joints }));
+  if (all) await Promise.all(kinds.map(getFine));
 }
-export const peopleReady = () => !!kinds;
+/// Fetches what everyone needs some way off.
+export function warmPeople() { kinds?.forEach((k) => get(k).catch(failed)); }
+function kindOf(n, kind) {
+  const pool = kinds.filter((k) => k.child === (kind === "child"));
+  return pool[n % pool.length];
+}
+/// Whether `makeBody(n, kind)` can be called; asks for what it needs.
+export function bodyReady(n, kind = "") {
+  if (!kinds) return false;
+  const k = kindOf(n, kind);
+  if (!k.coming) get(k).catch(failed);
+  return !!k.material;
+}
 
 const X = new THREE.Vector3(1, 0, 0), DOWN = new THREE.Vector3(0, -1, 0);
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3();
@@ -65,8 +100,7 @@ const phoneGeo = new THREE.BoxGeometry(0.075, 0.15, 0.009), screenGeo = new THRE
 /// Person `n`. `kind`: "chair" sits in a wheelchair, "load" carries a wide
 /// box, "child" is a child.
 export function makeBody(n, kind = "") {
-  const pool = kinds.filter((k) => k.child === (kind === "child"));
-  const k = pool[n % pool.length];
+  const k = kindOf(n, kind);
   const g = new THREE.Group();
   // Heights: the body's own, and a little either way.
   const size = k.scale * (0.97 + 0.01 * ((7 * n) % 7));
@@ -90,9 +124,11 @@ export function makeBody(n, kind = "") {
   // off. Its shadow needs the fewest.
   mesh.onBeforeRender = (renderer, _, camera) => {
     const tall = (renderer.domElement.height * camera.projectionMatrix.elements[5] * 0.85 * size) / Math.max(0.1, v1.setFromMatrixPosition(mesh.matrixWorld).distanceTo(v2.setFromMatrixPosition(camera.matrixWorld)));
-    k.geometry.setDrawRange(...k.lods[tall > LODS[0] ? 0 : tall > LODS[1] ? 1 : 2]);
+    if (tall > LODS[0] && !k.finer) getFine(k).catch(failed);
+    mesh.geometry.setDrawRange(...mesh.geometry.userData.lods[tall > LODS[0] ? 0 : tall > LODS[1] ? 1 : 2]);
+    mesh.geometry = k.geometry; // from the next frame on
   };
-  mesh.onBeforeShadow = () => k.geometry.setDrawRange(...k.lods[2]);
+  mesh.onBeforeShadow = () => mesh.geometry.setDrawRange(...mesh.geometry.userData.lods[2]);
   g.add(body, mesh);
   g.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(k.names.map((j) => bones[j])));

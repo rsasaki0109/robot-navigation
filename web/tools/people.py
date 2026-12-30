@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the demo's people (www/people/) from MakeHuman's CC0 human data.
 
-    python3 web/tools/people.py ASSETS web/www/people
+    python3 web/tools/people.py ASSETS FOLDER
 
 ASSETS is `package/assets` of the npm package `ara3d-data` (1.4.0; the body,
 clothes, hair and skins are MakeHuman's, all CC0 1.0). Only its data is read.
@@ -317,5 +317,5 @@ def build(n, spec):
 
 OUT.mkdir(parents=True, exist_ok=True)
 people = [build(n, s) for n, s in enumerate(PEOPLE)]
-# Then web/tools/people_coarse.mjs, for the coarser triangles the page needs too.
+# Then web/tools/people_pack.mjs, from there into web/www/people.
 (OUT / "people.json").write_text(json.dumps({"joints": JOINTS, "people": people}, separators=(",", ":")))

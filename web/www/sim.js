@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Crowd, makePerson, makeTable, makeCounter, makePillar, makeShelf, makeStall, makeStep, makeLoft, makeRail, makeLowTable, floorTexture, FLOOR_M, makeRoundRobot, makeDrone, makeCarrier } from "./models.js";
-import { loadPeople, peopleReady, makeBody } from "./people.js";
+import { loadPeople, bodyReady, warmPeople, makeBody } from "./people.js";
 import { loadGo2, go2Ready, makeGo2 } from "./robots.js";
 import { makeRoom, surface, roomLight } from "./room.js";
 
@@ -2131,11 +2131,14 @@ function buildWalls() {
 const peopleGroup = new THREE.Group();
 const crowd = new Crowd();
 // The finer models come after the page is up; ?plain, and a browser asked to
-// save data, do without them.
-const finer = Q.has("plain") || navigator.connection?.saveData ? Promise.resolve() : Promise.all([
-  loadPeople().catch((e) => console.warn("people:", e)),
-  loadGo2().then(() => { if (robotObj && shape?.legs) buildRobot(); }).catch((e) => console.warn("Go2:", e)),
-]);
+// save data, do without them. Each is fetched when first needed; for a film,
+// all before it starts.
+const FINER = !Q.has("plain") && !navigator.connection?.saveData;
+let go2 = null;
+const getGo2 = () => (go2 ??= loadGo2().then(() => { if (robotObj && shape?.legs) buildRobot(); }).catch((e) => console.warn("Go2:", e)));
+const finer = FINER && Promise.all([loadPeople(RECORD).catch((e) => console.warn("people:", e)), RECORD && getGo2()]);
+// About to pick another scene: who may be in it.
+for (const e of ["pointerenter", "focus"]) for (const o of [$("scene"), ...document.querySelectorAll("[data-pick]")]) o.addEventListener(e, () => FINER && warmPeople(), { once: true });
 scene.add(peopleGroup, crowd);
 // Called by the renderer once every matrix is up to date.
 scene.onBeforeRender = () => crowd.fill(peopleGroup.children
@@ -2218,7 +2221,7 @@ function syncPeople() {
     if (!g.visible) { u.last = null; return; }
     // The body, made when first seen; it walks as far as they moved.
     // MakeHuman's bodies once they are here, if the machine draws them well.
-    const real = peopleReady() && quality < 3;
+    const real = FINER && quality < 3 && bodyReady(n, p.kind);
     if (u.model && (u.is !== p.kind || u.real !== real)) { g.remove(u.model); u.model.userData.dispose?.(); u.model = null; }
     if (!u.model) {
       const first = u.real === undefined;
@@ -2359,6 +2362,7 @@ let robotObj = null;
 const mateObjs = [];
 const ghosts = [];
 function buildRobot() {
+  if (shape.legs && FINER) getGo2();
   if (robotObj) scene.remove(robotObj);
   robotObj = robotMesh(M.robot);
   scene.add(robotObj);
