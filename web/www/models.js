@@ -588,7 +588,7 @@ export class Crowd extends THREE.Group {
     model.traverse((mesh) => {
       if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh) return;
       const m = mesh.material;
-      if (!m.isMeshStandardMaterial || m.transparent || m.map || m.side !== THREE.FrontSide || m.vertexColors || m.flatShading) return;
+      if (!m.isMeshStandardMaterial || m.transparent || m.map || m === parquet || m.side !== THREE.FrontSide || m.vertexColors || m.flatShading) return;
       const key = [mesh.geometry.uuid, m.roughness, m.metalness, mesh.castShadow, mesh.receiveShadow].join();
       if (!this.batches.has(key)) {
         const material = m.clone();
@@ -812,7 +812,7 @@ const glassPane = new THREE.MeshStandardMaterial({color:"#cfe3ea",transparent:tr
 const parquet = new THREE.MeshStandardMaterial({color:"#c08f5c",roughness:.5});
 picture("wood").then((p) => {
   Object.assign(parquet,{map:p.map.clone(),normalMap:p.normalMap.clone(),roughness:.55});
-  for (const k of ["map","normalMap"]) parquet[k].repeat.set(1/p.size,1/p.size);
+  for (const k of ["map","normalMap"]) { parquet[k].repeat.set(1/p.size,1/p.size); parquet[k].needsUpdate = true; }
   parquet.color.set("#ffffff");
   parquet.needsUpdate = true;
 }).catch(() => {});
@@ -832,7 +832,7 @@ export function makeStep(w, d, h) {
   for (const [x, top] of [[-w/4,h-.1],[w/4,h]]) {
     if (top > .04) slab(g,plaster,w/2,top-.03,d,(top-.03)/2,x);
     slab(g,oak,w/2+.02,.03,d+.02,top-.0155,x-.01);
-    laid(g,w/2+.015,d+.01,top+.0005,x-.01);
+    laid(g,w/2+.015,d+.01,top+.0015,x-.01);
   }
   return g;
 }
@@ -842,7 +842,7 @@ export function makeLoft(w, d, h) {
   const g = new THREE.Group();
   slab(g,plaster,w,h-.08,d,(h-.08)/2);
   slab(g,oak,w+.02,.08,d+.02,h-.0405);
-  laid(g,w,d,h+.0005);
+  laid(g,w,d,h+.002);
   return g;
 }
 

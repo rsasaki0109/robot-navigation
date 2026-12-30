@@ -2042,7 +2042,7 @@ function setFloor(kind) {
   return surface(kind).then((s) => {
     if (floor.material !== m) return;
     for (const k of ["map", "normalMap", "roughnessMap"]) s[k].repeat.set(W / s.size, H / s.size);
-    floor.material = new THREE.MeshStandardMaterial({ map: s.map, normalMap: s.normalMap, roughnessMap: s.roughnessMap, color: dark ? "#8a8f96" : "#ffffff" });
+    floor.material = new THREE.MeshStandardMaterial({ map: s.map, normalMap: s.normalMap, ...(kind === "wood" ? { roughness: 0.6 } : { roughnessMap: s.roughnessMap }), color: dark ? "#8a8f96" : "#ffffff" });
     floor.userData.shared = true;
     grid.visible = false;
   }).catch((e) => console.warn("floor:", e));
