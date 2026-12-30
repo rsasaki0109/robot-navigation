@@ -2884,8 +2884,13 @@ function draw() {
 
 // ---------------------------------------------------------------- loop
 
-let last = performance.now();
+let last = performance.now(), busy = last;
+// Paused and left alone, the picture need not be drawn 60 times a second.
+for (const e of ["pointerdown", "pointermove", "wheel", "keydown", "message", "resize", "change", "click"]) addEventListener(e, () => (busy = performance.now()), { passive: true });
 function frame(now) {
+  // At most about 60 a second on quicker screens; 4 when paused.
+  const still = paused && now - busy > 1500;
+  if (!RECORD && now - last < (still ? 240 : 10)) return void requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000) * Number($("rate").value);
   last = now;
   if (!paused) {
@@ -2935,7 +2940,7 @@ if (RECORD) {
 // loading and after each step, so a scene change or a step isn't judged.
 let gFrom = performance.now() + 3000, gFrames = 0;
 function govern(now) {
-  if (qFixed !== null || document.hidden) { gFrom = now + 1000; gFrames = 0; return; }
+  if (qFixed !== null || document.hidden || paused) { gFrom = now + 1000; gFrames = 0; return; }
   if (now < gFrom) return;
   gFrames++;
   if (now - gFrom < 2000) return;

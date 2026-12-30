@@ -4,10 +4,11 @@
 import * as THREE from "three";
 import { makeParcel, makeWheelchair } from "./models.js";
 
+const LODS = [350, 140]; // pixels tall: above, all triangles; above, some
 const LEG = 0.42, HIP = 0.91; // thigh and shin (m), as built
 let kinds = null; // who is there, once loaded: { v, i, scale, geometry, material, joints }
 
-async function one(base, meta, n, names) {
+async function one(base, meta, n, names, coarse) {
   const [packed, picture] = await Promise.all([
     fetch(`${base}${n}.bin`).then((r) => (r.ok ? r : Promise.reject(new Error(r.status)))),
     new THREE.TextureLoader().loadAsync(`${base}${n}.webp`),
@@ -20,18 +21,36 @@ async function one(base, meta, n, names) {
   g.setAttribute("normal", new THREE.BufferAttribute(new Int8Array(b, o, v * 3), 3, true)); o += v * 3;
   g.setAttribute("skinIndex", new THREE.BufferAttribute(new Uint8Array(b, o, v * 4), 4)); o += v * 4;
   g.setAttribute("skinWeight", new THREE.BufferAttribute(new Uint8Array(b, o, v * 4), 4, true)); o += v * 4;
-  g.setIndex(new THREE.BufferAttribute(new Uint16Array(b, o + (o % 2), meta.i), 1));
+  // One after another: all its triangles, then those for some way off and for
+  // far off (people_coarse.mjs). `lods`: where each starts, and how many.
+  const index = new Uint16Array(meta.i + coarse.length);
+  index.set(new Uint16Array(b, o + (o % 2), meta.i));
+  index.set(coarse, meta.i);
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  const lods = [[0, meta.i]];
+  for (const c of coarse.length ? meta.coarse : []) lods.push([lods.at(-1)[0] + lods.at(-1)[1], c]);
   picture.colorSpace = THREE.SRGBColorSpace;
   picture.flipY = false;
   picture.anisotropy = 4;
   const material = new THREE.MeshStandardMaterial({ map: picture, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.82 });
-  return { ...meta, geometry: g, material, names };
+  return { ...meta, geometry: g, material, names, lods };
 }
 
 /// Fetches everyone; resolves once they can be drawn.
 export async function loadPeople(base = "people/") {
   const all = await fetch(`${base}people.json`).then((r) => r.json());
-  kinds = await Promise.all(all.people.map((m, n) => one(base, m, n, all.joints)));
+  const coarse = await fetch(`${base}coarse.bin`).then((r) => (r.ok ? r : Promise.reject(new Error(r.status))))
+    .then((r) => new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()).then((b) => {
+      const c = new Uint8Array(b), n = c.length / 2, out = new Uint16Array(n);
+      for (let i = 0; i < n; i++) {
+        const z = c[i] | (c[n + i] << 8);
+        out[i] = (z & 1 ? -(z + 1) / 2 : z / 2) + (i % 3 ? out[i - 1] : i ? out[i - 3] : 0);
+      }
+      return out;
+    });
+  let from = 0;
+  const own = all.people.map((m) => coarse.subarray(from, (from += m.coarse[0] + m.coarse[1])));
+  kinds = await Promise.all(all.people.map((m, n) => one(base, m, n, all.joints, own[n])));
 }
 export const peopleReady = () => !!kinds;
 
@@ -65,7 +84,15 @@ export function makeBody(n, kind = "") {
   }
   const mesh = new THREE.SkinnedMesh(k.geometry, k.material);
   mesh.castShadow = mesh.receiveShadow = true;
-  mesh.frustumCulled = false;
+  // Whatever it holds or does, it is in here; out of view, it is not drawn.
+  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.3);
+  // As many triangles as its size on the screen needs: at most about a pixel
+  // off. Its shadow needs the fewest.
+  mesh.onBeforeRender = (renderer, _, camera) => {
+    const tall = (renderer.domElement.height * camera.projectionMatrix.elements[5] * 0.85 * size) / Math.max(0.1, v1.setFromMatrixPosition(mesh.matrixWorld).distanceTo(v2.setFromMatrixPosition(camera.matrixWorld)));
+    k.geometry.setDrawRange(...k.lods[tall > LODS[0] ? 0 : tall > LODS[1] ? 1 : 2]);
+  };
+  mesh.onBeforeShadow = () => k.geometry.setDrawRange(...k.lods[2]);
   g.add(body, mesh);
   g.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(k.names.map((j) => bones[j])));

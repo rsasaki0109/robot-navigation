@@ -317,4 +317,5 @@ def build(n, spec):
 
 OUT.mkdir(parents=True, exist_ok=True)
 people = [build(n, s) for n, s in enumerate(PEOPLE)]
+# Then web/tools/people_coarse.mjs, for the coarser triangles the page needs too.
 (OUT / "people.json").write_text(json.dumps({"joints": JOINTS, "people": people}, separators=(",", ":")))
