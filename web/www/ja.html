@@ -29,8 +29,8 @@
     <p class="lede">人にぶつかる。起動のたびに、いる場所を教える。設定が何百個もある。メモリを食う。これは、人がこれから居る場所を空間と時間の中で見て進むプランナーと、Nav2 と差し替えて使える ROS 2 ノードです。困りごとごとに数字を並べました。下では、本物のプランナーを WebAssembly にしたものを触れます。</p>
   </header>
   <figure class="top">
-    <video autoplay muted loop playsinline controls preload="auto" poster="short.jpg" src="short.mp4" aria-label="6つのシーンを30秒で上下に比較: 上は人がこれから居る所を知るプランナー、下は人を今の位置で見るもの。十字路、対面通行の廊下、カウンターの行列、エレベーターから降りる人、ドアを通る車いすの人、人通りの多い通路"></video>
-    <script>if (/[?&]embed\b/.test(location.search)) { const v = document.currentScript.previousElementSibling; v.removeAttribute("src"); v.load(); } // Hidden there.</script>
+    <video autoplay muted loop playsinline controls preload="auto" poster="short.jpg" aria-label="6つのシーンを30秒で上下に比較: 上は人がこれから居る所を知るプランナー、下は人を今の位置で見るもの。十字路、対面通行の廊下、カウンターの行列、エレベーターから降りる人、ドアを通る車いすの人、人通りの多い通路"><source src="short_av1.mp4" type='video/mp4; codecs="av01.0.05M.08"'><source src="short.mp4" type="video/mp4"></video>
+    <script>if (/[?&]embed\b/.test(location.search)) { const v = document.currentScript.previousElementSibling; v.replaceChildren(); v.load(); } // Hidden there.</script>
     <nav class="chapters" aria-label="全15場面の動画の目次">
       <a href="short.mp4#t=0" data-loop data-scenes="turn@0 flow@5.95 queue@9.99 lift@14.02 wheelchair@18.05 gap@22.09 @26.12" data-label="6つのシーンを30秒で">30秒版</a>
       <a data-scene="corner" href="seven_more.mp4#t=5.95"><span>0:05</span> 見えない曲がり角</a>

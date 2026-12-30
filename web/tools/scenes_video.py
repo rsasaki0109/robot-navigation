@@ -305,9 +305,12 @@ def main(argv):
     film = Film(d, counts(argv[3]), tall)
     parts = film.short() if "--short" in argv else film.whole()
     still = int(float(argv[argv.index("--still") + 1]) * FPS) if "--still" in argv else None
+    # The page's first film also as AV1, 40 % smaller and no worse to look at.
+    small = ["-pix_fmt", "yuv420p", "-c:v", "libsvtav1", "-preset", "4", "-g", "300", "-crf", "42", "-svtav1-params", "lp=2:tune=1", "-movflags", "+faststart",
+             out.replace(".mp4", "_av1.mp4")] if "--short" in argv and not tall else []
     ff = None if still is not None else subprocess.Popen(
         ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "720x1280" if tall else "1280x720", "-r", str(FPS), "-i", "-",
-         "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "25", "-preset", "slow", "-threads", "2", "-movflags", "+faststart", out], stdin=subprocess.PIPE)
+         "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "25", "-preset", "slow", "-threads", "2", "-movflags", "+faststart", out, *small], stdin=subprocess.PIPE)
     n = 0
     for name, part in parts:
         print(f"{n / FPS:.2f}", name, flush=True)

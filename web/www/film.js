@@ -23,7 +23,8 @@ const video = document.querySelector(".top video");
 const links = [...document.querySelectorAll(".chapters a")];
 const at = (a) => Number(a.hash.slice(3));
 const file = (a) => new URL(a.href).pathname;
-const showing = () => new URL(video.currentSrc || video.src, location.href).pathname;
+// The first film comes smaller, as AV1, where the browser plays that.
+const showing = () => new URL(video.currentSrc || video.src, location.href).pathname.replace("_av1.", ".");
 
 // Below them, a link to try the scene on the screen in compare.html; every
 // scene, while a title or the end card shows.
@@ -66,7 +67,8 @@ for (const a of links) a.addEventListener("click", (e) => {
     video.loop = a.dataset.loop !== undefined;
     video.setAttribute("aria-label", a.dataset.label || a.closest(".chapters").getAttribute("aria-label"));
     video.addEventListener("loadedmetadata", go, { once: true });
-    video.src = a.getAttribute("href").split("#")[0];
+    if (video.loop) { video.removeAttribute("src"); video.load(); } // Its own two <source>s.
+    else video.src = a.getAttribute("href").split("#")[0];
   }
   video.scrollIntoView({ block: "nearest" });
 });
