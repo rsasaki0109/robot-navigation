@@ -118,6 +118,14 @@ pub struct TerrainSpaceTimeAstar {
     /// default) fails as before.
     #[serde(default)]
     pub fallback_risk_weight_s: f64,
+    /// Reckon what is left of the way by the time it takes with nobody
+    /// there, worked out from the goal first, not by the straight line at
+    /// full speed: far fewer places to look at where the way goes round
+    /// something or up a slope, so that a smaller `max_expansions` does.
+    /// It takes one pass over the whole field first. `false` (the default):
+    /// by the straight line.
+    #[serde(default)]
+    pub true_distance: bool,
 }
 
 impl Default for TerrainSpaceTimeAstar {
@@ -128,6 +136,7 @@ impl Default for TerrainSpaceTimeAstar {
             heuristic_weight: 1.2,
             max_expansions: 3_000_000,
             fallback_risk_weight_s: 0.0,
+            true_distance: false,
         }
     }
 }
@@ -202,6 +211,49 @@ fn move_time(field: &HeightField, v: &TerrainVehicle, a: DVec2, b: DVec2) -> Opt
         prev = z;
     }
     Some(t)
+}
+
+/// The time from every node to `goal` with nobody there (infinite: no way),
+/// `iy * nx + ix`. Fills `times` with each move's, `16 * node + move`.
+fn to_go(
+    field: &HeightField,
+    v: &TerrainVehicle,
+    goal: (usize, usize),
+    times: &mut [f64],
+) -> Vec<f64> {
+    let (nx, ny) = field.dims();
+    let mut to_go = vec![f64::INFINITY; nx * ny];
+    to_go[goal.1 * nx + goal.0] = 0.0;
+    let mut open = BinaryHeap::from([Reverse((0u64, goal.1 * nx + goal.0))]);
+    while let Some(Reverse((t, i))) = open.pop() {
+        let t = f64::from_bits(t);
+        if t > to_go[i] {
+            continue;
+        }
+        let (ix, iy) = (i % nx, i / nx);
+        for (m, (dx, dy)) in MOVES.into_iter().enumerate() {
+            // Whoever comes here by this move.
+            let (fx, fy) = (ix as i64 - dx, iy as i64 - dy);
+            if fx < 0 || fy < 0 || fx >= nx as i64 || fy >= ny as i64 {
+                continue;
+            }
+            let from = (fx as usize, fy as usize);
+            let f = from.1 * nx + from.0;
+            let dt = move_time(
+                field,
+                v,
+                field.node_position(from.0, from.1),
+                field.node_position(ix, iy),
+            )
+            .unwrap_or(f64::INFINITY);
+            times[f * MOVES.len() + m] = dt;
+            if t + dt < to_go[f] {
+                to_go[f] = t + dt;
+                open.push(Reverse(((t + dt).to_bits(), f)));
+            }
+        }
+    }
+    to_go
 }
 
 impl TerrainSpaceTimeAstar {
@@ -341,7 +393,18 @@ impl TerrainSpaceTimeAstar {
             0.0
         };
         let speed = p.vehicle.peak_walking_speed_mps();
+        // Each move's time, once worked out (NaN before; infinite: no way):
+        // a search comes to every place at many times.
+        let mut times = vec![f64::NAN; nx * ny * MOVES.len()];
+        let to_go = if self.true_distance {
+            to_go(field, &p.vehicle, goal, &mut times)
+        } else {
+            Vec::new()
+        };
         let h = |ix: usize, iy: usize| {
+            if let Some(t) = to_go.get(iy * nx + ix) {
+                return self.heuristic_weight.max(1.0) * t;
+            }
             self.heuristic_weight.max(1.0)
                 * field
                     .node_position(ix, iy)
@@ -372,9 +435,6 @@ impl TerrainSpaceTimeAstar {
         // popped after it, and dropped.
         let mut reached: HashMap<(usize, usize, i64), Rank, BuildHasherDefault<CellHasher>> =
             HashMap::default();
-        // Each move's time, once worked out (NaN before; infinite: no way):
-        // a search comes to every place at many times.
-        let mut times = vec![f64::NAN; nx * ny * MOVES.len()];
         let mut expansions = 0usize;
         while let Some(Reverse((_, _, i))) = open.pop() {
             let n = nodes[i];
@@ -429,6 +489,9 @@ impl TerrainSpaceTimeAstar {
                 }
                 let place = key(cx, cy, off, bucket(t));
                 let h = h(cx, cy);
+                if h.is_infinite() {
+                    continue; // No way on from there.
+                }
                 let rank = |g: f64| ((g + h).to_bits(), Reverse(g.to_bits()));
                 let first = reached.get(&place).copied();
                 // A move costs at least its time: some need no look at the risk.
@@ -458,7 +521,8 @@ impl TerrainSpaceTimeAstar {
                     } else {
                         p.risk_threshold
                     };
-                    if (1..=k).any(|j| along(j) > allowed) {
+                    // The end first: most that are at risk are so there.
+                    if (1..=k).rev().any(|j| along(j) > allowed) {
                         continue;
                     }
                 }
@@ -1125,6 +1189,59 @@ mod tests {
         assert!(!TimedTerrainCertifier::default()
             .certify(&p, &path)
             .is_certified());
+    }
+
+    #[test]
+    fn the_true_distance_needs_fewer_expansions_round_a_wall() {
+        // A wall too steep to climb between start and goal, open at one end.
+        let field = Arc::new(
+            HeightField::from_fn(DVec2::ZERO, 1.0, 41, 41, |p| {
+                if (p.x - 20.0).abs() < 1.5 && p.y < 35.0 {
+                    20.0
+                } else {
+                    0.0
+                }
+            })
+            .unwrap(),
+        );
+        let p = TimedTerrainProblem {
+            field,
+            start_m: DVec2::new(5.0, 5.0),
+            goal_m: DVec2::new(35.0, 5.0),
+            ..problem(ForecastSet::empty(0.0))
+        };
+        let straight = TerrainSpaceTimeAstar::default();
+        let round = TerrainSpaceTimeAstar {
+            true_distance: true,
+            ..straight
+        };
+        let (a, b) = (straight.plan(&p).unwrap(), round.plan(&p).unwrap());
+        assert!(TimedTerrainCertifier::default()
+            .certify(&p, &b)
+            .is_certified());
+        // Neither is more than the heuristic's weight longer than the best.
+        assert!(b.end_t_s() <= 1.2 * a.end_t_s() + 1e-9);
+        let few = |s: TerrainSpaceTimeAstar| TerrainSpaceTimeAstar {
+            max_expansions: 200,
+            ..s
+        };
+        assert!(few(straight).plan(&p).is_err());
+        assert!(few(round).plan(&p).is_ok());
+        // And without any way there it says so at once.
+        let shut = TimedTerrainProblem {
+            field: Arc::new(
+                HeightField::from_fn(DVec2::ZERO, 1.0, 41, 41, |p| {
+                    if (p.x - 20.0).abs() < 1.5 {
+                        20.0
+                    } else {
+                        0.0
+                    }
+                })
+                .unwrap(),
+            ),
+            ..p
+        };
+        assert!(few(round).plan(&shut).is_err());
     }
 
     #[test]

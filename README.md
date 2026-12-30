@@ -92,9 +92,10 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   Leaning its body back to look up the stairs first, and looking twice for a
   safe way, it touched someone in 2 of 100 other starts, not 12. People are
   round bodies to the laser there; in the live demo, in your browser, they are
-  two walking legs, harder to see: 5 of the same 100, and 13 held level (27 before
-  it kept in mind who had gone out of its sight; looking up, that made no sure
-  difference: 14 of 600 starts, 18 before). In its lobby of six people, on nothing but its laser too, someone was touched in 6 of 300 starts, none of 100 when told
+  two walking legs, harder to see: none of the same 100, 5 of 200 more, and 11 of
+  the 100 held level (27 before it kept in mind who had gone out of its sight). It plans the stairs in 34 ms on average,
+  148 before; on a machine four times slower, simulated, it touched someone in 3 of
+  100 starts, 50 before. In its lobby of six people, on nothing but its laser too, someone was touched in 6 of 300 starts, none of 100 when told
   where they are, and 84 of 100 planning round where they are now, as a costmap does
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/lobby_laser.txt)).
   In five other scenes on its laser, people round, it got there in all of 300

@@ -624,11 +624,15 @@ fn walk(q: &PlanIn, field: Arc<HeightField>) -> Value {
         wait_s: 0.5,
         time_bucket_s: 0.25,
         heuristic_weight: 1.2,
-        max_expansions: q.expansions * 2,
+        // A plan that is late is worse than one a little longer: most ways
+        // that are safe are found in this many, and the rest seldom are.
+        max_expansions: q.expansions / 3,
         fallback_risk_weight_s: 50.0,
+        true_distance: true,
     };
     let strict = TerrainSpaceTimeAstar {
         fallback_risk_weight_s: 0.0,
+        max_expansions: q.expansions / 8,
         ..planner
     };
     let weight_s = planner.fallback_risk_weight_s;
@@ -641,8 +645,9 @@ fn walk(q: &PlanIn, field: Arc<HeightField>) -> Value {
                 a.sigma_growth_mps = a.sigma_growth_mps.min(q.narrow);
             }
             problem.forecast = Arc::new(people);
-            new = planner.plan(&problem);
-        } else {
+            new = strict.plan(&problem);
+        }
+        if new.is_err() {
             new = planner.plan_least_risk(&problem, weight_s);
         }
     }
