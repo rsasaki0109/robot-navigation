@@ -97,7 +97,8 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   the 100 held level (27 before it kept in mind who had gone out of its sight). With a 3D laser on its back instead, all round
   and up (the field of view and points a second of Unitree's L1), it need not lean: 5 of 200 further starts, looking
   up 4, level 24. Under the chin and facing down, where a Go2 has it, that laser sees too little up the stairs: 65,
-  and 28 when it walks facing whoever is near and lifts its front there. It plans the stairs in 34 ms on average,
+  and 28 when it walks facing whoever is near and lifts its front there; its front
+  camera as well does not help (34). It plans the stairs in 34 ms on average,
   148 before; on a machine four times slower, simulated, it touched someone in 3 of
   100 starts, 50 before. In its lobby of six people, on nothing but its laser too, someone was touched in 6 of 300 starts, none of 100 when told
   where they are, and 84 of 100 planning round where they are now, as a costmap does
