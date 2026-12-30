@@ -5,7 +5,10 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { Crowd, makePerson, makeTable, makeCounter, makePillar, makeShelf, makeStall, makeStep, makeLoft, makeRail, makeLowTable, floorTexture, FLOOR_M, makeRoundRobot } from "./models.js";
+import { Crowd, makePerson, makeTable, makeCounter, makePillar, makeShelf, makeStall, makeStep, makeLoft, makeRail, makeLowTable, floorTexture, FLOOR_M, makeRoundRobot, makeDrone, makeCarrier } from "./models.js";
+import { loadPeople, peopleReady, makeBody } from "./people.js";
+import { loadGo2, go2Ready, makeGo2 } from "./robots.js";
+import { makeRoom, surface, roomLight } from "./room.js";
 
 const W = 14, H = 8, TOP = 2.6, CELL = 0.1;
 const GW = Math.round(W / CELL), GH = Math.round(H / CELL), GD = Math.round(TOP / CELL);
@@ -877,6 +880,12 @@ const SCENES = {
 };
 
 const LOFT = 1.0;
+// Where a foot lands: on a tread (0.1 m each, models.js), not on the slope
+// the stairs are walked as.
+const treadAt = (x, y) => {
+  const z = groundAt(x, y);
+  return terrain === loftGround && x >= 6.5 && x < 9 && z > 0 && z < LOFT ? Math.min(LOFT, 0.1 * (1 + Math.floor((x - 6.5) / 0.25))) : z;
+};
 function loftGround(x, y) {
   if (x >= 9 && y >= 4.4) return LOFT;
   if (x >= 6.5 && x < 9 && y >= 5.0 && y < 6.4) return ((x - 6.5) / 2.5) * LOFT;
@@ -925,7 +934,7 @@ function loadScene(name) {
   occ = new Uint8Array(GW * GH * GD);
   props = [];
   const s = SCENES[name].build();
-  setFloor(SCENES[name].floor || "tiles");
+  floored = setFloor(SCENES[name].floor || "tiles");
   $("shape").value = s.shape;
   $("react").value = String(s.react ?? 0);
   $("knows").disabled = !s.aside;
@@ -1933,6 +1942,12 @@ const scene = new THREE.Scene();
 // Soft light from all round, as indoors, for the shiny parts.
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.35;
+const lit = Q.has("plain") ? null : roomLight().then((t) => {
+  scene.environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(t).texture;
+  scene.environmentIntensity = 0.75;
+  sky.intensity = 0.4;
+  sun.intensity = 2.5;
+}).catch((e) => console.warn("light:", e));
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
 const VIEWS = { angle: [[0, 15, 12], [0, 0.4, 0.4]], top: [[0, 24, 0.01], [0, 0, 0]] };
 // Side by side the panes are narrower: a little nearer, aimed higher (the
@@ -1960,9 +1975,9 @@ function paletteMaterials() {
   scene.background = new THREE.Color(css("--sky"));
   Object.assign(M, {
     floor: mat("--floor"), wall: mat("--wall"), low: mat("--low"),
-    person: mat("--person"), ghost: new THREE.MeshBasicMaterial({ color: css("--person"), transparent: true, opacity: 0.12, depthWrite: false }),
+    person: mat("--person"), ghost: new THREE.MeshBasicMaterial({ color: css("--person"), transparent: true, opacity: 0.09, depthWrite: false }),
     robot: mat("--robot", { roughness: 0.5 }), contact: mat("--contact"), dark: mat("--wall"),
-    planGhost: new THREE.MeshBasicMaterial({ color: css("--plan"), transparent: true, opacity: 0.25, depthWrite: false }),
+    planGhost: new THREE.MeshBasicMaterial({ color: css("--plan"), transparent: true, opacity: 0.16, depthWrite: false }),
     goal: new THREE.MeshBasicMaterial({ color: css("--goal") }),
     planGlow: new THREE.MeshStandardMaterial({ color: css("--plan"), emissive: css("--plan"), emissiveIntensity: 0.55, roughness: 0.4 }),
     planHalo: new THREE.MeshBasicMaterial({ color: css("--plan"), transparent: true, opacity: 0.16, depthWrite: false }),
@@ -2003,23 +2018,34 @@ function blob(size) {
 }
 paletteMaterials();
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.2));
+const sky = new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.2);
+scene.add(sky);
 const sun = new THREE.DirectionalLight(0xfff4e6, 1.9);
 sun.position.set(-4, 12, 6);
 sun.castShadow = true;
+sun.shadow.normalBias = 0.03;
 sun.shadow.mapSize.set(QUALITY[quality].shadow || 1024, QUALITY[quality].shadow || 1024);
 Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 6, bottom: -6, near: 1, far: 30 });
 scene.add(sun);
 
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, H), M.floor);
-let floorKind = "tiles";
+let floorKind = "tiles", floored = null;
 function setFloor(kind) {
   floorKind = kind;
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const map = floorTexture(kind, dark);
   map.repeat.set(W / FLOOR_M[kind], H / FLOOR_M[kind]);
-  if (floor.material.map) floor.material.map.dispose();
-  floor.material = new THREE.MeshStandardMaterial({ map, roughness: kind === "wood" ? 0.55 : 0.8 });
+  if (floor.material.map && !floor.userData.shared) floor.material.map.dispose();
+  floor.userData.shared = false;
+  const m = (floor.material = new THREE.MeshStandardMaterial({ map, roughness: kind === "wood" ? 0.55 : 0.8 }));
+  if (Q.has("plain")) return;
+  return surface(kind).then((s) => {
+    if (floor.material !== m) return;
+    for (const k of ["map", "normalMap", "roughnessMap"]) s[k].repeat.set(W / s.size, H / s.size);
+    floor.material = new THREE.MeshStandardMaterial({ map: s.map, normalMap: s.normalMap, roughnessMap: s.roughnessMap, color: dark ? "#8a8f96" : "#ffffff" });
+    floor.userData.shared = true;
+    grid.visible = false;
+  }).catch((e) => console.warn("floor:", e));
 }
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
@@ -2031,16 +2057,15 @@ grid.scale.z = H / W;
 grid.position.y = 0.002;
 scene.add(grid);
 
-// Walls: one box per column run of occupied cells. What reaches the
-// ceiling is solid to 0.6 m and see-through above, so as not to hide the
-// room; what is lower (tables, counters) is solid.
-const SOLID_K = Math.round(0.6 / CELL);
-let walls = null, glass = null;
+// Walls that reach the ceiling are drawn by room.js; what is lower and no
+// furniture, a box for each column of cells.
+let walls = null, glass = null, room = null;
 const propGroup = new THREE.Group();
 scene.add(propGroup);
 let propCrowd = null;
 function buildWalls() {
-  for (const o of [walls, glass]) if (o) { scene.remove(o); o.geometry.dispose(); }
+  if (walls) { scene.remove(walls); walls.geometry.dispose(); }
+  if (room) for (const o of [room.group, room.panes]) { scene.remove(o); o.traverse((m) => m.geometry?.dispose()); }
   // Furniture as models; its cells are not drawn as blocks.
   propGroup.clear();
   const mask = new Uint8Array(GW * GH);
@@ -2082,13 +2107,11 @@ function buildWalls() {
         runs.push([i, j, k0, k]);
       }
     }
-  const solid = [], clear = [];
+  // Floor to ceiling: walls (room.js). The rest: blocks as they are.
+  const solid = [], full = new Uint8Array(GW * GH);
   for (const [i, j, k0, k1] of runs) {
-    if (k1 < GD) solid.push([i, j, k0, k1, css("--low")]);
-    else {
-      if (k0 < SOLID_K) solid.push([i, j, k0, SOLID_K, css("--wall")]);
-      clear.push([i, j, Math.max(k0, SOLID_K), k1]);
-    }
+    if (k0 === 0 && k1 === GD) full[j * GW + i] = 1;
+    else solid.push([i, j, k0, k1, css("--low")]);
   }
   const cube = new THREE.BoxGeometry(1, 1, 1);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), color = new THREE.Color();
@@ -2102,10 +2125,9 @@ function buildWalls() {
   solid.forEach((r, n) => { put(walls, r, n); walls.setColorAt(n, color.set(r[4])); });
   walls.count = solid.length;
   walls.castShadow = walls.receiveShadow = true;
-  glass = new THREE.InstancedMesh(cube, new THREE.MeshStandardMaterial({ color: css("--wall"), transparent: true, opacity: 0.12, depthWrite: false }), Math.max(1, clear.length));
-  clear.forEach((r, n) => put(glass, r, n));
-  glass.count = clear.length;
-  scene.add(walls, glass);
+  room = makeRoom((i, j) => full[j * GW + i] === 1, GW, GH, CELL, TOP, V, floorKind);
+  glass = room.panes;
+  scene.add(walls, room.group, glass);
   mapDirty = false;
 }
 
@@ -2114,12 +2136,30 @@ function buildWalls() {
 // where the forecast has them in 1-3 s.
 const peopleGroup = new THREE.Group();
 const crowd = new Crowd();
+// The finer models come after the page is up; ?plain, and a browser asked to
+// save data, do without them.
+const finer = Q.has("plain") || navigator.connection?.saveData ? Promise.resolve() : Promise.all([
+  loadPeople().catch((e) => console.warn("people:", e)),
+  loadGo2().then(() => { if (robotObj && shape?.legs) buildRobot(); }).catch((e) => console.warn("Go2:", e)),
+]);
 scene.add(peopleGroup, crowd);
 // Called by the renderer once every matrix is up to date.
 scene.onBeforeRender = () => crowd.fill(peopleGroup.children
   .filter((g) => g.visible && g.userData.model?.visible).map((g) => g.userData.model));
 const personRingGeo = new THREE.RingGeometry(0.26, 0.31, 32).rotateX(-Math.PI / 2).translate(0, 0.006, 0);
 const ghostGeo = new THREE.CylinderGeometry(1, 1, PERSON_TALL, 24);
+// On the floor: where they may be in 1, 2 and 3 s, each fainter.
+const spotGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+const spotTexture = (() => {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 0, 64, 64, 63);
+  for (const [at, a] of [[0, 0.62], [0.72, 0.42], [0.9, 0.55], [0.95, 1], [0.99, 1], [1, 0]]) r.addColorStop(at, `rgba(255,255,255,${a})`);
+  g.fillStyle = r;
+  g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+})();
+const spots = [0.62, 0.42, 0.26].map((opacity) => new THREE.MeshBasicMaterial({ color: css("--person"), map: spotTexture, transparent: true, opacity, depthWrite: false }));
 const arrowGeo = new THREE.BufferGeometry().setFromPoints([
   new THREE.Vector3(0.5, 0.006, 0), new THREE.Vector3(0.32, 0.006, -0.11), new THREE.Vector3(0.32, 0.006, 0.11),
 ]);
@@ -2183,11 +2223,15 @@ function syncPeople() {
     g.children[0].material = n === meet ? M.goal : p.unseen ? M.ghost : M.personRing;
     if (!g.visible) { u.last = null; return; }
     // The body, made when first seen; it walks as far as they moved.
-    if (u.model && u.is !== p.kind) { g.remove(u.model); u.model = null; }
+    // MakeHuman's bodies once they are here, if the machine draws them well.
+    const real = peopleReady() && quality < 3;
+    if (u.model && (u.is !== p.kind || u.real !== real)) { g.remove(u.model); u.model.userData.dispose?.(); u.model = null; }
     if (!u.model) {
-      u.model = makePerson(n, p.kind); u.is = p.kind; g.add(u.model); crowd.take(u.model);
+      const first = u.real === undefined;
+      u.model = (real ? makeBody : makePerson)(n, p.kind); u.is = p.kind; u.real = real; g.add(u.model); crowd.take(u.model);
+      if (!first) u.model.rotation.y = u.heading;
       // Neither a wheelchair nor a wide load turns on the spot to set off.
-      if (p.kind) u.heading = p.face ?? Math.atan2(p.vy, p.vx);
+      if (p.kind && first) u.heading = p.face ?? Math.atan2(p.vy, p.vx);
     }
     g.children[0].scale.set(p.r / 0.25, 1, p.r / 0.25);
     const moved = u.last ? Math.hypot(p.x - u.last[0], p.y - u.last[1]) : 0;
@@ -2247,8 +2291,13 @@ function syncPeople() {
     wait.visible = !!p.standing;
     ghosts.forEach((ghost) => {
       const k = ghost.userData.k, rr = p.r + 0.1 * k;
-      ghost.visible = forecastOn && !layers.st && !p.unseen && (!ghosted || ghosted.has(p));
-      ghost.position.set(p.vx * k, PERSON_TALL / 2, -p.vy * k);
+      const gx = p.x + p.vx * k, gy = p.y + p.vy * k;
+      ghost.visible = forecastOn && !layers.st && !p.unseen && (!ghosted || ghosted.has(p)) && (shape.climb || (gx > 0.1 && gy > 0.1 && gx < W - 0.1 && gy < H - 0.1));
+      const flat = !shape.climb;
+      ghost.geometry = flat ? spotGeo : ghostGeo;
+      ghost.material = flat ? spots[k - 1] : M.ghost;
+      ghost.renderOrder = flat ? 1 : 0;
+      ghost.position.set(p.vx * k, flat ? groundAt(gx, gy) - g.position.y + 0.012 + 0.002 * k : PERSON_TALL / 2, -p.vy * k);
       ghost.scale.set(rr, 1, rr);
     });
   });
@@ -2258,18 +2307,14 @@ function syncPeople() {
 function robotMesh(material) {
   const g = new THREE.Group();
   if (shape.climb) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.07, 0.2), material);
-    g.add(body);
-    // Within the planner's 0.25 m ball: rotor tips 0.11 * sqrt(2) + 0.09 out.
-    for (const [dx, dz] of [[0.11, 0.11], [-0.11, 0.11], [0.11, -0.11], [-0.11, -0.11]]) {
-      const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.015, 20), material);
-      rotor.position.set(dx, 0.045, dz);
-      // Two blades, turning.
-      const blades = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.006, 0.02), M.dark);
-      blades.position.set(dx, 0.056, dz);
-      blades.userData.spin = 40;
-      g.add(rotor, blades);
-    }
+    g.add(makeDrone(material));
+  } else if (shape.legs && go2Ready()) {
+    // Unitree's Go2, on its own four legs (robots.js).
+    const dog = makeGo2(material);
+    dog.position.set(0, 0, 0);
+    g.add(dog);
+    g.userData.dog = dog;
+    dog.getObjectByName("trunk").add(lidar(0.02, 0.075));
   } else if (shape.legs) {
     // Body, four legs and a head, within the planner's 0.3 m. The body
     // leans on its own (?record: `drawScan`).
@@ -2287,19 +2332,17 @@ function robotMesh(material) {
       g.add(upper, lower);
     }
   } else if (shape.outline) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.26, 0.3), material);
-    body.position.y = 0.17;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.05, 0.32), M.dark);
-    base.position.y = 0.025;
-    g.add(body, base, lidar(0.15, 0.3));
+    g.add(makeCarrier(material), lidar(0.335, 0.278));
   } else {
-    g.add(makeRoundRobot(shape.radius, material, M.dark), lidar(0, 0.3));
+    g.add(makeRoundRobot(shape.radius, material, M.dark), lidar(0, 0.262));
   }
   if (material !== M.planGhost) g.add(blob(shape.climb ? 0.7 : shape.outline ? 1.2 : 0.9));
-  // A nose, to see which way it faces.
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.06), M.dark);
-  nose.position.set(shape.outline ? 0.4 : shape.climb ? 0.16 : shape.legs ? 0.28 : shape.radius, shape.climb ? 0.03 : shape.legs ? 0.04 : 0.3, 0);
-  (g.getObjectByName("trunk") || g).add(nose);
+  // A nose for the simple quadruped, to see which way it faces.
+  if (shape.legs && !g.userData.dog) {
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.06), M.dark);
+    nose.position.set(0.28, 0.04, 0);
+    g.getObjectByName("trunk").add(nose);
+  }
   g.traverse((o) => {
     if (o.isMesh && o.material === material) o.userData.paint = true;
     if (o.isMesh) o.castShadow = material !== M.planGhost && o.material !== M.blob;
@@ -2331,6 +2374,8 @@ function buildRobot() {
   for (let k = 0; k < 3; k++) { const g = robotMesh(M.planGhost); g.visible = false; ghosts.push(g); scene.add(g); }
   showPlan();
 }
+// Its legs, for where the sim now has it.
+const stepDog = (o, r) => o.userData.dog?.userData.walk(t, r.x, r.y, onGround() ? r.z : 0, r.th, treadAt, crouchScale(r.z));
 function placeObj(o, x, y, z, th) {
   o.position.copy(V(x, y, shape.climb || onGround() ? z : 0));
   o.rotation.y = th;
@@ -2368,7 +2413,7 @@ function drawFan(q) {
     const color = css("--plan");
     fan = new THREE.Group();
     fan.add(
-      new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })),
+      new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false })),
       new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 })),
       new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: 0xff2d55, size: 0.16 })),
     );
@@ -2774,14 +2819,16 @@ function draw() {
   if (mapDirty) buildWalls();
   syncPeople();
   placeObj(robotObj, robot.x, robot.y, robot.z, robot.th);
+  stepDog(robotObj, robot);
   // Crouched (0.3 m) to standing (0.5 m).
-  robotObj.scale.y = crouchScale(robot.z);
+  robotObj.scale.y = robotObj.userData.dog ? 1 : crouchScale(robot.z);
   if (RECORD && window.__scan) drawScan();
   else drawEyes();
   mates.forEach((m, n) => {
     const g = mateObjs[n];
     if (!g) return;
     placeObj(g, m.x, m.y, m.z, m.th);
+    stepDog(g, m);
     g.traverse((o) => { if (o.userData.paint) o.material = stats.touching ? M.contact : M.mate; });
     // Its plan, a thin line on the floor.
     if (m.shown !== m.plan) {
@@ -2813,7 +2860,8 @@ function draw() {
     const [x, y, z, i] = at(plan, t + k + 1);
     const th = shape.outline && plan.facing ? plan.facing[i] ?? robot.th : robot.th;
     placeObj(g, x, y, z, th);
-    g.scale.y = crouchScale(z);
+    g.scale.y = g.userData.dog ? 1 : crouchScale(z);
+    g.userData.dog?.userData.walk(-1e3 * k, x, y, onGround() ? z : 0, th, treadAt, crouchScale(z));
   });
   const aim = plan && plan.aim;
   aimMark.visible = !!(aim && goal && Math.hypot(aim[0] - goal[0], aim[1] - goal[1]) > 0.3);
@@ -2876,6 +2924,7 @@ if (RECORD) {
   window.__random = () => randomGoal();
   const idle = () => new Promise((ok) => setTimeout(ok, 5));
   window.__rec = async (n) => {
+    await finer; await lit; await floored;
     for (let i = 0; i < n; i++) {
       while (pending && !(LAG > 0 && t - askedAt < LAG)) {
         if (lagged && t - askedAt >= LAG) { const h = lagged; lagged = null; worker.onmessage(h); } else await idle();

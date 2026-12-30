@@ -2,6 +2,7 @@
 // people who walk, furniture, floors and the robots' bodies. Each model
 // faces +x in its own frame; the sim's heading turns it.
 import * as THREE from "three";
+import { surface as picture } from "./room.js";
 
 const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra });
 
@@ -368,11 +369,8 @@ export function makePerson(n, kind = "") {
   // A flat box 0.84 m wide held in front in both arms.
   function load() {
     g.scale.y = 1;
-    const card = cached("#c39a63",{roughness:.9}), tape = cached("#e4d3a8",{roughness:.6});
-    const carried = joint(g,.27,1.12,0);
-    block(carried,card,0,0,0,.14,.58,.84,true);
-    block(carried,tape,0,0,0,.144,.584,.06);
-    for (const z of [-.27,.27]) block(carried,cached("#4d5a68"),.071,-.16,z,.004,.10,.14);
+    const carried = makeParcel();
+    g.add(carried);
     const walk = g.userData.pose;
     g.userData.pose = (phase, amount) => {
       walk(phase, amount);
@@ -391,31 +389,12 @@ export function makePerson(n, kind = "") {
   // In a wheelchair, pushing its rims: 0.66 m wide, 1.05 m long.
   function seat() {
     g.scale.y = 1;
-    const black = cached("#23282f",{roughness:.7}), tube = cached("#7d8893",{metalness:.6,roughness:.35});
-    const chair = joint(g,-.12,0,0);
-    block(chair,black,.02,.47,0,.44,.06,.42,true);
-    block(chair,black,-.21,.72,0,.05,.42,.42,true);
-    for (const z of [-.23,.23]) {
-      block(chair,tube,0,.67,z,.34,.03,.04);
-      block(chair,tube,-.21,.72,z,.035,.52,.035);
-      block(chair,tube,.24,.44,z,.035,.05,.035);
-      block(chair,tube,.36,.28,z*.8,.03,.36,.03).rotation.z = .5;
-      block(chair,black,.50,.075,z*.45,.16,.025,.13);
-      const caster = part(chair,shared("caster",() => new THREE.CylinderGeometry(.075,.075,.035,16).rotateX(Math.PI/2)),black,.30,.075,z*1.05);
-      caster.castShadow = true;
-    }
-    const wheels = [-.29,.29].map(z => {
-      const wheel = joint(chair,-.09,.30,z);
-      part(wheel,shared("tyre",() => new THREE.TorusGeometry(.285,.016,8,32)),black,0,0,0,true);
-      part(wheel,shared("rim",() => new THREE.TorusGeometry(.245,.008,6,32)),tube,0,0,Math.sign(z)*.03);
-      for (let i = 0; i < 6; i++) block(wheel,tube,0,0,0,.55,.008,.008).rotation.z = i*Math.PI/6;
-      return wheel;
-    });
+    const chair = makeWheelchair();
+    g.add(chair);
     const legs = Math.PI/2;
-    // `phase` goes up by pi for each 0.65 m; a wheel turns once in 1.88 m.
     g.userData.pose = (phase, amount) => {
-      const push = Math.sin(phase*1.2), roll = -phase*.65/Math.PI/.30;
-      for (const w of wheels) w.rotation.z = roll;
+      const push = Math.sin(phase*1.2);
+      chair.userData.roll(phase);
       body.position.set(-.20,.57,0);
       pelvis.rotation.set(0,0,0);
       chest.rotation.set(0,0,-.06-.07*amount*(1+push));
@@ -433,6 +412,44 @@ export function makePerson(n, kind = "") {
     };
     g.userData.gesture = null;
   }
+}
+
+// The box of someone carrying one.
+export function makeParcel() {
+  const card = cached("#c39a63",{roughness:.9}), tape = cached("#e4d3a8",{roughness:.6});
+  const carried = new THREE.Group();
+  carried.position.set(.27,1.12,0);
+  block(carried,card,0,0,0,.14,.58,.84,true);
+  block(carried,tape,0,0,0,.144,.584,.06);
+  for (const z of [-.27,.27]) block(carried,cached("#4d5a68"),.071,-.16,z,.004,.10,.14);
+  return carried;
+}
+
+// `phase` goes up by pi for each 0.65 m; a wheel turns once in 1.88 m.
+export function makeWheelchair() {
+  const black = cached("#23282f",{roughness:.7}), tube = cached("#7d8893",{metalness:.6,roughness:.35});
+  const chair = new THREE.Group();
+  chair.position.x = -.12;
+  block(chair,black,.02,.47,0,.44,.06,.42,true);
+  block(chair,black,-.21,.72,0,.05,.42,.42,true);
+  for (const z of [-.23,.23]) {
+    block(chair,tube,0,.67,z,.34,.03,.04);
+    block(chair,tube,-.21,.72,z,.035,.52,.035);
+    block(chair,tube,.24,.44,z,.035,.05,.035);
+    block(chair,tube,.36,.28,z*.8,.03,.36,.03).rotation.z = .5;
+    block(chair,black,.50,.075,z*.45,.16,.025,.13);
+    const caster = part(chair,shared("caster",() => new THREE.CylinderGeometry(.075,.075,.035,16).rotateX(Math.PI/2)),black,.30,.075,z*1.05);
+    caster.castShadow = true;
+  }
+  const wheels = [-.29,.29].map(z => {
+    const wheel = joint(chair,-.09,.30,z);
+    part(wheel,shared("tyre",() => new THREE.TorusGeometry(.285,.016,8,32)),black,0,0,0,true);
+    part(wheel,shared("rim",() => new THREE.TorusGeometry(.245,.008,6,32)),tube,0,0,Math.sign(z)*.03);
+    for (let i = 0; i < 6; i++) block(wheel,tube,0,0,0,.55,.008,.008).rotation.z = i*Math.PI/6;
+    return wheel;
+  });
+  chair.userData.roll = (phase) => { for (const w of wheels) w.rotation.z = -phase*.65/Math.PI/.30; };
+  return chair;
 }
 
 // ---------------------------------------------------------------- furniture
@@ -569,7 +586,7 @@ export class Crowd extends THREE.Group {
   take(model) {
     model.userData.parts = [];
     model.traverse((mesh) => {
-      if (!mesh.isMesh || mesh.isInstancedMesh) return;
+      if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh) return;
       const m = mesh.material;
       if (!m.isMeshStandardMaterial || m.transparent || m.map || m.side !== THREE.FrontSide || m.vertexColors || m.flatShading) return;
       const key = [mesh.geometry.uuid, m.roughness, m.metalness, mesh.castShadow, mesh.receiveShadow].join();
@@ -696,39 +713,93 @@ export const FLOOR_M = { tiles: 2.4, vinyl: 3.0, cobbles: 2.0, wood: 2.4 };
 
 // ---------------------------------------------------------------- robots
 
+// An indoor delivery robot of that radius, 0.26 m to its lid (the lidar goes
+// on top): a painted shell on a dark skirt, a screen for a face, lamps.
 export function makeRoundRobot(radius, paint, dark) {
-  const g = new THREE.Group();
-  const rubber = cached("#202125",{roughness:.92});
-  const glass = cached("#192c39",{metalness:.32,roughness:.17});
-  drum(g,dark,0,.065,0,radius*.74,.052,true,36);
-  drum(g,rubber,0,.106,0,radius,.024,true,40);
-  for (const [y,size] of [[.124,.99],[.206,.94],[.279,.89]])
-    drum(g,paint,0,y,0,radius*size,.012,true,40);
-  for (let k=0; k<6; k++) {
-    const a = k*Math.PI/3;
-    const x = Math.cos(a)*radius*.8, z = Math.sin(a)*radius*.8;
-    drum(g,steel,x,.196,z,.007,.204,false,8);
-    drum(g,frame,x,.288,z,.011,.006,false,6);
-  }
-  block(g,dark,0,.165,0,radius*.98,.07,radius*.92,true);
-  slab(g,cached("#286956"),radius*.89,.008,radius*.63,.216);
-  block(g,frame,0,.236,0,.071,.032,.064);
-  block(g,steel,.077,.232,0,.036,.024,.052);
-  drum(g,steel,0,.046,0,.011,radius*1.68,false,10).rotation.x = Math.PI/2;
+  const g = new THREE.Group(), R = radius/.25;
+  const lathe = (key, rows, material, shadow) => {
+    const geo = shared("round/"+key, () => new THREE.LatheGeometry(rows.map(([r,y]) => new THREE.Vector2(r,y)),48));
+    const m = part(g,geo,material,0,0,0,shadow);
+    m.scale.set(R,1,R);
+    return m;
+  };
+  const rubber = cached("#17191d",{roughness:.9}), shell = cached("#eef1f4",{roughness:.32});
+  const face = cached("#0c1118",{roughness:.12,metalness:.2});
+  const eye = cached("#bfeaff",{emissive:"#8fdcff",emissiveIntensity:1.6,roughness:.4});
+  const tail = cached("#ff5a4d",{emissive:"#ff3a2e",emissiveIntensity:.9,roughness:.4});
+  lathe("skirt",[[0,.022],[.205,.022],[.236,.034],[.246,.058],[.246,.074],[.225,.078],[0,.078]],rubber,true);
+  lathe("lower",[[.22,.077],[.243,.079],[.249,.09],[.249,.148],[.247,.152]],paint,true);
+  lathe("seam",[[.247,.152],[.241,.154],[.241,.159],[.246,.161]],rubber);
+  lathe("upper",[[.246,.161],[.246,.186],[.240,.214],[.224,.236],[.196,.249],[.150,.255],[0,.257]],shell,true);
+  lathe("lid",[[.112,.2555],[.118,.262],[.110,.267],[0,.268]],paint);
+  // The screen follows the shell, a hair outside it.
+  const screen = shared("round/screen", () => new THREE.CylinderGeometry(.2475,.2495,.062,24,1,true,Math.PI/2-.62,1.24));
+  part(g,screen,face,0,.193,0).scale.set(R,1,R);
   for (const side of [-1,1]) {
-    const axle = side*radius*.84;
-    drum(g,rubber,0,.046,axle,.046,.044,true).rotation.x = Math.PI/2;
-    drum(g,frame,0,.046,axle+side*.022,.031,.006).rotation.x = Math.PI/2;
-    drum(g,steel,0,.046,axle+side*.026,.012,.008,false,8).rotation.x = Math.PI/2;
+    const a = side*.24;
+    const lamp = part(g,shared("round/eye",() => new THREE.CapsuleGeometry(.0085,.016,4,10)),eye,.2495*R*Math.cos(a),.196,.2495*R*Math.sin(a));
+    lamp.scale.set(.35,1,1);
+    const back = part(g,shared("round/tail",() => new THREE.BoxGeometry(.004,.012,.05)),tail,-.2465*R*Math.cos(side*.5),.178,.2465*R*Math.sin(side*.5));
+    back.rotation.y = side*.5;
+    drum(g,rubber,0,.046,side*.2*R,.046,.04,true).rotation.x = Math.PI/2;
+    drum(g,steel,0,.046,side*(.2*R+.021),.026,.004).rotation.x = Math.PI/2;
   }
-  const rear = -radius*.65;
-  drum(g,steel,rear,.037,0,.026,.022);
-  part(g,ball,rubber,rear,.018,0).scale.setScalar(.018);
-  // sim.js seats the spinning scanner at y=.30. Surround its drum with
-  // a reflective window and a retaining ring below the rotating head.
-  drum(g,steel,0,.2925,0,.079,.015);
-  drum(g,glass,0,.3195,0,.071,.039);
-  drum(g,paint,0,.342,0,.073,.006);
+  for (const x of [.17,-.17]) part(g,ball,steel,x*R,.018,0).scale.setScalar(.018);
+  return g;
+}
+
+// A quadrotor with guarded rotors, within a 0.25 m ball: rotor tips
+// 0.11 * sqrt(2) + 0.09 out. The blades carry `spin`.
+export function makeDrone(paint) {
+  const g = new THREE.Group();
+  const carbon = cached("#1b1e23",{roughness:.45,metalness:.3}), white = cached("#eef1f4",{roughness:.35});
+  const lens = cached("#0a0e14",{roughness:.08,metalness:.4});
+  const hull = part(g,shared("drone/hull",() => new THREE.CapsuleGeometry(.034,.085,8,20)),white,0,.012,0,true);
+  hull.rotation.z = Math.PI/2; hull.scale.set(.8,1,1.25);
+  const top = part(g,shared("drone/hull",() => new THREE.CapsuleGeometry(.034,.085,8,20)),paint,-.006,.026,0,true);
+  top.rotation.z = Math.PI/2; top.scale.set(.62,.82,1.02);
+  slab(g,carbon,.09,.022,.05,-.022,-.012);
+  part(g,ball,carbon,.074,-.012,0,true).scale.setScalar(.018);
+  part(g,ball,lens,.086,-.013,0).scale.setScalar(.011);
+  for (const x of [1,-1]) for (const z of [1,-1]) {
+    const arm = part(g,shared("drone/arm",() => new THREE.BoxGeometry(.125,.011,.017)),carbon,x*.07,.014,z*.07,true);
+    arm.rotation.y = -Math.atan2(z,x);
+    drum(g,carbon,x*.11,.026,z*.11,.013,.034,true);
+    const guard = part(g,shared("drone/guard",() => new THREE.TorusGeometry(.085,.0045,8,40).rotateX(Math.PI/2)),paint,x*.11,.034,z*.11,true);
+    guard.scale.y = 1.6;
+    const blades = new THREE.Group();
+    blades.position.set(x*.11,.045,z*.11);
+    for (const a of [.24,-.24]) {
+      const blade = part(blades,shared("drone/blade",() => new THREE.BoxGeometry(.074,.0025,.013).translate(.039,0,0)),carbon,0,0,0);
+      blade.rotation.set(a,a > 0 ? 0 : Math.PI,0,"YXZ");
+    }
+    blades.userData.spin = 40*x*z;
+    g.add(blades);
+    slab(g,carbon,.01,.045,.01,-.022,x*.055,z*.04);
+  }
+  for (const [z,c] of [[-.03,"#ff4d42"],[.03,"#39d98a"]]) part(g,ball,cached(c,{emissive:c,emissiveIntensity:1}),-.075,.012,z).scale.setScalar(.005);
+  return g;
+}
+
+// A warehouse carrier 0.8 x 0.3 m with two totes on its deck, 0.3 m high.
+export function makeCarrier(paint) {
+  const g = new THREE.Group();
+  const rubber = cached("#17191d",{roughness:.9}), body = cached("#e9edf1",{roughness:.35}), grey = cached("#4a535e",{roughness:.6});
+  const lamp = cached("#e8f7ff",{emissive:"#cdeeff",emissiveIntensity:1.5}), tail = cached("#ff5a4d",{emissive:"#ff3a2e",emissiveIntensity:.9});
+  slab(g,rubber,.8,.05,.3,.05);
+  slab(g,paint,.79,.05,.29,.1);
+  slab(g,body,.78,.03,.286,.139);
+  slab(g,grey,.7,.008,.25,.158);
+  for (const x of [-.2,.12]) {
+    for (const s of [1,-1]) slab(g,paint,.27,.115,.01,.22,x,s*.112);
+    for (const s of [1,-1]) slab(g,paint,.01,.115,.214,.22,x+s*.13,0);
+    for (const s of [1,-1]) slab(g,paint,.285,.012,.02,.277,x,s*.115);
+    slab(g,cached("#c39a68",{roughness:.8}),.2,.07,.16,.205,x-.01,.01);
+    slab(g,cached("#efe7d8",{roughness:.7}),.09,.02,.07,.252,x+.02,-.02);
+  }
+  slab(g,grey,.075,.115,.2,.22,.335);
+  for (const x of [.27,-.27]) for (const s of [1,-1]) drum(g,rubber,x,.045,s*.135,.045,.028,true).rotation.x = Math.PI/2;
+  for (const s of [1,-1]) { slab(g,lamp,.006,.014,.05,.1,.396,s*.1); slab(g,tail,.006,.014,.05,.1,-.396,s*.1); }
   return g;
 }
 
@@ -737,20 +808,41 @@ export function makeRoundRobot(radius, paint, dark) {
 const plaster = cached("#e4e0d8",{roughness:.85});
 const glassPane = new THREE.MeshStandardMaterial({color:"#cfe3ea",transparent:true,opacity:.22,roughness:.1,depthWrite:false});
 
-// A stair step w x d (x along the run), its tread h up: an oak tread on a
-// plaster riser.
+// The floor's own parquet, laid on what is walked on up there.
+const parquet = new THREE.MeshStandardMaterial({color:"#c08f5c",roughness:.5});
+picture("wood").then((p) => {
+  Object.assign(parquet,{map:p.map.clone(),normalMap:p.normalMap.clone(),roughness:.55});
+  for (const k of ["map","normalMap"]) parquet[k].repeat.set(1/p.size,1/p.size);
+  parquet.color.set("#ffffff");
+  parquet.needsUpdate = true;
+}).catch(() => {});
+function laid(g, w, d, y, x = 0) {
+  const geo = shared(`laid/${w}/${d}`, () => {
+    const p = new THREE.PlaneGeometry(w,d).rotateX(-Math.PI/2), uv = p.attributes.uv;
+    for (let i=0; i<uv.count; i++) uv.setXY(i,uv.getX(i)*w,uv.getY(i)*d);
+    return p;
+  });
+  part(g,geo,parquet,x,y,0).receiveShadow = true;
+}
+
+// 0.2 m of stairs, w x d (x along the run), up to h: two treads of 0.1 m, as
+// real stairs are finer than the map's; each a board on a plaster riser.
 export function makeStep(w, d, h) {
   const g = new THREE.Group();
-  slab(g,plaster,w,h-.04,d,(h-.04)/2);
-  slab(g,oak,w+.02,.04,d,h-.02);
+  for (const [x, top] of [[-w/4,h-.1],[w/4,h]]) {
+    if (top > .04) slab(g,plaster,w/2,top-.03,d,(top-.03)/2,x);
+    slab(g,oak,w/2+.02,.03,d+.02,top-.0155,x-.01);
+    laid(g,w/2+.015,d+.01,top+.0005,x-.01);
+  }
   return g;
 }
 
-// A loft floor h up: plaster sides and an oak floor.
+// A loft floor h up: plaster sides, an oak edge and parquet.
 export function makeLoft(w, d, h) {
   const g = new THREE.Group();
-  slab(g,plaster,w,h-.05,d,(h-.05)/2);
-  slab(g,oak,w,.05,d,h-.025);
+  slab(g,plaster,w,h-.08,d,(h-.08)/2);
+  slab(g,oak,w+.02,.08,d+.02,h-.0405);
+  laid(g,w,d,h+.0005);
   return g;
 }
 
