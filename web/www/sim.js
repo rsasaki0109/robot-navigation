@@ -242,12 +242,13 @@ const groundAt = (x, y) => (terrain ? terrain(x, y) : 0);
 
 // How the quadruped knows of people where there are stairs: told ("told"),
 // or by the laser on its body ("laser": held level; "look": it leans its
-// body to see where it is going). The laser, whom it finds and the tracks
+// body to see where it is going; "dome": one that sees all round and up). The laser, whom it finds and the tracks
 // are the module's `sense`, in a worker of its own, 10 times a second.
 // So is the round robot's in a scene with `eyes` (it cannot lean).
 let sensed = false;
 const hasEyes = () => $("mode").value === "forecast" && (onGround() || (sensed && !shape.climb && !crawling()));
 const leaner = () => onGround() && $("eyes").value === "look";
+const domed = () => onGround() && $("eyes").value === "dome";
 const eyesOpen = () => hasEyes() && $("eyes").value !== "told";
 const EYE = { hz: 10, leanRate: 1.2, lookM: 5, narrow: 0.1 };
 // Whether it plans on people stepping aside, where they do: as set by hand;
@@ -297,11 +298,11 @@ function openEyes() {
   ahead = null;
   tracks = []; scan = null; sensing = 0; scans = 0; scanned = -1; known = new Map();
   lean = [0, 0]; leans = [0, 0];
-  $("eyes").value = eyesWish === "look" && !onGround() ? "laser" : eyesWish;
+  $("eyes").value = ["look", "dome"].includes(eyesWish) && !onGround() ? "laser" : eyesWish;
   const on = eyesOpen();
   $("knows").checked = knowsWish ?? !on;
   $("eyes").disabled = !hasEyes();
-  $("eyes").querySelector("[value=look]").disabled = !onGround();
+  for (const v of ["look", "dome"]) $("eyes").querySelector(`[value=${v}]`).disabled = !onGround();
   if (!on) return;
   if (!eyeWorker) { eyeWorker = new Worker("worker.js"); eyeWorker.onmessage = eyeMessage; }
   const z = new Array(GW * GH).fill(0);
@@ -337,7 +338,7 @@ function look(at_s) {
     body: {
       t: at_s, at: [robot.x, robot.y, groundAt(robot.x, robot.y)], slope: Math.abs(slope) < 0.5 ? slope : 0, lean,
       people: people.filter((p) => p.on !== false).map((p) => [p.x, p.y, groundAt(p.x, p.y), p.r, PERSON_TALL, ...stride(p)]),
-      seed: scans++, ahead,
+      seed: scans++, ahead, dome: domed(),
     },
   });
 }
@@ -1631,7 +1632,7 @@ function requestPlan() {
       }) : undefined,
       people_sigma: eyes ? on.map((p) => (yields ? Math.min(p.sigma, 0.1) : p.sigma)) : undefined,
       dear: forecastOn && eyes && wary && !onGround() && DEAR.sight ? dearCells(x, y) : undefined,
-      narrow: eyes && leaner() ? EYE.narrow : 0,
+      narrow: eyes && (leaner() || domed()) ? EYE.narrow : 0,
       team_static: !forecastOn,
       paths: doorPaths.length ? doorPaths : undefined,
       keep_out: keepOut,
@@ -2401,12 +2402,12 @@ function drawEyes() {
   }
   if (!scan || fanOf === scan) return;
   fanOf = scan;
-  drawFan(scan.scan);
+  drawFan(scan.scan, scan.dome);
 }
 // The plane a laser saw, its rim and the hits on people: [x, y, z, on a
 // person (0 or 1), ...].
 let fan = null;
-function drawFan(q) {
+function drawFan(q, dome) {
   if (!fan) {
     const color = css("--plan");
     fan = new THREE.Group();
@@ -2414,6 +2415,7 @@ function drawFan(q) {
       new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false })),
       new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 })),
       new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: 0xff2d55, size: 0.16 })),
+      new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color, size: 0.05, transparent: true, opacity: 0.8 })),
     );
     fan.traverse((o) => { o.frustumCulled = false; });
     scene.add(fan);
@@ -2421,12 +2423,14 @@ function drawFan(q) {
   const ends = [], hits = [];
   for (let k = 0; k < q.length; k += 4) {
     const v = V(q[k], q[k + 1], q[k + 2] + 0.01);
-    ends.push(v);
     if (q[k + 3]) hits.push(v);
+    if (!dome || !q[k + 3]) ends.push(v);
   }
   const from = V(robot.x, robot.y, (onGround() ? robot.z : 0) + 0.31), sides = [];
-  ends.forEach((v, k) => sides.push(from, v, ends[(k + 1) % ends.length]));
-  [sides, ends, hits].forEach((pts, k) => { fan.children[k].geometry.dispose(); fan.children[k].geometry = new THREE.BufferGeometry().setFromPoints(pts); });
+  // Of a half sphere the points themselves: there is no plane.
+  if (!dome) ends.forEach((v, k) => sides.push(from, v, ends[(k + 1) % ends.length]));
+  fan.children[2].material.size = dome ? 0.08 : 0.16;
+  [sides, dome ? [] : ends, hits, dome ? ends : []].forEach((pts, k) => { fan.children[k].geometry.dispose(); fan.children[k].geometry = new THREE.BufferGeometry().setFromPoints(pts); });
 }
 
 let planLine = null;
@@ -3194,7 +3198,7 @@ for (const [k, s] of Object.entries(SCENES)) {
   $("scene").appendChild(o);
 }
 if (Q.get("mode")) $("mode").value = Q.get("mode");
-eyesWish = ["told", "laser", "look"].includes(Q.get("eyes")) ? Q.get("eyes") : EMBED || RECORD ? "told" : "look";
+eyesWish = ["told", "laser", "look", "dome"].includes(Q.get("eyes")) ? Q.get("eyes") : EMBED || RECORD ? "told" : "look";
 if (Q.get("st") === "1") $("st").checked = true;
 if (Q.get("cost") === "1") $("cost").checked = true;
 if (Q.has("aside")) knowsWish = Q.get("aside") !== "0";

@@ -35,7 +35,8 @@
 //!   `{"t": s, "at": [x, y, ground], "slope" (along x, m a metre), "lean":
 //!   [along x, along y], "people": [[x, y, ground, radius, height]] (what
 //!   the beams hit; the answer has only what they show), "seed", "ahead":
-//!   [[x, y, ground]] (where the plan goes next)}`; returns `{"t", "tracks":
+//!   [[x, y, ground]] (where the plan goes next), "dome": true for a laser
+//!   that sees all round and up (`dome.rs`)}`; returns `{"t", "tracks":
 //!   [[id, x, y, vx, vy, sigma]], "lean": how to lean to see most of
 //!   "ahead", "scan": [x, y, z, 1 on a person, ... per beam]}`.
 //! - On such tracks, a plan has `"people_sigma"` (m, one each) and
@@ -49,6 +50,7 @@
 //!   robot sees the others only where they are now, as a costmap does. The
 //!   answer then has `"team": [{plan...} or {"error"}]`.
 
+mod dome;
 mod legs;
 mod sense;
 

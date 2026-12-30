@@ -15,11 +15,12 @@ use nalgebra::{Matrix3, Vector3};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::dome;
 use crate::legs::{self, Kind};
 
 const BEAMS: usize = 360;
 const RANGE_M: f64 = 8.0;
-const NOISE_M: f64 = 0.02;
+pub(crate) const NOISE_M: f64 = 0.02;
 const STEP_M: f64 = 0.02;
 const LASER_M: f64 = 0.3;
 /// A body as the detector takes it to be, and how far off it may be (m).
@@ -30,7 +31,7 @@ const SHIN_M: f64 = 0.06;
 const APART_M: f64 = 0.1;
 const HIP_M: f64 = 0.8;
 /// How far off the robot's sense of its tilt is, a scan (0.5 degrees).
-const TILT_SIGMA: f64 = 0.009;
+pub(crate) const TILT_SIGMA: f64 = 0.009;
 /// The most the body leans to look (m a metre: 22 degrees).
 const LEAN: f64 = 0.4;
 
@@ -46,6 +47,11 @@ pub(crate) struct Tops {
 impl Tops {
     pub(crate) fn whole(&self) -> bool {
         self.cell > 0.0 && self.z.len() == self.width * self.height
+    }
+
+    /// The highest thing there is.
+    pub(crate) fn highest(&self) -> f64 {
+        self.z.iter().copied().fold(0.0, f64::max)
     }
 
     fn at(&self, p: DVec2) -> Option<f64> {
@@ -66,9 +72,12 @@ pub(crate) struct Look {
     seed: u64,
     #[serde(default)]
     ahead: Vec<[f64; 3]>,
+    /// By a laser that sees all round and up (`dome`), not one plane.
+    #[serde(default)]
+    dome: bool,
 }
 
-struct Person {
+pub(crate) struct Person {
     at: DVec2,
     /// What it stands on, or how high up it starts.
     ground: f64,
@@ -105,13 +114,13 @@ fn body(p: &[f64]) -> Vec<Person> {
 
 /// Where a beam starts: the robot's place, and the laser's height there.
 #[derive(Clone, Copy)]
-struct Eye {
-    at: DVec2,
-    z: f64,
+pub(crate) struct Eye {
+    pub(crate) at: DVec2,
+    pub(crate) z: f64,
 }
 
 /// Uniform noise made normal (Box-Muller), from a counter.
-fn noise(n: u64) -> f64 {
+pub(crate) fn noise(n: u64) -> f64 {
     let u = |k: u64| {
         let mut z = (2 * n + k).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -121,10 +130,9 @@ fn noise(n: u64) -> f64 {
     (-2.0 * (1.0 - u(0)).ln()).sqrt() * (2.0 * PI * u(1)).cos()
 }
 
-/// How far a beam along `d`, rising by `tilt` (m a metre, along x and y),
-/// goes before the building or the floor, up to `max_m`.
-fn reach(tops: &Tops, eye: Eye, tilt: DVec2, d: DVec2, max_m: f64) -> f64 {
-    let rise = tilt.dot(d);
+/// How far a beam along `d`, rising by `rise` (m a metre), goes before the
+/// building or the floor, up to `max_m`.
+pub(crate) fn reach(tops: &Tops, eye: Eye, rise: f64, d: DVec2, max_m: f64) -> f64 {
     let mut r = STEP_M;
     while r < max_m {
         let z = eye.z + rise * r;
@@ -137,8 +145,7 @@ fn reach(tops: &Tops, eye: Eye, tilt: DVec2, d: DVec2, max_m: f64) -> f64 {
 }
 
 /// Where along that beam someone is, before `max_m`.
-fn person(people: &[Person], eye: Eye, tilt: DVec2, d: DVec2, max_m: f64) -> Option<f64> {
-    let rise = tilt.dot(d);
+pub(crate) fn person(people: &[Person], eye: Eye, rise: f64, d: DVec2, max_m: f64) -> Option<f64> {
     people
         .iter()
         .filter_map(|p| {
@@ -232,7 +239,8 @@ fn lean(tops: &Tops, eye: Eye, slope: DVec2, ahead: &[[f64; 3]]) -> DVec2 {
                 let to = DVec2::new(q[0], q[1]) - eye.at;
                 let near = to.length() - BODY_M;
                 let z = eye.z + tilt.dot(to) - q[2];
-                (0.0..1.7).contains(&z) && reach(tops, eye, tilt, to.normalize(), near) >= near
+                (0.0..1.7).contains(&z)
+                    && reach(tops, eye, tilt.dot(to.normalize()), to.normalize(), near) >= near
             })
             .count()
     };
@@ -290,11 +298,16 @@ impl Eyes {
         let off = |k: u64| TILT_SIGMA * noise((k << 40) + q.seed);
         let really = tilt + DVec2::new(off(1), off(2));
         let people: Vec<Person> = q.people.iter().flat_map(|p| body(p)).collect();
+        if q.dome {
+            let (found, scan) = dome::look(tops, eye, tilt, really, &people, q.t, q.seed);
+            let tracks = self.track(&found, q.t);
+            return json!({ "t": q.t, "tracks": tracks, "lean": [0.0, 0.0], "dome": true, "scan": scan });
+        }
         let beams: Vec<Beam> = (0..BEAMS)
             .map(|k| {
                 let d = DVec2::from_angle(-PI + 2.0 * PI * k as f64 / BEAMS as f64);
-                let end = reach(tops, eye, really, d, RANGE_M);
-                let r = person(&people, eye, really, d, end).unwrap_or(end);
+                let end = reach(tops, eye, really.dot(d), d, RANGE_M);
+                let r = person(&people, eye, really.dot(d), d, end).unwrap_or(end);
                 let r = if r < RANGE_M {
                     (r + NOISE_M * noise(q.seed * BEAMS as u64 + k as u64)).clamp(0.0, RANGE_M)
                 } else {
@@ -306,7 +319,13 @@ impl Eyes {
                 let short = r + 0.2;
                 let found = r < RANGE_M - 0.1
                     && [0.0, 3.0 * TILT_SIGMA, -3.0 * TILT_SIGMA].iter().all(|m| {
-                        reach(tops, eye, tilt + d * *m, d, RANGE_M.min(short + STEP_M)) > short
+                        reach(
+                            tops,
+                            eye,
+                            (tilt + d * *m).dot(d),
+                            d,
+                            RANGE_M.min(short + STEP_M),
+                        ) > short
                     });
                 Beam { d, r, found }
             })
