@@ -764,3 +764,10 @@ from RobotNativeEngine's `rne_nav` (everything but its ECS glue).
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT) at your option.
+
+The browser demo's models are other people's: the people are built from
+[MakeHuman](https://static.makehumancommunity.org/)'s data (CC0), the quadruped
+is Unitree's Go2 (BSD 3-Clause, [licence](web/www/robots/LICENSE.unitree)), and
+the floors, walls, light and window view are from
+[Poly Haven](https://polyhaven.com/) (CC0). `web/tools/people.py`, `go2.py` and
+`room.py` build them.
