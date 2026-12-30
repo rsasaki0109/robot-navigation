@@ -78,6 +78,10 @@ pub(crate) struct Look {
     /// That one under the chin of a body facing this way (rad).
     #[serde(default)]
     chin: Option<f64>,
+    /// Not that one but a Mid-360, on the back of a body facing this way,
+    /// so far nose down (rad).
+    #[serde(default)]
+    mid: Option<[f64; 2]>,
 }
 
 pub(crate) struct Person {
@@ -302,7 +306,8 @@ impl Eyes {
         let really = tilt + DVec2::new(off(1), off(2));
         let people: Vec<Person> = q.people.iter().flat_map(|p| body(p)).collect();
         if q.dome {
-            let (found, scan) = dome::look(tops, eye, tilt, really, &people, q.chin, q.t, q.seed);
+            let (found, scan) =
+                dome::look(tops, eye, tilt, really, &people, q.chin, q.mid, q.t, q.seed);
             let tracks = self.track(&found, q.t);
             return json!({ "t": q.t, "tracks": tracks, "lean": [0.0, 0.0], "dome": true, "scan": scan });
         }

@@ -8,7 +8,7 @@
 //! People are the points short of where the building would end the beam,
 //! in heaps as wide as a body.
 
-use std::f64::consts::{FRAC_PI_2, TAU};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::DVec2;
 
@@ -54,6 +54,28 @@ fn under(turn: f64, up: f64, heading: DVec2) -> Option<(DVec2, f64)> {
     (!leg).then(|| (heading.rotate(d), up))
 }
 
+/// A Livox Mid-360 on a Go2's back: ahead of the middle of the body and above
+/// the laser's height there (m), how far down and up it sees (rad).
+const MID_M: [f64; 2] = [0.161, 0.123];
+const MID_UP: [f64; 2] = [-7.0 * PI / 180.0, 52.0 * PI / 180.0];
+/// A tenth of its 200,000 points a second.
+const MID_HZ: f64 = 20_000.0;
+
+/// Its `k`th beam, on a body facing `heading`, `pitch` nose down: never the
+/// same twice, evenly spread.
+fn mid(k: u64, heading: DVec2, pitch: f64) -> (DVec2, f64) {
+    let part = |by: f64| (k as f64 * by).fract();
+    let turn = TAU * part(0.754_877_666_246_692_7);
+    let up = MID_UP[0] + (MID_UP[1] - MID_UP[0]) * part(0.569_840_290_998_053_3);
+    let (x, y, z) = (up.cos() * turn.cos(), up.cos() * turn.sin(), up.sin());
+    let (s, c) = pitch.sin_cos();
+    let flat = DVec2::new(c * x + s * z, y);
+    (
+        heading.rotate(flat.normalize_or(DVec2::X)),
+        (c * z - s * x).atan2(flat.length()),
+    )
+}
+
 /// The people of the scan that ends at `t`, each with how far off they may
 /// be, and its points: `[x, y, z, on a person (0 or 1), ...]`. `tilt` is how
 /// it takes itself to stand (m a metre), `really` how it does; `chin`: which
@@ -66,6 +88,7 @@ pub(crate) fn look(
     really: DVec2,
     people: &[Person],
     chin: Option<f64>,
+    back: Option<[f64; 2]>,
     t: f64,
     seed: u64,
 ) -> (Vec<(DVec2, f64)>, Vec<f64>) {
@@ -75,12 +98,18 @@ pub(crate) fn look(
         at: eye.at + h * CHIN_M,
         z: eye.z + really.dot(h) * CHIN_M,
     });
+    let back = back.map(|[th, pitch]| (DVec2::from_angle(th), pitch));
+    let eye = back.map_or(eye, |(h, _)| Eye {
+        at: eye.at + h * MID_M[0],
+        z: eye.z + MID_M[1] + really.dot(h) * MID_M[0],
+    });
+    let hz = if back.is_some() { MID_HZ } else { POINTS_HZ };
     let over = tops.highest();
-    let n = (POINTS_HZ * SCAN_S) as u64;
+    let n = (hz * SCAN_S) as u64;
     let mut heaps: Vec<Vec<DVec2>> = Vec::new();
     let mut scan = Vec::with_capacity(4 * n as usize);
     for k in 0..n {
-        let s = t - SCAN_S + k as f64 / POINTS_HZ;
+        let s = t - SCAN_S + k as f64 / hz;
         let d = DVec2::from_angle((TAU * TURNS_HZ * s) % TAU);
         let nod = (NODS_HZ * s).rem_euclid(1.0);
         let up = FRAC_PI_2 * (1.0 - (2.0 * nod - 1.0).abs());
@@ -89,6 +118,7 @@ pub(crate) fn look(
             Some(None) => continue,
             None => (d, up),
         };
+        let (d, up) = back.map_or((d, up), |(h, pitch)| mid(seed * n + k, h, pitch));
         // Along the ground: how much it rises, and how far that can be.
         let rise = |lean: DVec2| (up + lean.dot(d).atan()).clamp(-1.55, 1.55).tan();
         let (climbs, thought) = (rise(really), rise(tilt));

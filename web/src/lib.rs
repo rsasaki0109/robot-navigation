@@ -37,7 +37,8 @@
 //!   the beams hit; the answer has only what they show), "seed", "ahead":
 //!   [[x, y, ground]] (where the plan goes next), "dome": true for a laser
 //!   that sees all round and up (`dome.rs`), "chin": the body's heading
-//!   (rad), for that laser where a Go2 has it}`; returns `{"t", "tracks":
+//!   (rad), for that laser where a Go2 has it, or "mid": [heading, nose
+//!   down (rad)] for a Mid-360 on its back}`; returns `{"t", "tracks":
 //!   [[id, x, y, vx, vy, sigma]], "lean": how to lean to see most of
 //!   "ahead", "scan": [x, y, z, 1 on a person, ... per beam]}`.
 //! - On such tracks, a plan has `"people_sigma"` (m, one each) and

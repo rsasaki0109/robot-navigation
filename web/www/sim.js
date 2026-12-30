@@ -243,14 +243,15 @@ const groundAt = (x, y) => (terrain ? terrain(x, y) : 0);
 // How the quadruped knows of people where there are stairs: told ("told"),
 // or by the laser on its body ("laser": held level; "look": it leans its
 // body to see where it is going; "dome": one that sees all round and up;
-// "chin": that one where a Go2 has it, under the chin, facing down). The laser, whom it finds and the tracks
+// "chin": that one where a Go2 has it, under the chin, facing down;
+// "mid": a Mid-360 on its back, 13 degrees nose down). The laser, whom it finds and the tracks
 // are the module's `sense`, in a worker of its own, 10 times a second.
 // So is the round robot's in a scene with `eyes` (it cannot lean).
 let sensed = false;
 const hasEyes = () => $("mode").value === "forecast" && (onGround() || (sensed && !shape.climb && !crawling()));
 const leaner = () => onGround() && $("eyes").value === "look";
 const chinned = () => onGround() && $("eyes").value === "chin";
-const domed = () => chinned() || (onGround() && $("eyes").value === "dome");
+const domed = () => onGround() && ["dome", "chin", "mid"].includes($("eyes").value);
 const eyesOpen = () => hasEyes() && $("eyes").value !== "told";
 const EYE = { hz: 10, leanRate: 1.2, lookM: 5, narrow: 0.1 };
 // Whether it plans on people stepping aside, where they do: as set by hand;
@@ -300,11 +301,11 @@ function openEyes() {
   ahead = null;
   tracks = []; scan = null; lately = []; sensing = 0; scans = 0; scanned = -1; known = new Map();
   lean = [0, 0]; leans = [0, 0];
-  $("eyes").value = ["look", "dome", "chin"].includes(eyesWish) && !onGround() ? "laser" : eyesWish;
+  $("eyes").value = ["look", "dome", "chin", "mid"].includes(eyesWish) && !onGround() ? "laser" : eyesWish;
   const on = eyesOpen();
   $("knows").checked = knowsWish ?? !on;
   $("eyes").disabled = !hasEyes();
-  for (const v of ["look", "dome", "chin"]) $("eyes").querySelector(`[value=${v}]`).disabled = !onGround();
+  for (const v of ["look", "dome", "chin", "mid"]) $("eyes").querySelector(`[value=${v}]`).disabled = !onGround();
   if (!on) return;
   if (!eyeWorker) { eyeWorker = new Worker("worker.js"); eyeWorker.onmessage = eyeMessage; }
   const z = new Array(GW * GH).fill(0);
@@ -341,6 +342,7 @@ function look(at_s) {
       t: at_s, at: [robot.x, robot.y, groundAt(robot.x, robot.y)], slope: Math.abs(slope) < 0.5 ? slope : 0, lean,
       people: people.filter((p) => p.on !== false).map((p) => [p.x, p.y, groundAt(p.x, p.y), p.r, PERSON_TALL, ...stride(p)]),
       seed: scans++, ahead, dome: domed(), chin: chinned() ? robot.th : undefined,
+      mid: $("eyes").value === "mid" ? [robot.th, 13 * Math.PI / 180] : undefined,
     },
   });
 }
@@ -3217,7 +3219,7 @@ for (const [k, s] of Object.entries(SCENES)) {
   $("scene").appendChild(o);
 }
 if (Q.get("mode")) $("mode").value = Q.get("mode");
-eyesWish = ["told", "laser", "look", "dome", "chin"].includes(Q.get("eyes")) ? Q.get("eyes") : EMBED || RECORD ? "told" : "look";
+eyesWish = ["told", "laser", "look", "dome", "chin", "mid"].includes(Q.get("eyes")) ? Q.get("eyes") : EMBED || RECORD ? "told" : "look";
 if (Q.get("st") === "1") $("st").checked = true;
 if (Q.get("cost") === "1") $("cost").checked = true;
 if (Q.has("aside")) knowsWish = Q.get("aside") !== "0";

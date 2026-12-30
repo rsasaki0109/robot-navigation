@@ -34,9 +34,9 @@ if "--dome" in sys.argv:
     SIDES = [("laser", "Laser level", NAV2), ("dome", "3D laser on its back", OURS)]
     SAW, HIT, OF = 93, 124, 200
     WHO = (1187, 315)
-    ROWS = [("Laser level", NAV2, 24), ("Leans back to look", TEXT, 4), ("3D laser on its back", OURS, 5), ("3D laser under its chin, as a Go2", NAV2, 28)]
-    LINES = ["All reached the loft. Simulated: the field of view and points a second", "of Unitree's L1. A Go2 carries its own facing down. Not tried on a real robot."]
-    LINES_TALL = ["All reached the loft. Simulated: the field", "of view and points a second of Unitree's L1.", "A Go2 carries its own facing down."]
+    ROWS = [("Laser level", NAV2, 24), ("Leans back to look", TEXT, 4), ("3D laser on its back", OURS, 5), ("3D laser under its chin, as a Go2", NAV2, 28), ("A Mid-360 added on its back", OURS, 2)]
+    LINES = ["All reached the loft. Simulated: the fields of view", "of Unitree's L1 and Livox's Mid-360. Not tried on a real robot."]
+    LINES_TALL = ["All reached the loft. Simulated: the", "fields of view of Unitree's L1 and", "Livox's Mid-360. Not on a real robot."]
 SEES = SIDES[1][0]
 CARD_S = 6.0
 
@@ -84,7 +84,7 @@ def frames(tall, d):
     c = ImageDraw.Draw(img)
     c.multiline_text((size[0] / 2, 150 if tall else 90), f"Starts that touched\nsomeone, of {OF}" if tall else f"Starts that touched someone, of {OF}", font=font(46), fill=TEXT, anchor="mm", align="center")
     for k, (who, colour, n) in enumerate(ROWS):
-        y = (330 if tall else 210) + k * (110 if tall else 270 // len(ROWS))
+        y = (330 if tall else 210) + k * ((110 if len(ROWS) < 5 else 88) if tall else 270 // len(ROWS))
         c.text((40 if tall else 190, y), who, font=font(32 if tall else 38), fill=colour, anchor="lm")
         c.text((650 if tall else 1040, y), str(n), font=font(60), fill=colour, anchor="mm")
     lines = LINES_TALL if tall else LINES
