@@ -255,11 +255,32 @@ let knowsWish = null;
 let eyesWish = "told"; // as picked; where it cannot lean, "look" is "laser"
 let eyeWorker = null, tracks = [], scan = null, sensing = 0, scans = 0, scanned = -1; // sensing: scans not yet answered
 let lean = [0, 0], leans = [0, 0], eyeRun = 0;
+// On the stairs its laser's plane tilts with it: who comes down is out of it
+// as soon as it has stepped back to let them by, and it set off up again into
+// them. So whom it saw walk it keeps in mind a while (`hold` s; ?mind=0: not),
+// walking on; and someone lost for long (their place unsure by `lost` m) it
+// leaves out: they might be anywhere, and no plan was free of them.
+const MIND = { hold: Number(Q.get("mind") ?? 4), since: 0.5, sure: 0.4, lost: 0.6, same: 0.8, walks: 0.4 };
+let known = new Map(); // id: who, as last seen well
+function remember({ tracks, t }) {
+  if (!MIND.hold || !onGround()) return;
+  const sure = tracks.filter((q) => q[5] < MIND.sure);
+  const by = (k, x, y) => Math.hypot(x - k.x - k.vx * (t - k.t), y - k.y - k.vy * (t - k.t)) < MIND.same;
+  for (const [id, x, y, vx, vy] of sure) {
+    let from = known.get(id)?.from ?? t;
+    // The same person under a new number.
+    for (const [other, k] of known) if (other !== id && !sure.some((q) => q[0] === other) && by(k, x, y)) { from = Math.min(from, k.from); known.delete(other); }
+    known.set(id, { from, t, x, y, vx, vy });
+  }
+  for (const [id, k] of known)
+    if (k.t !== t && (t - k.t > MIND.hold || k.t - k.from < MIND.since || Math.hypot(k.vx, k.vy) < MIND.walks)) known.delete(id);
+}
 function eyeMessage(e) {
   if (e.data.id !== eyeRun) return; // from before a reset
   sensing--;
   if (e.data.blind) { eyesWish = "told"; reset(); return; }
   if (e.data.error) return;
+  remember(e.data);
   tracks = e.data.tracks;
   scan = e.data;
   if (e.data.looked) leans = e.data.lean;
@@ -271,7 +292,7 @@ function openEyes() {
   went = [];
   streams = [];
   ahead = null;
-  tracks = []; scan = null; sensing = 0; scans = 0; scanned = -1;
+  tracks = []; scan = null; sensing = 0; scans = 0; scanned = -1; known = new Map();
   lean = [0, 0]; leans = [0, 0];
   $("eyes").value = eyesWish === "look" && !onGround() ? "laser" : eyesWish;
   const on = eyesOpen();
@@ -1274,7 +1295,13 @@ function meetGoal(tq, x, y) {
 // whoever is there without a track is drawn as unseen.
 function tracked(tt) {
   const age = scan ? tt - scan.t : 0;
-  const on = tracks.map(([id, x, y, vx, vy, sigma]) => ({ id, x: x + vx * age, y: y + vy * age, vx, vy, r: 0.25, sigma }));
+  const on = tracks.filter((q) => !MIND.hold || !onGround() || q[5] < MIND.lost).map(([id, x, y, vx, vy, sigma]) => ({ id, x: x + vx * age, y: y + vy * age, vx, vy, r: 0.25, sigma }));
+  for (const [id, k] of known) {
+    const s = tt - k.t;
+    if (!scan || k.t >= scan.t) continue;
+    const i = on.findIndex((q) => q.id === id), p = { id, x: k.x + k.vx * s, y: k.y + k.vy * s, vx: k.vx, vy: k.vy, r: 0.25, sigma: Math.min(0.3, 0.05 + 0.05 * s) };
+    if (i >= 0) on[i] = p; else on.push(p);
+  }
   for (const p of people) p.unseen = !on.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.6);
   return on;
 }

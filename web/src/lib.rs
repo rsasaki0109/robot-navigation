@@ -571,6 +571,22 @@ fn plan_via(q: &PlanIn, map: &Arc<VoxelGrid>, aim: Option<[f64; 2]>) -> Value {
     }
 }
 
+/// How far ahead the stairs planner looks at people when looking at all of
+/// the forecast is too much, s.
+const SOON_S: f64 = 5.0;
+
+/// Whoever walks `states` is out of the way (far above) after `t_s`.
+fn forget_after(states: &mut Vec<TimedState>, t_s: f64) {
+    states.retain(|s| s.t_s <= t_s);
+    if let Some(last) = states.last().copied() {
+        states.push(TimedState {
+            t_s,
+            position_m: last.position_m + DVec3::Z * 1e6,
+            velocity_mps: DVec3::ZERO,
+        });
+    }
+}
+
 /// A legged robot's plan on the ground: up and down stairs as well as
 /// round people, in space and time.
 fn walk(q: &PlanIn, field: Arc<HeightField>) -> Value {
@@ -611,19 +627,35 @@ fn walk(q: &PlanIn, field: Arc<HeightField>) -> Value {
         max_expansions: q.expansions * 2,
         fallback_risk_weight_s: 50.0,
     };
-    if q.narrow > 0.0 {
-        let strict = TerrainSpaceTimeAstar {
-            fallback_risk_weight_s: 0.0,
-            ..planner
-        };
-        if strict.plan(&problem).is_err() {
+    let strict = TerrainSpaceTimeAstar {
+        fallback_risk_weight_s: 0.0,
+        ..planner
+    };
+    let weight_s = planner.fallback_risk_weight_s;
+    let mut new = strict.plan(&problem);
+    if new.is_err() {
+        if q.narrow > 0.0 {
             let mut people = (*problem.forecast).clone();
             for a in &mut people.agents {
                 a.sigma0_m = a.sigma0_m.min(0.1);
                 a.sigma_growth_mps = a.sigma_growth_mps.min(q.narrow);
             }
             problem.forecast = Arc::new(people);
+            new = planner.plan(&problem);
+        } else {
+            new = planner.plan_least_risk(&problem, weight_s);
         }
+    }
+    // Too much to look at in time, and it would keep to its old plan, through
+    // whoever is now in the way: once more, with people for the next few
+    // seconds only.
+    if new.is_err() && !q.people_sigma.is_empty() {
+        let mut people = (*problem.forecast).clone();
+        for m in people.agents.iter_mut().flat_map(|a| &mut a.modes) {
+            forget_after(&mut m.states, q.t + SOON_S);
+        }
+        problem.forecast = Arc::new(people);
+        new = planner.plan(&problem);
     }
     let kept = TimedTerrainPath {
         points: q
@@ -633,7 +665,18 @@ fn walk(q: &PlanIn, field: Arc<HeightField>) -> Value {
             .collect(),
         times_s: q.kept.iter().map(|k| k[0]).collect(),
     };
-    match planner.plan_on(&problem, kept, planner.fallback_risk_weight_s, q.gain) {
+    // On as before, unless this is quicker by `gain`, as `plan_on` has it.
+    let there = kept
+        .points
+        .last()
+        .is_some_and(|e| e.truncate().distance(problem.goal_m) <= field.resolution_m());
+    let cost = |path| TerrainSpaceTimeAstar::cost_s(&problem, path, weight_s);
+    let plan = match new {
+        Ok(new) if !there || cost(&new) + q.gain < cost(&kept) => Ok(new),
+        Err(e) if !there => Err(e),
+        _ => Ok(kept),
+    };
+    match plan {
         Ok(path) => json!({
             "plan": path
                 .points
