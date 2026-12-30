@@ -99,8 +99,9 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   In five other scenes on its laser, people round, it got there in all of 300
   starts, touching someone in 13, or 5 when told; on two legs again, along a corridor of two-way traffic, live
   too, it touched someone in 3 of 180 starts, and planning round where people
-  are now, in all 180; at a crossroads, live too, in 10 of 240 (the one who turns), and
-  planning round where people are now, in 163, all of them someone met in the corridor
+  are now, in all 180; at a crossroads, live too, in none of 240 (3 of 120 timed so
+  that someone turns right before it, 22 before it stopped betting that they would not), and
+  planning round where people are now, in 155, all of them someone met in the corridor
   beyond; among people recorded in a lab (THÖR), live too, in none of 120, and
   planning round where people are now, in 22
   ([every run](https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt)).

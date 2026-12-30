@@ -1353,8 +1353,11 @@ let walkers = new Map(); // by track, or person: their walking velocities of lat
 // finds: when they may, as `[after s, vx, vy]` each side, soon after the
 // opening starts, at once in it. Just where nobody knows, so they get that
 // much more room (m), too. Not where someone else walked straight on of
-// late, going their way: they follow. Not on the stairs.
-const OPENS = { on: Q.get("opens") !== "0", back: 2.5, wall: 2, deeper: 1.5, along: 1, wide: 0.8, first: 0.5, room: 0.3 };
+// late, going their way: they follow. Not on the stairs. With all that a
+// narrow corridor is safe nowhere, and the least risky plan may be to slip
+// past the corner before they turn: with them near (m), no plan may gamble so
+// much on it, which is less than that they turn one way of three.
+const OPENS = { on: Q.get("opens") !== "0", back: 2.5, wall: 2, deeper: 1.5, along: 1, wide: 0.8, first: 0.5, room: 0.3, gamble: Number(Q.get("gamble") ?? 0.25), near: 2.5 };
 let went = []; // [x, y, way x, way y, when, who] of those seen walking
 const FOLLOWS = { for: 10, near: 0.5, on: 0.8 };
 function mayTurnOff(p) {
@@ -1568,7 +1571,7 @@ function requestPlan() {
   // And when there is none even then, the least risky move, however
   // risky: someone pushed as far off their way as they go walks back into
   // a robot that waits for them.
-  const maxRisk = escape ? 1.0 : 0.5;
+  const maxRisk = escape ? 1.0 : on.some((p) => p.off && Math.hypot(p.x - robot.x, p.y - robot.y) < OPENS.near) && t >= calmUntil ? OPENS.gamble : 0.5;
   escape = false;
   seen = { t: tq, people: shown, maxRisk, sigma, now: !forecastOn, who: [...on, ...(eyes ? [] : people.filter((p) => p.on === false && p.rec && upcoming(p, tq)))] };
   buildSeen();
