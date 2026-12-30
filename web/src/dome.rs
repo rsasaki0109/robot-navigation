@@ -12,7 +12,9 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use glam::DVec2;
 
-use crate::sense::{noise, person, reach, Eye, Person, Tops, BODY_M, NOISE_M, TILT_SIGMA};
+use crate::sense::{
+    noise, person, reach, Eye, Person, Tops, BODY_M, HIP_M, NOISE_M, SHIN_M, TILT_SIGMA,
+};
 
 const POINTS_HZ: f64 = 21_600.0;
 const TURNS_HZ: f64 = 11.0;
@@ -26,18 +28,53 @@ const LEAST: usize = 4;
 const HEAP_M: f64 = 0.45;
 const SIGMA_M: f64 = 0.15;
 
+/// Where a Go2 carries its own (its URDF's `radar_joint`): under the chin,
+/// facing down and 15 degrees ahead. It sees 15 degrees above the level
+/// ahead, up to the level at its sides, and behind not even that; its legs
+/// stand in the way.
+const CHIN_PITCH: f64 = 2.8782;
+const CHIN_M: f64 = 0.289;
+/// Its legs, from the laser (m back, m to a side), and how thick.
+const LEGS: [[f64; 2]; 4] = [[-0.10, 0.14], [-0.10, -0.14], [-0.48, 0.14], [-0.48, -0.14]];
+const LEG_M: f64 = 0.03;
+
+/// A beam of the laser under the chin, `turn` and `up` from its own level,
+/// on a body facing `heading`: its way along the ground, and how far up it
+/// goes. `None`: into a leg.
+fn under(turn: f64, up: f64, heading: DVec2) -> Option<(DVec2, f64)> {
+    let (x, y, z) = (up.cos() * turn.cos(), up.cos() * turn.sin(), up.sin());
+    let (s, c) = CHIN_PITCH.sin_cos();
+    let flat = DVec2::new(c * x + s * z, y);
+    let up = (c * z - s * x).atan2(flat.length());
+    let d = flat.normalize_or(DVec2::X);
+    let leg = LEGS.iter().map(|l| DVec2::from_array(*l)).any(|l| {
+        // Down past the feet before it is there: not in the way.
+        l.dot(d) > 0.0 && l.perp_dot(d).abs() < LEG_M && up.tan() * l.dot(d) > -0.3
+    });
+    (!leg).then(|| (heading.rotate(d), up))
+}
+
 /// The people of the scan that ends at `t`, each with how far off they may
 /// be, and its points: `[x, y, z, on a person (0 or 1), ...]`. `tilt` is how
-/// it takes itself to stand (m a metre), `really` how it does.
+/// it takes itself to stand (m a metre), `really` how it does; `chin`: which
+/// way the body faces, if the laser is under its chin, not on its back.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn look(
     tops: &Tops,
     eye: Eye,
     tilt: DVec2,
     really: DVec2,
     people: &[Person],
+    chin: Option<f64>,
     t: f64,
     seed: u64,
 ) -> (Vec<(DVec2, f64)>, Vec<f64>) {
+    let heading = chin.map(DVec2::from_angle);
+    // Out in front of the middle of the body, and as much higher uphill.
+    let eye = heading.map_or(eye, |h| Eye {
+        at: eye.at + h * CHIN_M,
+        z: eye.z + really.dot(h) * CHIN_M,
+    });
     let over = tops.highest();
     let n = (POINTS_HZ * SCAN_S) as u64;
     let mut heaps: Vec<Vec<DVec2>> = Vec::new();
@@ -47,8 +84,13 @@ pub(crate) fn look(
         let d = DVec2::from_angle((TAU * TURNS_HZ * s) % TAU);
         let nod = (NODS_HZ * s).rem_euclid(1.0);
         let up = FRAC_PI_2 * (1.0 - (2.0 * nod - 1.0).abs());
+        let (d, up) = match heading.map(|h| under((TAU * TURNS_HZ * s) % TAU, up, h)) {
+            Some(Some(beam)) => beam,
+            Some(None) => continue,
+            None => (d, up),
+        };
         // Along the ground: how much it rises, and how far that can be.
-        let rise = |lean: DVec2| (up + lean.dot(d).atan()).min(1.55).tan();
+        let rise = |lean: DVec2| (up + lean.dot(d).atan()).clamp(-1.55, 1.55).tan();
         let (climbs, thought) = (rise(really), rise(tilt));
         let far = RANGE_M / climbs.hypot(1.0);
         // Over everything there is, nothing more ends it.
@@ -79,6 +121,14 @@ pub(crate) fn look(
         let z = eye.z + climbs * r;
         scan.extend([cm(p.x), cm(p.y), cm(z), f64::from(u8::from(found))]);
         if found {
+            // What it met is the near side of a body, or below the hip of a
+            // leg: the middle of them is further on.
+            let on = if z - tops.at(p).unwrap_or(0.0) < HIP_M {
+                SHIN_M
+            } else {
+                0.8 * BODY_M
+            };
+            let p = p + d * on;
             match heaps
                 .iter_mut()
                 .find(|h| (h.iter().sum::<DVec2>() / h.len() as f64).distance(p) < HEAP_M)
@@ -91,12 +141,7 @@ pub(crate) fn look(
     heaps.retain(|h| h.len() >= LEAST);
     let found = heaps
         .iter()
-        .map(|h| {
-            // The near side of a body: its middle is further on.
-            let mean = h.iter().sum::<DVec2>() / h.len() as f64;
-            let away = (mean - eye.at).normalize_or_zero();
-            (mean + away * 0.8 * BODY_M, SIGMA_M)
-        })
+        .map(|h| (h.iter().sum::<DVec2>() / h.len() as f64, SIGMA_M))
         .collect();
     (found, scan)
 }

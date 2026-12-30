@@ -27,9 +27,9 @@ const LASER_M: f64 = 0.3;
 pub(crate) const BODY_M: f64 = 0.25;
 pub(crate) const SIGMA_M: f64 = 0.1;
 /// A leg: its radius, how far to a side it is and how high it goes (m).
-const SHIN_M: f64 = 0.06;
+pub(crate) const SHIN_M: f64 = 0.06;
 const APART_M: f64 = 0.1;
-const HIP_M: f64 = 0.8;
+pub(crate) const HIP_M: f64 = 0.8;
 /// How far off the robot's sense of its tilt is, a scan (0.5 degrees).
 pub(crate) const TILT_SIGMA: f64 = 0.009;
 /// The most the body leans to look (m a metre: 22 degrees).
@@ -54,7 +54,7 @@ impl Tops {
         self.z.iter().copied().fold(0.0, f64::max)
     }
 
-    fn at(&self, p: DVec2) -> Option<f64> {
+    pub(crate) fn at(&self, p: DVec2) -> Option<f64> {
         let (i, j) = ((p.x / self.cell).floor(), (p.y / self.cell).floor());
         (i >= 0.0 && j >= 0.0 && i < self.width as f64 && j < self.height as f64)
             .then(|| self.z[j as usize * self.width + i as usize])
@@ -75,6 +75,9 @@ pub(crate) struct Look {
     /// By a laser that sees all round and up (`dome`), not one plane.
     #[serde(default)]
     dome: bool,
+    /// That one under the chin of a body facing this way (rad).
+    #[serde(default)]
+    chin: Option<f64>,
 }
 
 pub(crate) struct Person {
@@ -299,7 +302,7 @@ impl Eyes {
         let really = tilt + DVec2::new(off(1), off(2));
         let people: Vec<Person> = q.people.iter().flat_map(|p| body(p)).collect();
         if q.dome {
-            let (found, scan) = dome::look(tops, eye, tilt, really, &people, q.t, q.seed);
+            let (found, scan) = dome::look(tops, eye, tilt, really, &people, q.chin, q.t, q.seed);
             let tracks = self.track(&found, q.t);
             return json!({ "t": q.t, "tracks": tracks, "lean": [0.0, 0.0], "dome": true, "scan": scan });
         }

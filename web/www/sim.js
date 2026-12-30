@@ -242,13 +242,15 @@ const groundAt = (x, y) => (terrain ? terrain(x, y) : 0);
 
 // How the quadruped knows of people where there are stairs: told ("told"),
 // or by the laser on its body ("laser": held level; "look": it leans its
-// body to see where it is going; "dome": one that sees all round and up). The laser, whom it finds and the tracks
+// body to see where it is going; "dome": one that sees all round and up;
+// "chin": that one where a Go2 has it, under the chin, facing down). The laser, whom it finds and the tracks
 // are the module's `sense`, in a worker of its own, 10 times a second.
 // So is the round robot's in a scene with `eyes` (it cannot lean).
 let sensed = false;
 const hasEyes = () => $("mode").value === "forecast" && (onGround() || (sensed && !shape.climb && !crawling()));
 const leaner = () => onGround() && $("eyes").value === "look";
-const domed = () => onGround() && $("eyes").value === "dome";
+const chinned = () => onGround() && $("eyes").value === "chin";
+const domed = () => chinned() || (onGround() && $("eyes").value === "dome");
 const eyesOpen = () => hasEyes() && $("eyes").value !== "told";
 const EYE = { hz: 10, leanRate: 1.2, lookM: 5, narrow: 0.1 };
 // Whether it plans on people stepping aside, where they do: as set by hand;
@@ -287,7 +289,7 @@ function eyeMessage(e) {
   remember(e.data);
   tracks = e.data.tracks;
   scan = e.data;
-  if (e.data.looked) leans = e.data.lean;
+  if (e.data.looked && !chinned()) leans = e.data.lean;
 }
 // What the laser can hit, and nothing seen yet.
 function openEyes() {
@@ -298,11 +300,11 @@ function openEyes() {
   ahead = null;
   tracks = []; scan = null; lately = []; sensing = 0; scans = 0; scanned = -1; known = new Map();
   lean = [0, 0]; leans = [0, 0];
-  $("eyes").value = ["look", "dome"].includes(eyesWish) && !onGround() ? "laser" : eyesWish;
+  $("eyes").value = ["look", "dome", "chin"].includes(eyesWish) && !onGround() ? "laser" : eyesWish;
   const on = eyesOpen();
   $("knows").checked = knowsWish ?? !on;
   $("eyes").disabled = !hasEyes();
-  for (const v of ["look", "dome"]) $("eyes").querySelector(`[value=${v}]`).disabled = !onGround();
+  for (const v of ["look", "dome", "chin"]) $("eyes").querySelector(`[value=${v}]`).disabled = !onGround();
   if (!on) return;
   if (!eyeWorker) { eyeWorker = new Worker("worker.js"); eyeWorker.onmessage = eyeMessage; }
   const z = new Array(GW * GH).fill(0);
@@ -338,12 +340,18 @@ function look(at_s) {
     body: {
       t: at_s, at: [robot.x, robot.y, groundAt(robot.x, robot.y)], slope: Math.abs(slope) < 0.5 ? slope : 0, lean,
       people: people.filter((p) => p.on !== false).map((p) => [p.x, p.y, groundAt(p.x, p.y), p.r, PERSON_TALL, ...stride(p)]),
-      seed: scans++, ahead, dome: domed(),
+      seed: scans++, ahead, dome: domed(), chin: chinned() ? robot.th : undefined,
     },
   });
 }
 function stepEyes(dt) {
   if (!eyesOpen()) return;
+  if (chinned()) {
+    // And with its front up, when the ground ahead of it is higher.
+    const c = Math.cos(robot.th), s = Math.sin(robot.th), g = groundAt(robot.x, robot.y);
+    const up = [1, 2, 3].some((d) => groundAt(robot.x + c * d, robot.y + s * d) > g + 0.1);
+    leans = up ? [0.4 * c, 0.4 * s] : [0, 0];
+  }
   const dx = leans[0] - lean[0], dy = leans[1] - lean[1], d = Math.hypot(dx, dy), k = d > EYE.leanRate * dt ? (EYE.leanRate * dt) / d : 1;
   lean = [lean[0] + dx * k, lean[1] + dy * k];
   if (sensing || t - scanned < 1 / EYE.hz - 1e-6) return;
@@ -1804,6 +1812,15 @@ function stepRobot(dt) {
   let want = robot.th;
   if (shape.outline && plan.facing && plan.facing[i] != null) want = plan.facing[i];
   else if (moved > 0.3 * dt) want = Math.atan2(y - robot.y, x - robot.x);
+  if (chinned()) {
+    // Under its chin the laser sees little but ahead: it walks facing
+    // whoever is near.
+    let near = 3.5;
+    for (const p of tracked(t)) {
+      const d = Math.hypot(p.x - robot.x, p.y - robot.y);
+      if (d < near) { near = d; want = Math.atan2(p.y - robot.y, p.x - robot.x); }
+    }
+  }
   const err = Math.atan2(Math.sin(want - robot.th), Math.cos(want - robot.th));
   robot.th += Math.max(-6 * dt, Math.min(6 * dt, err));
   robot.x = x; robot.y = y; robot.z = onGround() && !walk(seen) ? groundAt(x, y) : z;
@@ -3200,7 +3217,7 @@ for (const [k, s] of Object.entries(SCENES)) {
   $("scene").appendChild(o);
 }
 if (Q.get("mode")) $("mode").value = Q.get("mode");
-eyesWish = ["told", "laser", "look", "dome"].includes(Q.get("eyes")) ? Q.get("eyes") : EMBED || RECORD ? "told" : "look";
+eyesWish = ["told", "laser", "look", "dome", "chin"].includes(Q.get("eyes")) ? Q.get("eyes") : EMBED || RECORD ? "told" : "look";
 if (Q.get("st") === "1") $("st").checked = true;
 if (Q.get("cost") === "1") $("cost").checked = true;
 if (Q.has("aside")) knowsWish = Q.get("aside") !== "0";

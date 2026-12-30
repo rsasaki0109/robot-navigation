@@ -25,7 +25,7 @@ six robots too. The details, and where this is not ahead, are
 **[▶ Try it live in your browser](https://rsasaki0109.github.io/robot-navigation/)** ([日本語](https://rsasaki0109.github.io/robot-navigation/ja.html))
 · [27 s video: the real Nav2 at the stairs](https://rsasaki0109.github.io/robot-navigation/stairs.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/stairs_vertical.mp4))
 · [19 s: leaning back to look up the stairs](https://rsasaki0109.github.io/robot-navigation/look.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/look_vertical.mp4))
-· [20 s: a 3D laser at the stairs, beside a level one](https://rsasaki0109.github.io/robot-navigation/dome.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/dome_vertical.mp4))
+· [20 s: a 3D laser on the back at the stairs, beside a level one](https://rsasaki0109.github.io/robot-navigation/dome.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/dome_vertical.mp4))
 · [32 s: through a corridor of two-way traffic, on its own laser](https://rsasaki0109.github.io/robot-navigation/flow.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/flow_vertical.mp4))
 · [21 s: over a crossroads and past someone coming, on its own laser](https://rsasaki0109.github.io/robot-navigation/turn.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/turn_vertical.mp4))
 · [58 s video: six pains of Nav2, and without them](https://rsasaki0109.github.io/robot-navigation/pains.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/pains_vertical.mp4))
@@ -94,9 +94,10 @@ Built on [robot-foresight](https://github.com/rsasaki0109/robot-foresight).
   safe way, it touched someone in 2 of 100 other starts, not 12. People are
   round bodies to the laser there; in the live demo, in your browser, they are
   two walking legs, harder to see: none of the same 100, 5 of 200 more, and 11 of
-  the 100 held level (27 before it kept in mind who had gone out of its sight). With a 3D laser instead, all round
-  and up (the field of view and points a second of Unitree's L1), it need not lean: 2 of 200 further starts, looking
-  up 4, level 24. It plans the stairs in 34 ms on average,
+  the 100 held level (27 before it kept in mind who had gone out of its sight). With a 3D laser on its back instead, all round
+  and up (the field of view and points a second of Unitree's L1), it need not lean: 5 of 200 further starts, looking
+  up 4, level 24. Under the chin and facing down, where a Go2 has it, that laser sees too little up the stairs: 65,
+  and 28 when it walks facing whoever is near and lifts its front there. It plans the stairs in 34 ms on average,
   148 before; on a machine four times slower, simulated, it touched someone in 3 of
   100 starts, 50 before. In its lobby of six people, on nothing but its laser too, someone was touched in 6 of 300 starts, none of 100 when told
   where they are, and 84 of 100 planning round where they are now, as a costmap does
