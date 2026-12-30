@@ -89,3 +89,15 @@ button[aria-pressed="true"] { background: var(--accent); border-color: var(--acc
 .real { margin: 8px 0 10px; }
 .real video { display: block; width: 100%; max-width: 960px; border-radius: 8px; background: #000; }
 .real figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 4px; max-width: 960px; }
+.counts { overflow-x: auto; }
+.counts table { border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.counts th, .counts td { padding: 5px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; font-weight: 400; }
+.counts thead th { color: var(--muted); font-size: 0.8rem; }
+.counts th[scope="row"], .counts thead th[rowspan] { text-align: left; }
+.counts thead th[colspan] { text-align: center; }
+.counts td:nth-child(even) { border-left: 1px solid var(--line); }
+@media (max-width: 700px) {
+  .counts table { font-size: 0.8rem; }
+  .counts th, .counts td { padding: 5px; }
+  .counts th[scope="row"] { white-space: normal; min-width: 7em; }
+}

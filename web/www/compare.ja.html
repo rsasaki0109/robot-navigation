@@ -143,6 +143,41 @@
     <div class="card"><h3>人が道を空けてくれると知っていること</h3><p>左右とも人の位置を教わり、同じ市場の人混みを予測します。左だけが、人がよけてくれることと、それぞれをどれだけ押しのけたかを知っています。記録の35通りの時点から計40回走らせると、左は誰にも触れず平均13.3秒、右は2回、2 mm だけ人をかすめて平均15.4秒でした。右のほうが早かったのは1回です。ただし当てにするのは危険です。4人に1人がよけずに歩き続けると、よけると教わったロボットは40回中14回、人に触れました。ここでは人は左の想定どおりによけます。記録そのものを使った robot-autonomy の評価では、この効果は見られませんでした。計画が遅れると左右とも弱くなります。もっと混んでいた以前の版の場面で、どの計画も0.5秒遅らせると、ランダムなゴールへの10ラウンドで左は8ラウンド、右は7ラウンドで人に触れました。そこで、計画が遅れて届く時（平均0.05秒より遅い時）は、人に5 cm より近づく一歩は踏み出さず、新しい計画を待ちます（Nav2 の collision_monitor がロボットを止めるのと同じ考え方です）。これで10ラウンドとも左右どちらも誰にも触れず、左は平均15.6秒、右は19.8秒でした。同じ以前の版を遅いヘッドレスのブラウザでそのまま動かすと、既定のゴールへの4回ずつで左右とも誰にも触れませんでしたが、左の速さの差はなくなりました（どちらも約20秒）。</p><button data-scene="crowdbot-aside">見る: 知る／知らない</button></div>
   </div>
 
+<!-- counts: web/tools/scenes_table.py -->
+  <h2 id="counts">全場面の数え直し</h2>
+  <p>2026年12月30日に、人の歩き出しを 0.1 秒ずつずらして各場面を 20 回ずつ走らせました。ずれは全部で 2 秒以内なので、同じ場面の 20 回は互いによく似ています。左右とも同じプランナーで、人の位置は教えてあり、計画は 0.1 秒遅れて届きます。上のカードの数字は各場面を作った時のもので、ずらし方が違うものもあり、ここの数字とは一部異なります。「間を通った」は、立ち話や行列の間を通り抜けた回数です。4台のロボットの場面では、ほかのロボットとの接触も数えています。時間は、着いた回の中央値です。シミュレーションであり、右側は Nav2 そのものではありません。</p>
+  <div class="counts"><table>
+    <thead><tr><th rowspan="2" scope="col">場面</th><th colspan="2" scope="colgroup">人に触れた</th><th colspan="2" scope="colgroup">間を通った</th><th colspan="2" scope="colgroup">時間</th></tr>
+      <tr><th scope="col">これから</th><th scope="col">今</th><th scope="col">これから</th><th scope="col">今</th><th scope="col">これから</th><th scope="col">今</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">歩いている人に会いに行く</th><td>0</td><td>18</td><td></td><td></td><td>10.8 秒</td><td>11.2 秒</td></tr>
+      <tr><th scope="row">どちらへ曲がるか分からない人</th><td>0</td><td>20</td><td></td><td></td><td>12.5 秒</td><td>13.2 秒</td></tr>
+      <tr><th scope="row">後ろから急いで来る人</th><td>3</td><td>20</td><td></td><td></td><td>12.9 秒</td><td>12.2 秒</td></tr>
+      <tr><th scope="row">急に走り出す子ども</th><td>0</td><td>3</td><td></td><td></td><td>12.9 秒</td><td>12.0 秒</td></tr>
+      <tr><th scope="row">立ち話の輪</th><td>0</td><td>5</td><td>0</td><td>20</td><td>14.3 秒</td><td>12.7 秒</td></tr>
+      <tr><th scope="row">通路をはさんで立ち話</th><td>0</td><td>0</td><td>0</td><td>20</td><td>15.4 秒</td><td>12.1 秒</td></tr>
+      <tr><th scope="row">カウンターの行列</th><td>0</td><td>0</td><td>0</td><td>20</td><td>14.1 秒</td><td>12.1 秒</td></tr>
+      <tr><th scope="row">狭いドア（人が止まる）</th><td>0</td><td>0</td><td></td><td></td><td>12.7 秒</td><td>12.6 秒</td></tr>
+      <tr><th scope="row">時間で開く自動ドア</th><td>0</td><td>8</td><td></td><td></td><td>14.9 秒</td><td>15.9 秒</td></tr>
+      <tr><th scope="row">ドアを通る車いすの人</th><td>0</td><td>20</td><td></td><td></td><td>12.9 秒</td><td>14.0 秒</td></tr>
+      <tr><th scope="row">エレベーターから降りる人</th><td>0</td><td>20</td><td></td><td></td><td>11.4 秒</td><td>11.8 秒</td></tr>
+      <tr><th scope="row">横にドアのある廊下</th><td>0</td><td>9</td><td></td><td></td><td>12.3 秒</td><td>12.3 秒</td></tr>
+      <tr><th scope="row">柱のあるロビー</th><td>0</td><td>20</td><td></td><td></td><td>16.6 秒</td><td>17.4 秒</td></tr>
+      <tr><th scope="row">狭い廊下（人が止まる）</th><td>0</td><td>0</td><td></td><td></td><td>19.1 秒</td><td>着かず</td></tr>
+      <tr><th scope="row">対面通行の廊下</th><td>0</td><td>20</td><td></td><td></td><td>20.9 秒</td><td>24.3 秒</td></tr>
+      <tr><th scope="row">人通りの切れ目で渡る</th><td>0</td><td>18</td><td></td><td></td><td>13.4 秒</td><td>14.1 秒</td></tr>
+      <tr><th scope="row">大きな荷物を運ぶ人</th><td>0</td><td>20</td><td></td><td></td><td>15.6 秒</td><td>14.2 秒</td></tr>
+      <tr><th scope="row">見えないドアの陰</th><td>0</td><td>0</td><td></td><td></td><td>15.0 秒</td><td>12.6 秒</td></tr>
+      <tr><th scope="row">見えない曲がり角</th><td>0</td><td>9</td><td></td><td></td><td>12.6 秒</td><td>12.2 秒</td></tr>
+      <tr><th scope="row">4台のロボットと1つのドア</th><td>0</td><td>20</td><td></td><td></td><td>16.6 秒</td><td>19.3 秒</td></tr>
+      <tr><th scope="row">階段と中2階（四足ロボット）</th><td>0</td><td>0</td><td></td><td></td><td>15.4 秒</td><td>着かず</td></tr>
+      <tr><th scope="row">低いテーブルの下（四足ロボット）</th><td>0</td><td>1</td><td></td><td></td><td>13.6 秒</td><td>15.2 秒</td></tr>
+      <tr><th scope="row">THÖR の実験室（記録された人）</th><td>0</td><td>19</td><td></td><td></td><td>10.0 秒</td><td>10.7 秒</td></tr>
+      <tr><th scope="row">CrowdBot のクリスマス市（記録された人）</th><td>0</td><td>0</td><td></td><td></td><td>13.6 秒</td><td>14.4 秒</td></tr>
+    </tbody>
+  </table></div>
+<!-- /counts -->
+
   <h2 id="real-nav2">本物の Nav2 との比較</h2>
   <p>このページの右側は、コストマップの見え方を与えた私たちのプランナーで、Nav2 ではありません。本物の Nav2（ROS 2 Jazzy）は <a href="https://github.com/rsasaki0109/robot-autonomy">robot-autonomy</a> で測っています。THÖR に記録された197の人混みの中で部屋を横切る試行では、DWB を使った本物の Nav2 は54回衝突しました。時空間プランナーは、自前のシミュレーションのレーザーとトラッカーだけで人を見て、3回でした。Nav2 自身の TurtleBot3 Gazebo シミュレーションで、決して道を譲らない人の中を走らせた結果はまちまちです。それぞれ6回の走行で、brain の方が多くのゴールに着き、人に触れていた時間も合計で短かったものの、接触した区間の数はほぼ同じでした（11対10）。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_people_compare.txt">ログ</a>には Nav2 の方が良かった所も載せています。</p>
   <figure class="real">

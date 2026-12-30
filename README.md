@@ -29,7 +29,7 @@ six robots too. The details, and where this is not ahead, are
 · [21 s: over a crossroads and past someone coming, on its own laser](https://rsasaki0109.github.io/robot-navigation/turn.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/turn_vertical.mp4))
 · [58 s video: six pains of Nav2, and without them](https://rsasaki0109.github.io/robot-navigation/pains.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/pains_vertical.mp4))
 · [Side by side with a costmap](https://rsasaki0109.github.io/robot-navigation/compare.html)
-· [71 s video: what a flat costmap cannot plan](https://rsasaki0109.github.io/robot-navigation/beyond_flat.mp4)
+· [47 s video: what a flat costmap cannot plan](https://rsasaki0109.github.io/robot-navigation/beyond_flat.mp4)
 · [30 s video: pushed by people, Nav2 loses its place](https://rsasaki0109.github.io/robot-navigation/pushed.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/pushed_vertical.mp4))
 · [32 s video: set down anywhere, does it know where it is?](https://rsasaki0109.github.io/robot-navigation/located.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/located_vertical.mp4))
 · [29 s video: six different robots, told only the map and their size](https://rsasaki0109.github.io/robot-navigation/six.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/six_vertical.mp4))
@@ -176,28 +176,24 @@ An 84 s video of it: [docs/media/compare.mp4](docs/media/compare.mp4).
 <p align="center"><img src="docs/media/compare.jpg" width="100%" alt="Two views of the same lobby at 11.8 s. Left, planning on where people will be: each person's forecast is a red tube leaning along their way and widening, the blue plan rises between them; 0 contacts. Right, planning on where people are now: each person is an upright pillar with costmap discs on the floor, the plan goes past where they stand; 4 contacts."></p>
 
 **From behind the robot, at eye height:** the demo's *Follow robot* button
-(or `?view=follow`). A 100 s video, opening with real Nav2 (ROS 2 Jazzy)
+(or `?view=follow`). A 64 s video, opening with real Nav2 (ROS 2 Jazzy)
 hit on one recorded THÖR crossing where this planner on its own laser is
 not, then the same comparison from there:
-[docs/media/follow.mp4](docs/media/follow.mp4), or an upright 47 s cut for
+[docs/media/follow.mp4](docs/media/follow.mp4), or upright for
 phones: [docs/media/follow_vertical.mp4](docs/media/follow_vertical.mp4). What a flat costmap
-cannot plan, in 71 s (stairs to a loft, four robots through one door, crouching
+cannot plan, in 47 s (stairs to a loft, four robots through one door, crouching
 under low tables):
-[beyond_flat.mp4](https://rsasaki0109.github.io/robot-navigation/beyond_flat.mp4). In the lobby the forecast
-arrives in 16.6 s with 0 contacts, the costmap view in 24.5 s with 3; in the
-corridor the costmap view meets a person head-on and is still waiting at
-30 s, while the forecast takes the side passage and arrives in 20.2 s. One
-run each, chosen because they differ: in the same setting the crossing and
-door scenes are about even (12.2 vs 12.5 s, 12.9 vs 13.4 s, no contacts),
-on THÖR (the scene as it then was) neither touches anyone, and in the CrowdBot market (denser then), where the
-forecast planner knows how people step aside, it arrives in 15.5 s with 0
-contacts and the costmap view in 18.4 s with 2 (over 10 rounds to random
-goals: the forecast 0 contacts and 12.6 s on average, the costmap view
-contacts in 1 round and 16.2 s). The video is recorded with `?record`,
+[beyond_flat.mp4](https://rsasaki0109.github.io/robot-navigation/beyond_flat.mp4). Of 20 timings
+of the people each, both sides told where they are: in the lobby the forecast
+touched no one (16.6 s, median) and the costmap view someone in all 20 (17.4 s);
+in the corridor the costmap view meets a person head-on and never got there,
+the forecast always (19.1 s). In the market neither touched anyone (13.6 s and
+14.4 s), nor in the door scene, where the two are about even (12.7 s and 12.6 s).
+[Every scene's counts](https://rsasaki0109.github.io/robot-navigation/compare.html#counts). The video is recorded with `?record`,
 which steps the sim 1/30 s at a time and waits
 for each plan, so planning time does not show in it.
 
-<p align="center"><img src="docs/media/follow.jpg" width="100%" alt="The lobby at 15 s from behind each robot at eye height. Left, planning on where people will be: the robot nears the goal past a person, 0 contacts. Right, planning on where people are now: the robot is between pillars behind a person, 2 contacts."></p>
+<p align="center"><img src="docs/media/follow.jpg" width="100%" alt="The lobby from behind each robot at eye height, the same people on both sides. Left, planning on where people will be: 0 contacts. Right, planning on where people are now: 1 contact."></p>
 
 Every scene below is a real place, reconstructed from public photographs
 with 3D Gaussian Splatting or scanned (HM3D), and turned into a planning

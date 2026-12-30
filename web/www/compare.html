@@ -142,6 +142,41 @@
     <div class="card"><h3>Knowing that people make room</h3><p>Both sides forecast the same market crowd, and are told where people are; only the left is told they step aside for it, and how far it has pushed each. In 40 runs, from 35 moments of the recording, the left touched nobody and took 13.3 s on average; the right brushed someone in 2, by 2 mm, took 15.4 s, and was the sooner one in 1. It is a risk to count on: with a quarter of the people walking on regardless, a robot told this touched someone in 14 of 40 runs. People here step aside exactly as the left assumes; on the recordings themselves, robot-autonomy found no gain from it. Plans that come late hurt both sides: in an earlier, denser version of the scene, with every plan held 0.5 s, over 10 rounds to random goals the left touched someone in 8 and the right in 7. So when plans come late (over 0.05 s on average), a robot does not take a step that brings it within 5 cm of someone, and waits for a newer plan, as Nav2's collision_monitor stops a robot. With it, neither touched anyone in those 10 rounds, the left in 15.6 s on average and the right in 19.8 s. Run live on a slow headless browser, in that version too, 4 runs each to the default goal, neither touched anyone, but the left lost its lead: about 20 s each.</p><button data-scene="crowdbot-aside">Show: knows or not</button></div>
   </div>
 
+<!-- counts: web/tools/scenes_table.py -->
+  <h2 id="counts">Every scene, counted again</h2>
+  <p>Each scene 20 times on 30 December 2026, the people 0.1 s further on their ways each time, so within 2 s of each other: runs of one scene are much alike. Both sides are the same planner, told where people are, with plans that arrive 0.1 s late. The counts on the cards above are from when each scene was made, some with other timings, so they differ here and there. “Through” is a run that went between people talking or queueing. With four robots, touching another robot counts too. Times are medians of the runs that got there. In simulation; the right is not Nav2 itself.</p>
+  <div class="counts"><table>
+    <thead><tr><th rowspan="2" scope="col">Scene</th><th colspan="2" scope="colgroup">Touched someone</th><th colspan="2" scope="colgroup">Through</th><th colspan="2" scope="colgroup">Time</th></tr>
+      <tr><th scope="col">will be</th><th scope="col">are now</th><th scope="col">will be</th><th scope="col">are now</th><th scope="col">will be</th><th scope="col">are now</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Meet someone walking</th><td>0</td><td>18</td><td></td><td></td><td>10.8 s</td><td>11.2 s</td></tr>
+      <tr><th scope="row">Which way will they turn?</th><td>0</td><td>20</td><td></td><td></td><td>12.5 s</td><td>13.2 s</td></tr>
+      <tr><th scope="row">Someone in a hurry behind</th><td>3</td><td>20</td><td></td><td></td><td>12.9 s</td><td>12.2 s</td></tr>
+      <tr><th scope="row">A child who may run</th><td>0</td><td>3</td><td></td><td></td><td>12.9 s</td><td>12.0 s</td></tr>
+      <tr><th scope="row">People talking in groups</th><td>0</td><td>5</td><td>0</td><td>20</td><td>14.3 s</td><td>12.7 s</td></tr>
+      <tr><th scope="row">A pair talking across the way</th><td>0</td><td>0</td><td>0</td><td>20</td><td>15.4 s</td><td>12.1 s</td></tr>
+      <tr><th scope="row">A queue at a counter</th><td>0</td><td>0</td><td>0</td><td>20</td><td>14.1 s</td><td>12.1 s</td></tr>
+      <tr><th scope="row">Narrow door (people stop)</th><td>0</td><td>0</td><td></td><td></td><td>12.7 s</td><td>12.6 s</td></tr>
+      <tr><th scope="row">A door on a timer</th><td>0</td><td>8</td><td></td><td></td><td>14.9 s</td><td>15.9 s</td></tr>
+      <tr><th scope="row">A wheelchair user at a door</th><td>0</td><td>20</td><td></td><td></td><td>12.9 s</td><td>14.0 s</td></tr>
+      <tr><th scope="row">People getting out of a lift</th><td>0</td><td>20</td><td></td><td></td><td>11.4 s</td><td>11.8 s</td></tr>
+      <tr><th scope="row">Corridor with side doors</th><td>0</td><td>9</td><td></td><td></td><td>12.3 s</td><td>12.3 s</td></tr>
+      <tr><th scope="row">Lobby with pillars</th><td>0</td><td>20</td><td></td><td></td><td>16.6 s</td><td>17.4 s</td></tr>
+      <tr><th scope="row">Narrow corridor (people stop)</th><td>0</td><td>0</td><td></td><td></td><td>19.1 s</td><td>never there</td></tr>
+      <tr><th scope="row">Two-way foot traffic</th><td>0</td><td>20</td><td></td><td></td><td>20.9 s</td><td>24.3 s</td></tr>
+      <tr><th scope="row">Crossing a busy walkway</th><td>0</td><td>18</td><td></td><td></td><td>13.4 s</td><td>14.1 s</td></tr>
+      <tr><th scope="row">Someone carrying a wide load</th><td>0</td><td>20</td><td></td><td></td><td>15.6 s</td><td>14.2 s</td></tr>
+      <tr><th scope="row">Blind doorways</th><td>0</td><td>0</td><td></td><td></td><td>15.0 s</td><td>12.6 s</td></tr>
+      <tr><th scope="row">Blind corners</th><td>0</td><td>9</td><td></td><td></td><td>12.6 s</td><td>12.2 s</td></tr>
+      <tr><th scope="row">Four robots, one door</th><td>0</td><td>20</td><td></td><td></td><td>16.6 s</td><td>19.3 s</td></tr>
+      <tr><th scope="row">Stairs to a loft (quadruped)</th><td>0</td><td>0</td><td></td><td></td><td>15.4 s</td><td>never there</td></tr>
+      <tr><th scope="row">Under the low tables (quadruped)</th><td>0</td><td>1</td><td></td><td></td><td>13.6 s</td><td>15.2 s</td></tr>
+      <tr><th scope="row">THÖR lab (recorded people)</th><td>0</td><td>19</td><td></td><td></td><td>10.0 s</td><td>10.7 s</td></tr>
+      <tr><th scope="row">CrowdBot Christmas market (recorded people)</th><td>0</td><td>0</td><td></td><td></td><td>13.6 s</td><td>14.4 s</td></tr>
+    </tbody>
+  </table></div>
+<!-- /counts -->
+
   <h2 id="real-nav2">Against real Nav2</h2>
   <p>The right-hand side here is our planner given a costmap's view, not Nav2. Real Nav2 (ROS 2 Jazzy) is measured in <a href="https://github.com/rsasaki0109/robot-autonomy">robot-autonomy</a>. Crossing a room through 197 crowds recorded in THÖR, real Nav2 with DWB collides in 54 crossings. The space-time planner collides in 3, seeing people only through its own simulated laser and tracker. In Nav2's own TurtleBot3 Gazebo simulation, among people who never step aside, the results are mixed: over six runs each, the brain reached more goals and touched people for less time in all, but on about as many legs as Nav2 (11 against 10). The <a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/tb3_people_compare.txt">logs</a> include where Nav2 does better.</p>
   <figure class="real">
