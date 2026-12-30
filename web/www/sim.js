@@ -2933,7 +2933,7 @@ if (RECORD) {
       recClock += 1 / 30;
       frame(recClock * 1000);
     }
-    return { t, arrived: stats.arrived, contacts: stats.contacts, closest: stats.closest, robot: [robot.x, robot.y, robot.z], people: people.map((p) => [p.x, p.y]) };
+    return { t, arrived: stats.arrived, contacts: stats.contacts, closest: stats.closest, cuts: stats.cuts + stats.cutsQ, robot: [robot.x, robot.y, robot.z], people: people.map((p) => [p.x, p.y]) };
   };
 }
 

@@ -145,6 +145,8 @@ export function makeRoom(full, GW, GH, CELL, TOP, at, floor) {
   const claim = (i, j, di, dj) => { for (let x = i, y = j; F(x, y); x -= di, y -= dj) own[y * GW + x] = 1; };
   for (const [di, dj] of WAYS) for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++)
     if (F(i, j) && inside(i + di, j + dj) && !F(i + di, j + dj) && outer(i, j, -di, -dj)) claim(i, j, di, dj);
+  // So is what stands on the map's edge, corners too.
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) if (F(i, j) && (!i || !j || i === GW - 1 || j === GH - 1)) own[j * GW + i] = 1;
   // The room's own wall goes on behind the end of a partition cut lower.
   const partition = (i, j, di, dj) => F(i, j) && !own[j * GW + i] && deep(i, j, dj, di) + deep(i, j, -dj, -di) <= 5;
   for (const [di, dj] of WAYS) {

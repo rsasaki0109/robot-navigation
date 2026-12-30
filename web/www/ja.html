@@ -10,13 +10,13 @@
 <meta property="og:title" content="Nav2 の困りごとを解決するために作ったロボットナビゲーション">
 <meta property="og:description" content="人にぶつかる、毎回いる場所を教える、設定が何百個もある、メモリを食う。Nav2 の困りごとを1つずつ、このプランナーがどうするかと計測した数字で見せます。ブラウザでそのまま動きます。">
 <meta property="og:url" content="https://rsasaki0109.github.io/robot-navigation/ja.html">
-<meta property="og:image" content="https://rsasaki0109.github.io/robot-navigation/og_ja.jpg?v=2">
+<meta property="og:image" content="https://rsasaki0109.github.io/robot-navigation/og_ja.jpg?v=3">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Nav2 の困りごとを解決するために作ったロボットナビゲーション">
 <meta name="twitter:description" content="人にぶつかる、毎回いる場所を教える、設定が何百個もある、メモリを食う。Nav2 の困りごとを1つずつ、このプランナーがどうするかと計測した数字で見せます。ブラウザでそのまま動きます。">
-<meta name="twitter:image" content="https://rsasaki0109.github.io/robot-navigation/og_ja.jpg?v=2">
+<meta name="twitter:image" content="https://rsasaki0109.github.io/robot-navigation/og_ja.jpg?v=3">
 <link rel="stylesheet" href="index.css">
 <style>body { font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }</style>
 </head>
@@ -29,29 +29,29 @@
     <p class="lede">人にぶつかる。起動のたびに、いる場所を教える。設定が何百個もある。メモリを食う。これは、人がこれから居る場所を空間と時間の中で見て進むプランナーと、Nav2 と差し替えて使える ROS 2 ノードです。困りごとごとに数字を並べました。下では、本物のプランナーを WebAssembly にしたものを触れます。</p>
   </header>
   <figure class="top">
-    <video autoplay muted loop playsinline controls preload="auto" poster="short.jpg" src="short.mp4" aria-label="6つのシーンを30秒で上下に比較: 上は人がこれから居る所を知るプランナー、下は人を今の位置で見るもの。死角の出入り口、対面通行の廊下、カウンターの行列、エレベーターから降りる人、ドアを通る車いすの人、急に走り出す子ども"></video>
+    <video autoplay muted loop playsinline controls preload="auto" poster="short.jpg" src="short.mp4" aria-label="6つのシーンを30秒で上下に比較: 上は人がこれから居る所を知るプランナー、下は人を今の位置で見るもの。十字路、対面通行の廊下、カウンターの行列、エレベーターから降りる人、ドアを通る車いすの人、人通りの多い通路"></video>
     <script>if (/[?&]embed\b/.test(location.search)) { const v = document.currentScript.previousElementSibling; v.removeAttribute("src"); v.load(); } // Hidden there.</script>
     <nav class="chapters" aria-label="全15場面の動画の目次">
-      <a href="short.mp4#t=0" data-loop data-scenes="blind@0 flow@5.3 queue@9.37 lift@13.43 wheelchair@17.5 child@21.57 @25.63" data-label="6つのシーンを30秒で">30秒版</a>
-      <a data-scene="corner" href="seven_more.mp4#t=7.03"><span>0:07</span> 見えない曲がり角</a>
-      <a data-scene="flow" href="seven_more.mp4#t=16.33"><span>0:16</span> 対面通行</a>
-      <a data-scene="turn" href="seven_more.mp4#t=29.30"><span>0:29</span> どちらへ曲がる？</a>
-      <a data-scene="groups" href="seven_more.mp4#t=38.26"><span>0:38</span> 立ち話の輪</a>
-      <a data-scene="talk" href="seven_more.mp4#t=47.83"><span>0:47</span> 2人の立ち話</a>
-      <a data-scene="queue" href="seven_more.mp4#t=57.63"><span>0:57</span> カウンターの行列</a>
-      <a data-scene="lift" href="seven_more.mp4#t=67.76"><span>1:07</span> エレベーター</a>
-      <a data-scene="gap" href="seven_more.mp4#t=77.90"><span>1:17</span> 人通りの切れ目</a>
-      <a data-scene="hurry" href="seven_more.mp4#t=88.70"><span>1:28</span> 急いで来る人</a>
-      <a data-scene="wheelchair" href="seven_more.mp4#t=98.76"><span>1:38</span> 車いすの人</a>
-      <a data-scene="carry" href="seven_more.mp4#t=108.83"><span>1:48</span> 荷物を運ぶ人</a>
-      <a data-scene="child" href="seven_more.mp4#t=119.90"><span>1:59</span> 走り出す子ども</a>
-      <a data-scene="meet" href="seven_more.mp4#t=129.90"><span>2:09</span> 歩く人に会いに行く</a>
-      <a data-scene="autodoor" href="seven_more.mp4#t=138.46"><span>2:18</span> 自動ドア</a>
-      <a data-scene="blind" href="seven_more.mp4#t=149.03"><span>2:29</span> 見えないドアの陰</a>
-      <a href="seven_more.mp4#t=159.10"><span>2:39</span> 不利な点</a>
+      <a href="short.mp4#t=0" data-loop data-scenes="turn@0 flow@5.95 queue@9.99 lift@14.02 wheelchair@18.05 gap@22.09 @26.12" data-label="6つのシーンを30秒で">30秒版</a>
+      <a data-scene="corner" href="seven_more.mp4#t=5.95"><span>0:05</span> 見えない曲がり角</a>
+      <a data-scene="flow" href="seven_more.mp4#t=14.42"><span>0:14</span> 対面通行</a>
+      <a data-scene="turn" href="seven_more.mp4#t=28.39"><span>0:28</span> どちらへ曲がる？</a>
+      <a data-scene="groups" href="seven_more.mp4#t=37.15"><span>0:37</span> 立ち話の輪</a>
+      <a data-scene="talk" href="seven_more.mp4#t=46.49"><span>0:46</span> 2人の立ち話</a>
+      <a data-scene="queue" href="seven_more.mp4#t=56.39"><span>0:56</span> カウンターの行列</a>
+      <a data-scene="lift" href="seven_more.mp4#t=65.62"><span>1:05</span> エレベーター</a>
+      <a data-scene="gap" href="seven_more.mp4#t=73.62"><span>1:13</span> 人通りの切れ目</a>
+      <a data-scene="hurry" href="seven_more.mp4#t=82.79"><span>1:22</span> 急いで来る人</a>
+      <a data-scene="wheelchair" href="seven_more.mp4#t=91.42"><span>1:31</span> 車いすの人</a>
+      <a data-scene="carry" href="seven_more.mp4#t=100.69"><span>1:40</span> 荷物を運ぶ人</a>
+      <a data-scene="child" href="seven_more.mp4#t=110.59"><span>1:50</span> 走り出す子ども</a>
+      <a data-scene="meet" href="seven_more.mp4#t=119.19"><span>1:59</span> 歩く人に会いに行く</a>
+      <a data-scene="autodoor" href="seven_more.mp4#t=126.99"><span>2:06</span> 自動ドア</a>
+      <a data-scene="blind" href="seven_more.mp4#t=137.12"><span>2:17</span> 見えないドアの陰</a>
+      <a href="seven_more.mp4#t=146.82"><span>2:26</span> 不利な点</a>
     </nav>
     <a class="try" href="compare.ja.html" data-one="この場面を自分で動かす: {} →">場面を左右に並べて試す →</a>
-    <figcaption>30秒の見どころ（英語字幕）。同じプランナー、同じ人です。上は人がこれから居る所を見て計画し、下はコストマップと同じく人を今の位置でしか見ません。シミュレーションから、差がよく見える6場面を抜き出しました。<a href="seven_more.mp4">全15場面の通し</a>（177秒）では、差が小さい所や遅くなる所も最後に示しています。すべての数字は<a href="compare.ja.html">左右比較のページ</a>にあります。スマホ向けの縦長版: <a href="short_vertical.mp4">30秒</a>、<a href="seven_more_vertical.mp4">177秒</a>。</figcaption>
+    <figcaption>30秒の見どころ（英語字幕）。同じプランナー、同じ人です。上は人がこれから居る所を見て計画し、下はコストマップと同じく人を今の位置でしか見ません。シミュレーションから、差がよく見える6場面を抜き出しました。<a href="seven_more.mp4">全15場面の通し</a>（159秒）では、差が小さい所や遅くなる所も最後に示しています。すべての数字は<a href="compare.ja.html">左右比較のページ</a>にあります。スマホ向けの縦長版: <a href="short_vertical.mp4">30秒</a>、<a href="seven_more_vertical.mp4">159秒</a>。</figcaption>
   </figure>
   <figure class="minute" id="minute">
     <video controls muted loop playsinline preload="none" data-poster="pains.jpg" src="pains.mp4" aria-label="6 つの困りごとを順に、Nav2 とこのプランナーを並べて見せる。人、居場所探し、押される、設定、メモリ、階段。それぞれの下に全回数の集計、最後に 6 つをまとめた表"></video>
@@ -167,11 +167,11 @@
       </figure>
       <figure class="real" id="corridor">
         <video controls muted loop playsinline preload="none" data-poster="flow.jpg" src="flow.mp4" aria-label="人が両方向に歩く幅 3 m の廊下を 2 通りで通る。人が今いる場所だけを避けると、途中で 6 回人に触れる。これから居る場所を自分のレーザーで見て計画すると、誰にも触れない"></video>
-        <figcaption>対面通行の廊下を通ります（32秒、等速、英語字幕）。下は、ロボットが自分のレーザーで人を見つけ、これから居る場所を見て計画します。上は同じプランナーに正確な位置を教えていますが、コストマップと同じく今いる場所だけです（Nav2 そのものではありません）。180 回試すと、人に触れたのは、下が 3 回、上は 180 回とも。どちらも毎回着き、時間はほぼ同じです（中央値 24.4 秒と 24.2 秒）。動画は、撮影した時点で時間と接触の回数が中央値に最も近かった回です。当時はまだ、レーザーに映る人が2本の脚ではなく円柱でした。シミュレーションで、人は道を譲りません。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt">全部の回の記録</a>。<a href="compare.ja.html?scene=flow">左右に並べて試す</a>。スマホ用の<a href="flow_vertical.mp4">縦長版</a>。</figcaption>
+        <figcaption>対面通行の廊下を通ります（32秒、等速、英語字幕）。下は、ロボットが自分のレーザーで人を見つけ、これから居る場所を見て計画します。上は同じプランナーに正確な位置を教えていますが、コストマップと同じく今いる場所だけです（Nav2 そのものではありません）。180 回試すと、人に触れたのは、下が 3 回、上は 180 回とも。どちらも毎回着き、時間はほぼ同じです（中央値 24.4 秒と 24.2 秒）。動画は、時間と接触の回数が中央値に近い回です。シミュレーションで、人は道を譲りません。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt">全部の回の記録</a>。<a href="compare.ja.html?scene=flow">左右に並べて試す</a>。スマホ用の<a href="flow_vertical.mp4">縦長版</a>。</figcaption>
       </figure>
       <figure class="real" id="crossroads">
         <video controls muted loop playsinline preload="none" data-poster="turn.jpg" src="turn.mp4" aria-label="通路の十字路を 2 通りで通る。人が今いる場所だけを避けると、先の通路で出会う人に触れる。これから居る場所を自分のレーザーで見て計画すると、誰にも触れない"></video>
-        <figcaption>こちらへ曲がってくる人のいる十字路を渡り、その先の通路で別の人とすれ違います（20秒、等速、英語字幕）。下は、自分のレーザーで人を見つけ、これから居る場所を見て計画します。上は同じプランナーに正確な位置を教えていますが、今いる場所だけです（Nav2 そのものではありません）。240 回試すと、人に触れたのは、下が 0 回、上が 155 回。どちらも毎回着き、時間の中央値は 14.9 秒と 13.1 秒です。公平のために：155 回の相手はすべて先の通路の人で、上が曲がってくる人に触れたことはありません。下は、人がちょうど目の前で曲がる時機に合わせた別の 120 回では、3 回触れました。動画は、撮影した時点で時間と接触の回数が中央値に最も近かった回で、シミュレーションです。当時はまだ、レーザーに映る人が2本の脚ではなく円柱でした。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt">全部の回の記録</a>。<a href="compare.ja.html?scene=turn">左右に並べて試す</a>。スマホ用の<a href="turn_vertical.mp4">縦長版</a>。</figcaption>
+        <figcaption>こちらへ曲がってくる人のいる十字路を渡り、その先の通路で別の人とすれ違います（21秒、等速、英語字幕）。下は、自分のレーザーで人を見つけ、これから居る場所を見て計画します。上は同じプランナーに正確な位置を教えていますが、今いる場所だけです（Nav2 そのものではありません）。240 回試すと、人に触れたのは、下が 0 回、上が 155 回。どちらも毎回着き、時間の中央値は 14.9 秒と 13.1 秒です。公平のために：155 回の相手はすべて先の通路の人で、上が曲がってくる人に触れたことはありません。下は、人がちょうど目の前で曲がる時機に合わせた別の 120 回では、3 回触れました。動画は、時間と接触の回数が中央値に近い回で、シミュレーションです。<a href="https://github.com/rsasaki0109/robot-autonomy/blob/main/results/laser_elsewhere.txt">全部の回の記録</a>。<a href="compare.ja.html?scene=turn">左右に並べて試す</a>。スマホ用の<a href="turn_vertical.mp4">縦長版</a>。</figcaption>
       </figure>
       <details>
         <summary>人の中でどう動くか、シーンごとに</summary>

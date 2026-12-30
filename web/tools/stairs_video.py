@@ -48,7 +48,7 @@ def frames(tall, d):
         c.text((size[0] - at[0][0] - 4, 16), f"{logs['laser'][i][0]:.0f} s   x2", font=font(24), fill=DIM, anchor="ra")
         for (name, who, colour, gave_up, _, _), (x, y) in zip(SIDES, at):
             t, contacts, arrived = logs[name][i]
-            pic = Image.open(os.path.join(d, name, f"{i:04d}.jpg")).crop((0, 6, 960, 444)).resize((w, h), Image.LANCZOS)
+            pic = Image.open(os.path.join(d, name, f"{i:04d}.jpg")).crop((58, 46, 902, 46 + round(844 * h / w))).resize((w, h), Image.LANCZOS)
             img.paste(pic, (x, y))
             c.text((x + 4, y - 10), who, font=font(23), fill=colour, anchor="ls")
             if gave_up and t > gave_up:  # what came after it gave up is not counted

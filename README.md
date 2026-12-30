@@ -7,7 +7,7 @@ and its ROS 2 node
 ([robot-autonomy](https://github.com/rsasaki0109/robot-autonomy)) takes
 Nav2's place.
 
-<p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/"><img src="docs/media/og.jpg" width="100%" alt="The live browser demo: a child runs across a robot's way; planning for where people will be (0 contacts) above, seeing them only where they are now (contact) below, beside Nav2's pains, Nav2 against this: runs into people in 54 against 3 of 197 recorded crossings, lost once pushed in 16 against 0 of 32 runs, lost from the start in 33 against 0 of 72, 224 against 23 MB of memory"></a></p>
+<p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/"><img src="docs/media/og.jpg" width="100%" alt="The live browser demo: a robot and someone meet in a corridor; planning for where people will be (0 contacts) above, seeing them only where they are now (contact) below, beside Nav2's pains, Nav2 against this: runs into people in 54 against 3 of 197 recorded crossings, lost once pushed in 16 against 0 of 32 runs, lost from the start in 33 against 0 of 72, 224 against 23 MB of memory"></a></p>
 
 | Nav2's pain | Nav2 | Here | |
 |:--|--:|--:|:--|
@@ -26,7 +26,7 @@ six robots too. The details, and where this is not ahead, are
 · [27 s video: the real Nav2 at the stairs](https://rsasaki0109.github.io/robot-navigation/stairs.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/stairs_vertical.mp4))
 · [19 s: leaning back to look up the stairs](https://rsasaki0109.github.io/robot-navigation/look.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/look_vertical.mp4))
 · [32 s: through a corridor of two-way traffic, on its own laser](https://rsasaki0109.github.io/robot-navigation/flow.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/flow_vertical.mp4))
-· [20 s: over a crossroads and past someone coming, on its own laser](https://rsasaki0109.github.io/robot-navigation/turn.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/turn_vertical.mp4))
+· [21 s: over a crossroads and past someone coming, on its own laser](https://rsasaki0109.github.io/robot-navigation/turn.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/turn_vertical.mp4))
 · [58 s video: six pains of Nav2, and without them](https://rsasaki0109.github.io/robot-navigation/pains.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/pains_vertical.mp4))
 · [Side by side with a costmap](https://rsasaki0109.github.io/robot-navigation/compare.html)
 · [71 s video: what a flat costmap cannot plan](https://rsasaki0109.github.io/robot-navigation/beyond_flat.mp4)
@@ -35,7 +35,7 @@ six robots too. The details, and where this is not ahead, are
 · [29 s video: six different robots, told only the map and their size](https://rsasaki0109.github.io/robot-navigation/six.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/six_vertical.mp4))
 · [29 s video: the memory and processor time of the same drive, beside Nav2](https://rsasaki0109.github.io/robot-navigation/heavy.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/heavy_vertical.mp4))
 · [30 s video](https://rsasaki0109.github.io/robot-navigation/short.mp4)
-· [177 s video: fifteen more things a costmap cannot do](https://rsasaki0109.github.io/robot-navigation/seven_more.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/seven_more_vertical.mp4))
+· [159 s video: fifteen more things a costmap cannot do](https://rsasaki0109.github.io/robot-navigation/seven_more.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/seven_more_vertical.mp4))
 
 Under the hood: navigation in space **and** time, over a forecast of the
 world, with learned and classical planners competing behind one certifier.

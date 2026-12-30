@@ -30,16 +30,16 @@ NOW, WILL = "Where people are now", "Where people will be"
 # What was measured: robot-autonomy's results/laser_elsewhere.txt.
 FLOW = {
     "title": "Through a corridor full of people", "crop": (90, 270, 1830, 740), "of": 180, "dots": False,
-    "rows": [(NOW, NAV2, 180, "24.2 s"), (WILL, OURS, 2, "24.5 s")],
-    "lines": ["All got there. People walk on and make way for nobody.", "Shown: the start nearest the medians. Same planner twice, in simulation: not Nav2 itself."],
-    "tall": ["All got there. People walk on and make", "way for nobody. Shown: the start nearest", "the medians. Same planner twice, in", "simulation: not Nav2 itself."],
+    "rows": [(NOW, NAV2, 180, "24.2 s"), (WILL, OURS, 3, "24.4 s")],
+    "lines": ["All got there. People walk on and make way for nobody.", "Shown: a start near the medians. Same planner twice, in simulation: not Nav2 itself."],
+    "tall": ["All got there. People walk on and make", "way for nobody. Shown: a start near", "the medians. Same planner twice, in", "simulation: not Nav2 itself."],
 }
 TURN = {
     "title": "Across, then past someone coming", "crop": (90, 345, 1830, 815), "of": 240, "dots": True,
-    "rows": [(NOW, NAV2, 163, "13.1 s"), (WILL, OURS, 2, "13.1 s")],
-    "lines": ["All 163 touched the one in the corridor beyond, the 2 the one who turns.",
-              "Shown: the start nearest the medians. Same planner twice, in simulation: not Nav2 itself."],
-    "tall": ["All 163 touched the one in the corridor", "beyond, the 2 the one who turns.", "Shown: the start nearest the medians.", "Same planner twice, in simulation:", "not Nav2 itself."],
+    "rows": [(NOW, NAV2, 155, "13.1 s"), (WILL, OURS, 0, "14.9 s")],
+    "lines": ["All 155 touched the one in the corridor beyond. Being careful costs 1.8 s.",
+              "Shown: a start near the medians. Same planner twice, in simulation: not Nav2 itself."],
+    "tall": ["All 155 touched the one in the corridor", "beyond. Being careful costs 1.8 s.", "Shown: a start near the medians.", "Same planner twice, in simulation:", "not Nav2 itself."],
 }
 CARD_S = 6.0
 FLASH = 12  # pictures a touch stays marked
