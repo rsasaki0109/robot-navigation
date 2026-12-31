@@ -35,6 +35,7 @@ six robots too. The details, and where this is not ahead, are
 · [47 s video: what a flat costmap cannot plan](https://rsasaki0109.github.io/robot-navigation/beyond_flat.mp4)
 · [30 s video: pushed by people, Nav2 loses its place](https://rsasaki0109.github.io/robot-navigation/pushed.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/pushed_vertical.mp4))
 · [32 s video: set down anywhere, does it know where it is?](https://rsasaki0109.github.io/robot-navigation/located.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/located_vertical.mp4))
+· [47 s: lost among rooms that look alike, it goes to see which one it is in](https://rsasaki0109.github.io/robot-navigation/lost.mp4) ([upright](https://rsasaki0109.github.io/robot-navigation/lost_vertical.mp4))
 · [29 s video: six different robots, told only the map and their size](https://rsasaki0109.github.io/robot-navigation/six.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/six_vertical.mp4))
 · [29 s video: the memory and processor time of the same drive, beside Nav2](https://rsasaki0109.github.io/robot-navigation/heavy.mp4) ([upright, for phones](https://rsasaki0109.github.io/robot-navigation/heavy_vertical.mp4))
 · [30 s video](https://rsasaki0109.github.io/robot-navigation/short.mp4)

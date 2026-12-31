@@ -1,6 +1,6 @@
 // On a phone, the upright cuts of the videos.
 if (matchMedia("(max-width: 700px)").matches) {
-  for (const [where, name] of [[".clip video", "follow"], ["#pushed video", "pushed"], ["#located video", "located"], ["#six video", "six"], ["#heavy video", "heavy"], ["#minute video", "pains"], ["#stairs video", "stairs"], ["#survey video", "survey"]]) {
+  for (const [where, name] of [[".clip video", "follow"], ["#pushed video", "pushed"], ["#located video", "located"], ["#six video", "six"], ["#heavy video", "heavy"], ["#minute video", "pains"], ["#stairs video", "stairs"], ["#survey video", "survey"], ["#lost video", "lost"]]) {
     const clip = document.querySelector(where);
     if (!clip) continue;
     clip.dataset.poster = `${name}_vertical.jpg`;
