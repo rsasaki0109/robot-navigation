@@ -30,7 +30,12 @@
 //!   ground's plus `z[0]`.
 //! - `set_tops(ptr, len)`: `{"width", "height", "cell", "z": [m, ...]}`: the
 //!   top of what stands in each cell, for the laser; also forgets whom it
-//!   has seen.
+//!   has seen. With `"known"` (m, or null where not seen), as the robot has
+//!   it from a map of its own: people are what does not fit that.
+//! - `survey(ptr, len)`: as `sense` with `"dome"`, but into a map of its own
+//!   (`survey.rs`), begun by `set_tops`; with `"map"`, the robot's radius,
+//!   the answer has that so far: `"map": {"top", "walk"}`, by cell, and
+//!   `"stand"`, for `set_ground` with cells of 0.2 m.
 //! - `sense(ptr, len)`: a scan of the robot's own laser (`sense.rs`):
 //!   `{"t": s, "at": [x, y, ground], "slope" (along x, m a metre), "lean":
 //!   [along x, along y], "people": [[x, y, ground, radius, height]] (what
@@ -55,6 +60,7 @@
 mod dome;
 mod legs;
 mod sense;
+mod survey;
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -310,8 +316,10 @@ pub unsafe extern "C" fn set_ground(ptr: *const u8, len: usize) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn set_tops(ptr: *const u8, len: usize) -> u32 {
     let tops = serde_json::from_slice::<sense::Tops>(input(ptr, len));
-    let (Some(tops), Some(eyes)) = (tops.ok().filter(sense::Tops::whole), sense::Eyes::new())
-    else {
+    let Some(mut tops) = tops.ok().filter(sense::Tops::whole) else {
+        return 1;
+    };
+    let Some(eyes) = sense::Eyes::new(tops.take_known()) else {
         return 1;
     };
     EYES.with(|e| *e.borrow_mut() = Some((tops, eyes)));
@@ -328,6 +336,22 @@ pub unsafe extern "C" fn sense(ptr: *const u8, len: usize) -> u64 {
     let look = serde_json::from_slice::<sense::Look>(input(ptr, len));
     let reply = EYES.with(|e| match (look, e.borrow_mut().as_mut()) {
         (Ok(q), Some((tops, eyes))) => eyes.sense(tops, &q),
+        (Err(e), _) => json!({ "error": e.to_string() }),
+        (_, None) => json!({ "error": "nothing to look at" }),
+    });
+    output(&reply)
+}
+
+/// One scan of its 3D laser into a map of its own; see the module docs.
+///
+/// # Safety
+///
+/// `ptr` and `len` must be a buffer from [`alloc`] the page has filled.
+#[no_mangle]
+pub unsafe extern "C" fn survey(ptr: *const u8, len: usize) -> u64 {
+    let look = serde_json::from_slice::<sense::Look>(input(ptr, len));
+    let reply = EYES.with(|e| match (look, e.borrow_mut().as_mut()) {
+        (Ok(q), Some((tops, eyes))) => eyes.survey(tops, &q),
         (Err(e), _) => json!({ "error": e.to_string() }),
         (_, None) => json!({ "error": "nothing to look at" }),
     });

@@ -7,7 +7,8 @@
 //    seconds: no error, and plans come back.
 // 2. The scenes the pages make a claim about, on a forecast, to the goal:
 //    there, touching no one and cutting through no one.
-// 3. Each page as a visitor opens it, drawn, both sides of the compare page.
+// 3. The map it makes itself on the stairs, and up to the goal on that.
+// 4. Each page as a visitor opens it, drawn, both sides of the compare page.
 const http = require("http"), fs = require("fs"), path = require("path");
 const { chromium } = require("playwright");
 
@@ -94,6 +95,27 @@ async function run(browser, base, { scene, mode, seconds, claim, eyes = "told" }
   if (page) await page.close();
 }
 
+async function ownMap(browser, base) {
+  let page, errors = [], note = "";
+  try {
+    ({ page, errors } = await open(browser, `${base}/index.html?scene=loft&own&record&q=2`, { draw: false }));
+    await page.waitForFunction(() => window.__rec && window.demo?.mine?.on === "drive", null, { timeout: 60000 });
+    await page.click("#own .group button:nth-of-type(2)"); // Drive it for me
+    let s = 0;
+    while (s++ < 90 && await page.evaluate(async () => { await window.__rec(30); return window.demo.mine.auto; }));
+    if (await page.$eval("#own .go", (b) => b.disabled)) errors.push(`no way to the goal on its map after ${s} s`);
+    else {
+      await page.click("#own .go");
+      let r;
+      for (let i = 0; i < LONG_S && !(r && r.arrived != null); i++) r = await page.evaluate(() => window.__rec(30));
+      if (r.arrived == null) errors.push(`not there on its map after ${LONG_S} s`);
+      note = `driven ${s} s, then ${r.arrived?.toFixed(1)} s, ${r.contacts} contacts`;
+    }
+  } catch (e) { errors.push(e.message.split("\n")[0]); }
+  report("loft on a map of its own", errors, note);
+  if (page) await page.close();
+}
+
 async function visit(browser, base, file) {
   let page, errors = [];
   try {
@@ -126,6 +148,7 @@ async function visit(browser, base, file) {
   for (const scene of LASER.filter((s) => only.test(s))) jobs.push(() => run(browser, base, { scene, mode: "forecast", seconds: LONG_S, claim: true, eyes: "laser" }));
   for (const scene of scenes.filter((s) => only.test(s))) for (const mode of ["forecast", "now"])
     if (mode === "now" || !CLAIMS.includes(scene)) jobs.push(() => run(browser, base, { scene, mode, seconds: SHORT_S }));
+  if (only.test("loft")) jobs.unshift(() => ownMap(browser, base));
   await Promise.all(Array.from({ length: WORKERS }, async () => { while (jobs.length) await jobs.shift()(); }));
   for (const f of ["index.html", "ja.html", "compare.html", "compare.ja.html"]) if (only.test(f)) await visit(browser, base, f);
   await browser.close();

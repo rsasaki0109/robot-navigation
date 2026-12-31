@@ -42,6 +42,13 @@ const L = JA
       cutLine: "行列を横切りました",
       slow: "減速: ドアの向こうが見えません",
       looks: "体を傾けて、階段の上を見ています",
+      own: {
+        begin: "地図も自分で作らせる: 一度運転する", go: "この地図で、自分で登る", auto: "おまかせで一周", again: "地図を作り直す", stop: "やめる",
+        drive: "矢印キー（WASD）か右下のパッドで運転してください。背中の 3D レーザーで見つけた床と段が塗られていきます。人はよけません。",
+        driven: "決まった道を運転中です。キーかパッドに触れると、いつでも替われます。",
+        ready: "ゴールまでの道が地図でつながりました。もう自分で行けます。", notYet: "この地図では、まだゴールまでの道が分かりません。塗られていない所へ顔を向けてください。",
+        goes: "いま作った地図だけを使って、自分で歩いています。人を見分けるのも、この地図と比べてです。",
+      },
       cuts: (n) => `輪を横切った ${n} 回`,
       cutsLine: (n) => `行列を横切った ${n} 回`,
       why: { wait: (s) => `${s} 秒待ちます: 人が通り過ぎるまで`, behind: "人の後ろを通ります", ahead: "人より先に前を通ります", way: "向かってくる人に道を空けます", overtake: "前の人を追い越します" },
@@ -61,6 +68,13 @@ const L = JA
       cutLine: "Cut through a queue",
       slow: "Slowing: can't see through the doorway",
       looks: "Leaning back to look up the stairs",
+      own: {
+        begin: "Let it make its own map: drive it round once", go: "Climb by itself, on this map", auto: "Drive it for me", again: "New map", stop: "Stop this",
+        drive: "Drive it: arrow keys (WASD) or the pad on the view. The floor and steps it finds with the 3D laser on its back are painted in. It does not avoid people while you drive.",
+        driven: "Driving a set round. Touch a key or the pad to take over.",
+        ready: "Its map now has a way to the goal: it can go by itself.", notYet: "Its map has no way to the goal yet: turn it to face what is not painted.",
+        goes: "It walks by itself on the map it has just made, and on nothing else: people, too, are what does not fit that map.",
+      },
       cuts: (n) => `cut through a group ${n}×`,
       cutsLine: (n) => `cut through a queue ${n}×`,
       why: { wait: (s) => `Waiting ${s} s for someone to pass`, behind: "Passing behind someone", ahead: "Going ahead of someone", way: "Making way for someone coming", overtake: "Overtaking someone" },
@@ -238,7 +252,14 @@ let posture = false;
 const POSE = { crouch: 0.05, stand: 0.15, standTop: 0.55, crouchTop: 0.35 };
 const crawling = () => posture && shape.legs;
 const onGround = () => !!(terrain && shape.legs);
+// The map of heights it makes itself (own.js), once asked for: while it is
+// driven ("drive"), and then on it ("go").
+let own = null;
+const driven = () => own?.on === "drive", onOwn = () => own?.on === "go";
 const groundAt = (x, y) => (terrain ? terrain(x, y) : 0);
+// As the robot has it.
+const groundTo = (x, y) => (onOwn() ? own.ground(x, y) : groundAt(x, y));
+const eyesKind = () => (own?.on ? "mid" : $("eyes").value);
 
 // How the quadruped knows of people where there are stairs: told ("told"),
 // or by the laser on its body ("laser": held level; "look": it leans its
@@ -249,10 +270,10 @@ const groundAt = (x, y) => (terrain ? terrain(x, y) : 0);
 // So is the round robot's in a scene with `eyes` (it cannot lean).
 let sensed = false;
 const hasEyes = () => $("mode").value === "forecast" && (onGround() || (sensed && !shape.climb && !crawling()));
-const leaner = () => onGround() && $("eyes").value === "look";
-const chinned = () => onGround() && $("eyes").value === "chin";
-const domed = () => onGround() && ["dome", "chin", "mid"].includes($("eyes").value);
-const eyesOpen = () => hasEyes() && $("eyes").value !== "told";
+const leaner = () => onGround() && eyesKind() === "look";
+const chinned = () => onGround() && eyesKind() === "chin";
+const domed = () => onGround() && ["dome", "chin", "mid"].includes(eyesKind());
+const eyesOpen = () => hasEyes() && eyesKind() !== "told";
 const EYE = { hz: 10, leanRate: 1.2, lookM: 5, narrow: 0.1 };
 // Whether it plans on people stepping aside, where they do: as set by hand;
 // else when told where people are, not on its own laser, where with a
@@ -287,6 +308,7 @@ function eyeMessage(e) {
   sensing--;
   if (e.data.blind) { eyesWish = "told"; reset(); return; }
   if (e.data.error) return;
+  if (e.data.map && driven()) own.learn(e.data.map);
   remember(e.data);
   tracks = e.data.tracks;
   scan = e.data;
@@ -304,13 +326,13 @@ function openEyes() {
   $("eyes").value = ["look", "dome", "chin", "mid"].includes(eyesWish) && !onGround() ? "laser" : eyesWish;
   const on = eyesOpen();
   $("knows").checked = knowsWish ?? !on;
-  $("eyes").disabled = !hasEyes();
+  $("eyes").disabled = !hasEyes() || !!own?.on;
   for (const v of ["look", "dome", "chin", "mid"]) $("eyes").querySelector(`[value=${v}]`).disabled = !onGround();
   if (!on) return;
   if (!eyeWorker) { eyeWorker = new Worker("worker.js"); eyeWorker.onmessage = eyeMessage; }
   const z = new Array(GW * GH).fill(0);
   for (let i = 0; i < occ.length; i++) if (occ[i]) z[i % (GW * GH)] = Math.max(z[i % (GW * GH)], Math.round((Math.floor(i / (GW * GH)) + 1) * 10) / 100);
-  eyeWorker.postMessage({ kind: "tops", body: { width: GW, height: GH, cell: CELL, z } });
+  eyeWorker.postMessage({ kind: "tops", body: { width: GW, height: GH, cell: CELL, z, known: onOwn() ? own.map.top : undefined } });
 }
 // The laser meets shins, not bodies: which way someone faces, and how far one
 // leg is before the other (m): a step of up to 0.2 m either way, two in 1.1 m.
@@ -337,12 +359,13 @@ function look(at_s) {
   }
   sensing++;
   eyeWorker.postMessage({
-    kind: "sense", id: eyeRun, looked,
+    kind: driven() ? "survey" : "sense", id: eyeRun, looked,
     body: {
       t: at_s, at: [robot.x, robot.y, groundAt(robot.x, robot.y)], slope: Math.abs(slope) < 0.5 ? slope : 0, lean,
       people: people.filter((p) => p.on !== false).map((p) => [p.x, p.y, groundAt(p.x, p.y), p.r, PERSON_TALL, ...stride(p)]),
       seed: scans++, ahead, dome: domed(), chin: chinned() ? robot.th : undefined,
-      mid: $("eyes").value === "mid" ? [robot.th, 13 * Math.PI / 180] : undefined,
+      map: driven() && scans % 10 === 0 ? shape.radius : undefined,
+      mid: eyesKind() === "mid" ? [robot.th, 13 * Math.PI / 180] : undefined,
     },
   });
 }
@@ -908,6 +931,7 @@ function loftGround(x, y) {
 // 0.25 m over the ground of its column, below the robot's top) or stand
 // over an edge (the ground within its radius more than 0.35 m apart).
 const GROUND_M = 0.2;
+let stands = null; // that, as it is
 function sendGround() {
   if (!terrain) {
     worker.postMessage({ kind: "ground", body: { width: 0, height: 0, cell: GROUND_M, origin: [0, 0], z: [] } });
@@ -936,7 +960,8 @@ function sendGround() {
         }
       z.push(hit || hi - lo > 0.35 ? 10 : g);
     }
-  worker.postMessage({ kind: "ground", body: { width: nx, height: ny, cell: GROUND_M, origin: [GROUND_M / 2, GROUND_M / 2], z } });
+  stands = (x, y) => x > 0 && y > 0 && x < W && y < H && z[Math.floor(y / GROUND_M) * nx + Math.floor(x / GROUND_M)] < 10;
+  worker.postMessage({ kind: "ground", body: { width: nx, height: ny, cell: GROUND_M, origin: [GROUND_M / 2, GROUND_M / 2], z: onOwn() ? own.map.stand : z } });
 }
 
 function loadScene(name) {
@@ -949,9 +974,11 @@ function loadScene(name) {
   $("shape").value = s.shape;
   $("react").value = String(s.react ?? 0);
   $("knows").disabled = !s.aside;
-  start = s.start;
+  start = home = s.start;
   goal = s.goal;
   terrain = s.ground || null;
+  own?.set(null);
+  offerOwn();
   sensed = !!SCENES[name].eyes || Q.has("laser"); // ?laser: in any flat scene
   teamSpec = s.team || [];
   posture = !!s.posture;
@@ -972,6 +999,40 @@ function loadScene(name) {
   sendGround();
   reset();
 }
+
+// Offered where there are stairs. `how`: "drive" to make a map, "go" on it
+// (`map`: one made before), null: back to the page's own.
+const ownPanel = $("own");
+const beginOwn = document.createElement("button");
+beginOwn.textContent = L.own.begin;
+beginOwn.addEventListener("click", () => startOwn("drive"));
+function offerOwn() {
+  if (!ownPanel) return;
+  ownPanel.hidden = !terrain;
+  if (!own?.on) ownPanel.replaceChildren(beginOwn);
+}
+let home = null; // where the scene has it start
+async function startOwn(how, map) {
+  if (!own) {
+    const { makeOwn } = await import("./own.js");
+    own = makeOwn({
+      stage, panel: ownPanel, W, H, CELL, V, scene, start: startOwn,
+      free: (x, y) => stands(x, y), to: () => goal,
+      // The way the camera looks, on the floor.
+      away() { const x = controls.target.x - camera.position.x, y = camera.position.z - controls.target.z, d = Math.hypot(x, y) || 1; return [x / d, y / d]; },
+    }, L.own);
+  }
+  if (!terrain) return;
+  if (how) { $("shape").value = "legged"; $("mode").value = "forecast"; }
+  if (map) [own.map, own.from] = [map, map.from];
+  start = how === "go" ? own.from : home;
+  own.set(how);
+  if (map) own.learn(map);
+  offerOwn();
+  sendGround();
+  reset();
+}
+const leaveOwn = () => { if (own?.on) { own.set(null); start = home; offerOwn(); sendGround(); } };
 
 function flyZ() {
   return Number($("fly").value);
@@ -997,7 +1058,7 @@ function reset() {
   openEyes();
   // On its own eyes it has looked round for a second; people are as far on
   // their ways without them, for the two to compare (?record: as measured).
-  const n0 = Math.round(Math.max(BEFORE, eyesOpen() || ((onGround() || sensed) && !RECORD) ? 1 : 0) * 30);
+  const n0 = Math.round(Math.max(window.__before ?? BEFORE, eyesOpen() || ((onGround() || sensed) && !RECORD) ? 1 : 0) * 30);
   for (let k = 0; k < n0; k++) {
     if (eyesOpen() && n0 - k <= 30 && (n0 - k) % 3 === 0) look((k - n0) / 30);
     if (people.some((p) => p.rec)) t = (k + 1 - n0) / 30; // they go by the time
@@ -1650,8 +1711,8 @@ function requestPlan() {
       paths_radius: doorPaths.length ? DOOR.r : undefined,
       paths_sigma: doorPaths.length ? 0 : undefined,
       people_z: walk ? on.map((p) => {
-        const g = groundAt(p.x, p.y);
-        return [g, (groundAt(p.x + p.vx * 0.1, p.y + p.vy * 0.1) - g) / 0.1];
+        const g = groundTo(p.x, p.y);
+        return [g, (groundTo(p.x + p.vx * 0.1, p.y + p.vy * 0.1) - g) / 0.1];
       }) : undefined,
       climb: crawl ? (forecastOn ? (POSE.stand - POSE.crouch) / 1.0 : 0) : shape.climb || 0,
       t: tq,
@@ -1781,6 +1842,13 @@ function stepMates(dt) {
 }
 
 function stepRobot(dt) {
+  if (driven()) {
+    const { x, y } = robot;
+    own.step(dt, robot, people, Number($("speed").value));
+    robot.z = groundAt(robot.x, robot.y);
+    if (robot.x !== x || robot.y !== y) addTrail();
+    return;
+  }
   if (RECORD && window.__way) {
     // ?record: driven by another navigator's run, [t, x, y, heading, plan].
     const w = window.__way, k = Math.max(1, w.findIndex((q) => q[0] >= t)), b = t >= w[w.length - 1][0] ? w[w.length - 1] : w[k], a = b === w[k] ? w[k - 1] : b;
@@ -1825,7 +1893,7 @@ function stepRobot(dt) {
   }
   const err = Math.atan2(Math.sin(want - robot.th), Math.cos(want - robot.th));
   robot.th += Math.max(-6 * dt, Math.min(6 * dt, err));
-  robot.x = x; robot.y = y; robot.z = onGround() && !walk(seen) ? groundAt(x, y) : z;
+  robot.x = x; robot.y = y; robot.z = onGround() && (onOwn() || !walk(seen)) ? groundAt(x, y) : z;
   addTrail();
   // With a team, the round ends when all are there.
   // Meeting someone: there once beside them (within 0.6 m, not touching).
@@ -2636,12 +2704,12 @@ const aimMark = new THREE.Mesh(new THREE.OctahedronGeometry(0.08), M.goal);
 scene.add(aimMark);
 let goalKey = "";
 function showGoal() {
-  const key = JSON.stringify([goal, $("shape").value]);
+  const key = JSON.stringify([goal, $("shape").value, $("scene").value]);
   if (key === goalKey) return;
   goalKey = key;
   goalMark.clear();
   if (!goal) return;
-  const gz = shape.climb ? goal[3] ?? flyZ() : 0;
+  const gz = shape.climb ? goal[3] ?? flyZ() : groundAt(goal[0], goal[1]);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.025, 8, 32), M.goal);
   ring.rotation.x = Math.PI / 2;
   ring.position.y = gz + 0.02;
@@ -2928,7 +2996,7 @@ function frame(now) {
     stepRobot(dt);
     if (!(RECORD && window.__way)) stepEyes(dt);
     score();
-    if (t - lastReplan >= REPLAN_S && !pending && !(RECORD && window.__way)) {
+    if (t - lastReplan >= REPLAN_S && !pending && !driven() && !(RECORD && window.__way)) {
       lastReplan = t;
       requestPlan();
     }
@@ -3138,6 +3206,7 @@ function randomGoal() {
 
 function setGoal(g) {
   goal = g; meet = null;
+  own?.show();
   stats.arrived = null; stats.contacts = 0; stats.closest = Infinity; stats.msWay = []; stats.from = t;
   plan = nextPlan = null; lastReplan = -1; planId++; pending = false; lagged = null;
   showPlan();
@@ -3158,13 +3227,13 @@ document.querySelectorAll("[data-tool]").forEach((b) =>
 );
 $("scene").addEventListener("change", () => loadScene($("scene").value));
 document.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", () => loadScene(b.dataset.pick)));
-$("shape").addEventListener("change", () => { if (posture) sendMap(); reset(); });
-$("mode").addEventListener("change", reset);
+$("shape").addEventListener("change", () => { leaveOwn(); if (posture) sendMap(); reset(); });
+$("mode").addEventListener("change", () => { leaveOwn(); reset(); });
 $("react").addEventListener("change", reset);
 $("eyes").addEventListener("change", () => { eyesWish = $("eyes").value; reset(); });
 $("knows").addEventListener("change", () => { knowsWish = $("knows").checked; reset(); });
 $("fly").addEventListener("change", () => { if (goal && shape.climb) goal[3] = flyZ(); if (shape.climb) reset(); });
-$("reset").addEventListener("click", reset);
+$("reset").addEventListener("click", () => (driven() ? startOwn("drive") : reset()));
 if ($("random")) $("random").addEventListener("click", randomGoal);
 $("pause").addEventListener("click", () => {
   paused = !paused;
@@ -3237,6 +3306,8 @@ await Promise.all(
 );
 loadScene(SCENES[Q.get("scene")] ? Q.get("scene") : "loft");
 if (Q.get("view") === "follow") setFollow(true);
+// ?scene=loft&own: straight to making its map.
+if (Q.has("own") && !EMBED && terrain) await startOwn("drive");
 if (RECORD) { last = 0; draw(); } else requestAnimationFrame(frame);
 post({ ev: "ready" });
 // For tests: the state, read-only.
@@ -3244,6 +3315,7 @@ window.demo = {
   get people() { return people; }, get robot() { return robot; }, get goal() { return goal; }, get stats() { return stats; },
   get eyes() { return { open: eyesOpen(), tracks, lean, scan }; },
   occ: () => occ,
+  own: startOwn, get mine() { return own; },
   // Where the floor point (x, y) is on the screen.
   screen(x, y) {
     const v = V(x, y).project(camera), r = renderer.domElement.getBoundingClientRect();

@@ -10,11 +10,12 @@
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 
 use crate::sense::{
-    noise, person, reach, Eye, Person, Tops, BODY_M, HIP_M, NOISE_M, SHIN_M, TILT_SIGMA,
+    noise, person, reach, Eye, Person, Tops, BODY_M, HIP_M, NOISE_M, SHIN_M, STEP_M, TILT_SIGMA,
 };
+use crate::survey;
 
 const POINTS_HZ: f64 = 21_600.0;
 const TURNS_HZ: f64 = 11.0;
@@ -76,13 +77,42 @@ fn mid(k: u64, heading: DVec2, pitch: f64) -> (DVec2, f64) {
     )
 }
 
-/// The people of the scan that ends at `t`, each with how far off they may
-/// be, and its points: `[x, y, z, on a person (0 or 1), ...]`. `tilt` is how
-/// it takes itself to stand (m a metre), `really` how it does; `chin`: which
+/// Where a beam that `reach` stops at `r` meets what stops it.
+fn sharp(tops: &Tops, eye: Eye, rise: f64, d: DVec2, r: f64) -> f64 {
+    let (mut free, mut met) = (r - STEP_M, r);
+    for _ in 0..5 {
+        let mid = (free + met) / 2.0;
+        let z = eye.z + rise * mid;
+        if z <= 0.0 || tops.at(eye.at + d * mid).is_none_or(|top| top > z) {
+            met = mid;
+        } else {
+            free = mid;
+        }
+    }
+    met
+}
+
+/// What a scan shows.
+pub(crate) struct Seen {
+    /// People, each with how far off they may be.
+    pub(crate) found: Vec<(DVec2, f64)>,
+    /// Its points: `[x, y, z, on a person (0 or 1), ...]`.
+    pub(crate) scan: Vec<f64>,
+    /// The points from the body, held level as it takes itself to stand; and
+    /// the laser from there.
+    /// None unless asked for.
+    pub(crate) cloud: Vec<DVec3>,
+    pub(crate) lidar: DVec3,
+}
+
+/// The people of the scan that ends at `t`, and its points. `known`: the
+/// building as the robot has it, if that is not `tops`, what is there. `tilt`
+/// is how it takes itself to stand (m a metre), `really` how it does; `chin`: which
 /// way the body faces, if the laser is under its chin, not on its back.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn look(
     tops: &Tops,
+    known: Option<&Tops>,
     eye: Eye,
     tilt: DVec2,
     really: DVec2,
@@ -91,7 +121,9 @@ pub(crate) fn look(
     back: Option<[f64; 2]>,
     t: f64,
     seed: u64,
-) -> (Vec<(DVec2, f64)>, Vec<f64>) {
+    survey: bool,
+) -> Seen {
+    let body = eye;
     let heading = chin.map(DVec2::from_angle);
     // Out in front of the middle of the body, and as much higher uphill.
     let eye = heading.map_or(eye, |h| Eye {
@@ -104,7 +136,13 @@ pub(crate) fn look(
         z: eye.z + MID_M[1] + really.dot(h) * MID_M[0],
     });
     let hz = if back.is_some() { MID_HZ } else { POINTS_HZ };
-    let over = tops.highest();
+    let lidar = match back {
+        Some((h, _)) => (h * MID_M[0]).extend(MID_M[1] + tilt.dot(h) * MID_M[0]),
+        None => (eye.at - body.at).extend(tilt.dot(eye.at - body.at)),
+    };
+    let mut cloud = Vec::new();
+    let own = known.unwrap_or(tops);
+    let (over, own_over) = (tops.highest(), own.highest());
     let n = (hz * SCAN_S) as u64;
     let mut heaps: Vec<Vec<DVec2>> = Vec::new();
     let mut scan = Vec::with_capacity(4 * n as usize);
@@ -124,31 +162,39 @@ pub(crate) fn look(
         let (climbs, thought) = (rise(really), rise(tilt));
         let far = RANGE_M / climbs.hypot(1.0);
         // Over everything there is, nothing more ends it.
-        let sky = |rise: f64| {
+        let sky = |rise: f64, over: f64| {
             if rise > 0.0 {
                 far.min((over - eye.z).max(0.0) / rise + 0.05)
             } else {
                 far
             }
         };
-        let end = match reach(tops, eye, climbs, d, sky(climbs)) {
-            r if r < sky(climbs) => r,
+        let end = match reach(tops, eye, climbs, d, sky(climbs, over)) {
+            r if r < sky(climbs, over) => r,
             _ => far,
         };
         let r = person(people, eye, climbs, d, end).unwrap_or(end);
         if r >= far {
             continue;
         }
+        let met = r;
         let r = r + NOISE_M * noise((1 << 41) + seed * n + k) / climbs.hypot(1.0);
+        if survey {
+            // Not the step after it met something, but where it did: heights
+            // are found from those before, and centimetres would add up.
+            let r = r - met + sharp(tops, eye, climbs, d, met);
+            cloud.push(lidar + (d * r).extend(thought * r));
+        }
         let short = r + 0.2;
         let found = [0.0, 3.0 * TILT_SIGMA, -3.0 * TILT_SIGMA].iter().all(|m| {
             let rise = thought + m * (1.0 + thought * thought);
-            let to = short.min(sky(rise));
-            reach(tops, eye, rise, d, to) >= to
+            let to = short.min(sky(rise, own_over));
+            reach(own, eye, rise, d, to) >= to
         });
         let p = eye.at + d * r;
         let cm = |v: f64| (v * 100.0).round() / 100.0;
         let z = eye.z + climbs * r;
+        let found = found && known.is_none_or(|k| survey::someone(k, p.extend(z)));
         scan.extend([cm(p.x), cm(p.y), cm(z), f64::from(u8::from(found))]);
         if found {
             // What it met is the near side of a body, or below the hip of a
@@ -173,5 +219,10 @@ pub(crate) fn look(
         .iter()
         .map(|h| (h.iter().sum::<DVec2>() / h.len() as f64, SIGMA_M))
         .collect();
-    (found, scan)
+    Seen {
+        found,
+        scan,
+        cloud,
+        lidar,
+    }
 }

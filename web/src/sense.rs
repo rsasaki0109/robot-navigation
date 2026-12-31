@@ -17,11 +17,12 @@ use serde_json::{json, Value};
 
 use crate::dome;
 use crate::legs::{self, Kind};
+use crate::survey::{Survey, UNSEEN_M};
 
 const BEAMS: usize = 360;
 const RANGE_M: f64 = 8.0;
 pub(crate) const NOISE_M: f64 = 0.02;
-const STEP_M: f64 = 0.02;
+pub(crate) const STEP_M: f64 = 0.02;
 const LASER_M: f64 = 0.3;
 /// A body as the detector takes it to be, and how far off it may be (m).
 pub(crate) const BODY_M: f64 = 0.25;
@@ -42,9 +43,22 @@ pub(crate) struct Tops {
     height: usize,
     cell: f64,
     z: Vec<f64>,
+    /// The same as the robot has it, if it made its own map (none: not seen).
+    #[serde(default)]
+    known: Vec<Option<f64>>,
 }
 
 impl Tops {
+    /// The building as the robot has it, taken out of what is there.
+    pub(crate) fn take_known(&mut self) -> Option<Tops> {
+        let z = std::mem::take(&mut self.known);
+        (z.len() == self.z.len()).then(|| Tops {
+            z: z.iter().map(|z| z.unwrap_or(UNSEEN_M)).collect(),
+            known: Vec::new(),
+            ..*self
+        })
+    }
+
     pub(crate) fn whole(&self) -> bool {
         self.cell > 0.0 && self.z.len() == self.width * self.height
     }
@@ -82,6 +96,9 @@ pub(crate) struct Look {
     /// so far nose down (rad).
     #[serde(default)]
     mid: Option<[f64; 2]>,
+    /// For `survey`: how wide the robot is, to have the map so far as well.
+    #[serde(default)]
+    map: Option<f64>,
 }
 
 pub(crate) struct Person {
@@ -282,14 +299,18 @@ pub(crate) struct Eyes {
     tracker: Cartesian3DTracker,
     kind: Kind,
     sequence: u64,
+    known: Option<Tops>,
+    survey: Survey,
 }
 
 impl Eyes {
-    pub(crate) fn new() -> Option<Self> {
+    pub(crate) fn new(known: Option<Tops>) -> Option<Self> {
         Some(Self {
             tracker: Cartesian3DTracker::new(tracking()).ok()?,
             kind: Kind::default(),
             sequence: 0,
+            known,
+            survey: Survey::default(),
         })
     }
 
@@ -306,10 +327,12 @@ impl Eyes {
         let really = tilt + DVec2::new(off(1), off(2));
         let people: Vec<Person> = q.people.iter().flat_map(|p| body(p)).collect();
         if q.dome {
-            let (found, scan) =
-                dome::look(tops, eye, tilt, really, &people, q.chin, q.mid, q.t, q.seed);
-            let tracks = self.track(&found, q.t);
-            return json!({ "t": q.t, "tracks": tracks, "lean": [0.0, 0.0], "dome": true, "scan": scan });
+            let known = self.known.as_ref();
+            let seen = dome::look(
+                tops, known, eye, tilt, really, &people, q.chin, q.mid, q.t, q.seed, false,
+            );
+            let tracks = self.track(&seen.found, q.t);
+            return json!({ "t": q.t, "tracks": tracks, "lean": [0.0, 0.0], "dome": true, "scan": seen.scan });
         }
         let beams: Vec<Beam> = (0..BEAMS)
             .map(|k| {
@@ -360,6 +383,25 @@ impl Eyes {
                 })
                 .collect::<Vec<_>>(),
         })
+    }
+
+    /// A scan of its 3D laser into the map it is making; nobody looked for.
+    pub(crate) fn survey(&mut self, tops: &Tops, q: &Look) -> Value {
+        let at = DVec2::new(q.at[0], q.at[1]);
+        let eye = Eye {
+            at,
+            z: q.at[2] + LASER_M,
+        };
+        let slope = DVec2::new(q.slope, 0.0);
+        let off = |k: u64| TILT_SIGMA * noise((k << 40) + q.seed);
+        let really = slope + DVec2::new(off(1), off(2));
+        let people: Vec<Person> = q.people.iter().flat_map(|p| body(p)).collect();
+        let seen = dome::look(
+            tops, None, eye, slope, really, &people, q.chin, q.mid, q.t, q.seed, true,
+        );
+        self.survey.see(&seen.cloud, seen.lidar, slope, at, q.t);
+        let map = q.map.map(|r| self.survey.map(tops.width, tops.height, r));
+        json!({ "t": q.t, "tracks": [], "lean": [0.0, 0.0], "dome": true, "scan": seen.scan, "map": map })
     }
 
     /// The people of one scan into the tracker; everyone it is sure of, as

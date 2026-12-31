@@ -81,6 +81,18 @@ select, button { background: var(--bg); color: var(--text); border: 1px solid va
 button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; position: relative; }
 .stage canvas { display: block; touch-action: none; cursor: crosshair; }
+.own { margin: 0 0 10px; }
+.own .group { margin-top: 6px; }
+.own[hidden], .own [hidden], .pad[hidden] { display: none; }
+.own p { margin: 0; font-size: 0.9rem; }
+.own .found { color: var(--muted); min-height: 1.4em; }
+.own .found.ok { color: var(--goal); font-weight: 600; }
+.own .go:enabled { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.own button:disabled { opacity: 0.5; cursor: default; }
+.pad { position: absolute; right: 14px; bottom: 14px; width: 104px; height: 104px; border-radius: 50%; touch-action: none; cursor: grab;
+  background: color-mix(in srgb, var(--panel) 70%, transparent); border: 2px solid var(--accent); }
+.pad i { position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; margin: -21px; border-radius: 50%; background: var(--accent); }
+@media (max-width: 700px) { .pad { width: 84px; height: 84px; right: 6px; bottom: 6px; } .pad i { width: 34px; height: 34px; margin: -17px; } }
 .hint { color: var(--muted); font-size: 0.8rem; margin: 6px 2px 0; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 10px; }
 .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }

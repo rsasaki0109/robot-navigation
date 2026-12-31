@@ -1,7 +1,7 @@
 // Runs the planner (nav.wasm) off the page's thread: {map} sets the map, {ground}
 // the ground to walk on,
 // {tops} what the laser looks at, {sense} takes a scan and posts back what
-// it shows, {plan} plans and posts back {plan, facing, ms} or {error, ms}; when there is
+// it shows, {survey} one for a map of its own, {plan} plans and posts back {plan, facing, ms} or {error, ms}; when there is
 // no plan, again with each of `retry` in turn, `tried` of them.
 let ex = null;
 const enc = new TextEncoder();
@@ -26,9 +26,9 @@ onmessage = async (e) => {
     call("set_map", body);
     return;
   }
-  if (!ex.set_tops && (kind === "tops" || kind === "sense")) {
+  if (kind === "tops" ? !ex.set_tops : kind !== "map" && kind !== "ground" && !ex[kind]) {
     // The browser still has a nav.wasm from before it had eyes.
-    if (kind === "sense") postMessage({ id, blind: true });
+    if (kind !== "tops") postMessage({ id, blind: true });
     return;
   }
   if (kind === "tops") {
