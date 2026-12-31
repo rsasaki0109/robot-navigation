@@ -12,16 +12,19 @@
 //     laser too, larger; BEFORE has people walked that many s before.
 //     With MODE (and SCENE, EYES) it films this planner so instead: for
 //     flow_video.py.
+//     STEP=2 is how many 1/30 s there are from picture to picture, VIEW=640x300
+//     their size (times 1.5).
 // SITE: web/www with nav.wasm in it. Needs playwright with its Chromium.
 const http = require("http"), fs = require("fs"), path = require("path");
 const { chromium } = require("playwright");
 const [, , what, site, out, arg, secs] = process.argv, root = path.resolve(site);
+const VIEW = (process.env.VIEW || "640x300").split("x").map(Number), STEP = Number(process.env.STEP || 2);
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm" };
 const server = http.createServer((req, res) => {
   const [p, q] = req.url.split("?");
   if (p === "/film") {
     res.writeHead(200, { "content-type": "text/html" });
-    return res.end(`<body style="margin:0"><iframe style="border:0;width:640px;height:300px;display:block" src="/index.html?${q}"></iframe>`);
+    return res.end(`<body style="margin:0"><iframe style="border:0;width:${VIEW[0]}px;height:${VIEW[1]}px;display:block" src="/index.html?${q}"></iframe>`);
   }
   const f = path.join(root, path.normalize(p));
   if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
@@ -54,7 +57,7 @@ async function runs(browser, base) {
 
 async function film(browser, base) {
   const scan = !!process.env.SCAN;
-  const page = await browser.newPage({ viewport: scan ? { width: 1280, height: 720 } : { width: 640, height: 300 }, deviceScaleFactor: 1.5 });
+  const page = await browser.newPage({ viewport: scan ? { width: 1280, height: 720 } : { width: VIEW[0], height: VIEW[1] }, deviceScaleFactor: 1.5 });
   await page.goto(`${base}/film?embed&record&scene=${process.env.SCENE || "loft"}&lag=0.1&mode=${process.env.MODE || (arg === "ours" ? "forecast" : "now")}&eyes=${process.env.EYES || "told"}&before=${process.env.BEFORE || 0}`);
   if (scan) await page.evaluate(() => { const s = document.querySelector("iframe").style; s.width = "1280px"; s.height = "720px"; });
   const f = page.frames().find((x) => x.url().includes("index.html"));
@@ -66,8 +69,8 @@ async function film(browser, base) {
   }
   fs.mkdirSync(path.join(out, arg), { recursive: true });
   const log = [];
-  for (let i = 0; i < Number(secs || 37) * 15; i++) {
-    const r = await f.evaluate(() => window.__rec(2));
+  for (let i = 0; i < Number(secs || 37) * 30 / STEP; i++) {
+    const r = await f.evaluate((n) => window.__rec(n), STEP);
     log.push([r.t, r.contacts, r.arrived]);
     await page.screenshot({ path: path.join(out, arg, String(i).padStart(4, "0") + ".jpg"), type: "jpeg", quality: 93 });
   }
