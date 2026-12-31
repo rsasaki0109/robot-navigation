@@ -239,6 +239,7 @@ impl Survey {
             tops.extend(top(stands.into_iter()).map(|z| (at, z)));
         }
         self.under_foot(&mut tops);
+        self.few_points(&mut tops);
         let xs = || tops.keys().map(|k| k[0]);
         let ys = || tops.keys().map(|k| k[1]);
         let ([x0, y0], [x1, y1]) = ([xs().min()?, ys().min()?], [xs().max()?, ys().max()?]);
@@ -278,6 +279,40 @@ impl Survey {
             .map(|p| stand(&tops, p, radius).map_or(NOT_THERE_M, cm))
             .collect();
         json!({ "top": top, "walk": walk, "stand": stand })
+    }
+
+    /// Of a floor seen at a slant, few points and more beams skimming over it
+    /// may be all there is: enough where it is as high as what is round it.
+    fn few_points(&self, tops: &mut HashMap<[i32; 2], f64>) {
+        let mut few: HashMap<[i32; 2], Vec<f64>> = HashMap::new();
+        for ([i, j, _], c) in self.cells.iter().filter(|c| c.1.n > 0) {
+            if !tops.contains_key(&[*i, *j]) {
+                let z = f64::from(c.sum) / f64::from(c.n);
+                few.entry([*i, *j]).or_default().push(z);
+            }
+        }
+        loop {
+            let mut more = Vec::new();
+            for (at, zs) in &few {
+                let round = (-3..=3).flat_map(|b| (-3..=3).map(move |a| [at[0] + a, at[1] + b]));
+                let mut round: Vec<f64> = round.filter_map(|q| tops.get(&q).copied()).collect();
+                if round.len() < 5 {
+                    continue;
+                }
+                round.sort_by(f64::total_cmp);
+                let mid = round[round.len() / 2];
+                let off = |z: &f64| (z - mid).abs();
+                let near = zs.iter().min_by(|a, b| off(a).total_cmp(&off(b)));
+                more.extend(near.filter(|z| off(z) < LAYER_M).map(|z| (*at, *z)));
+            }
+            if more.is_empty() {
+                return;
+            }
+            for (at, z) in more {
+                few.remove(&at);
+                tops.insert(at, z);
+            }
+        }
     }
 
     /// Where it has walked there is ground, whether seen or not (its nose is
