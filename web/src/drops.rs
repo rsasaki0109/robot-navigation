@@ -12,7 +12,7 @@ use glam::{DVec2, DVec3};
 /// metre): the body leans half a degree other than it says.
 const UNDER_M: f64 = 0.08;
 const LEAN: f64 = 0.015;
-/// One that far under it is under it from where it was so far under it (m).
+/// A point no further under the floor than this is on it (m).
 const EDGE_M: f64 = 0.03;
 /// Where it has not seen the floor so far round a drop, there is none either.
 const GOES_ON_M: f64 = 1.0;
@@ -108,7 +108,8 @@ impl Drops {
                 let Some(z) = self.floor(c) else {
                     continue;
                 };
-                if q.z > z - if deep { EDGE_M } else { slack } {
+                // It came through the floor where the hole already was.
+                if q.z > z - if deep { 0.0 } else { slack } {
                     break;
                 }
                 deep = true;
