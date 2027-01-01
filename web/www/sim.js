@@ -9,6 +9,7 @@ import { Crowd, makePerson, makeTable, makeCounter, makePillar, makeShelf, makeS
 import { loadPeople, bodyReady, warmPeople, makeBody } from "./people.js";
 import { loadGo2, go2Ready, makeGo2 } from "./robots.js";
 import { makeRoom, surface, roomLight } from "./room.js";
+import { makeHoles, DEEP } from "./holes.js";
 
 const W = 14, H = 8, TOP = 2.6, CELL = 0.1;
 const GW = Math.round(W / CELL), GH = Math.round(H / CELL), GD = Math.round(TOP / CELL);
@@ -42,6 +43,12 @@ const L = JA
       cutLine: "行列を横切りました",
       slow: "減速: ドアの向こうが見えません",
       looks: "体を傾けて、階段の上を見ています",
+      hole: {
+        dig: "行く手の床に穴をあける", eyes: "床も見えるように、背中の 3D レーザーに替えました", sees: "床がないと気づきました", waits: "穴の向こうへ行く道がありません。人の通り道を空けて待ちます。", fell: "穴に落ちた！",
+        blind: "レーザーで床が見える前に落ちました。足元から約 1.3 m は見えません。「やり直し」でスタートに戻ります。",
+        costmap: "この設定のロボットは床を見ていないので、落ちました。「やり直し」でスタートに戻ります。",
+        who: "穴に気づけるのは、自分で歩く四足ロボットだけです", where: "穴をあけられるのは、1 階の何もない床だけです", near: "ロボットに近すぎます", pick: "床をクリックかドラッグすると、そこに穴があきます",
+      },
       own: {
         begin: "地図も自分で作らせる: 一度運転する", go: "この地図で、自分で登る", auto: "おまかせで一周", again: "地図を作り直す", stop: "やめる",
         drive: "矢印キー（WASD）か右下のパッドで運転してください。背中の 3D レーザーで見つけた床と段が塗られていきます。人はよけません。",
@@ -68,6 +75,12 @@ const L = JA
       cutLine: "Cut through a queue",
       slow: "Slowing: can't see through the doorway",
       looks: "Leaning back to look up the stairs",
+      hole: {
+        dig: "Dig a hole in its way", eyes: "Now with the 3D laser on its back, which sees the floor", sees: "It sees that the floor is not there", waits: "No way past the hole. It waits where nobody walks.", fell: "It fell in!",
+        blind: "It fell in before its laser saw that the floor is not there: it sees none nearer than some 1.3 m. Restart puts it back.",
+        costmap: "Set like this it does not look at the floor, and fell in. Restart puts it back.",
+        who: "Only for the quadruped, walking by itself", where: "Holes go in the ground floor, where nothing stands", near: "Too close to the robot", pick: "Click the floor, or drag over it, for a hole there",
+      },
       own: {
         begin: "Let it make its own map: drive it round once", go: "Climb by itself, on this map", auto: "Drive it for me", again: "New map", stop: "Stop this",
         drive: "Drive it: arrow keys (WASD) or the pad on the view. The floor and steps it finds with the 3D laser on its back are painted in. It does not avoid people while you drive.",
@@ -309,6 +322,7 @@ function eyeMessage(e) {
   if (e.data.blind) { eyesWish = "told"; reset(); return; }
   if (e.data.error) return;
   if (e.data.map && driven()) own.learn(e.data.map);
+  if (e.data.drops && holes.found(e.data.drops)) noFloor();
   remember(e.data);
   tracks = e.data.tracks;
   scan = e.data;
@@ -324,15 +338,20 @@ function openEyes() {
   tracks = []; scan = null; lately = []; sensing = 0; scans = 0; scanned = -1; known = new Map();
   lean = [0, 0]; leans = [0, 0];
   $("eyes").value = ["look", "dome", "chin", "mid"].includes(eyesWish) && !onGround() ? "laser" : eyesWish;
+  if (holes.found([])) postGround();
   const on = eyesOpen();
   $("knows").checked = knowsWish ?? !on;
   $("eyes").disabled = !hasEyes() || !!own?.on;
   for (const v of ["look", "dome", "chin", "mid"]) $("eyes").querySelector(`[value=${v}]`).disabled = !onGround();
   if (!on) return;
   if (!eyeWorker) { eyeWorker = new Worker("worker.js"); eyeWorker.onmessage = eyeMessage; }
+  sendTops();
+}
+// `same`: the same building, but for its holes; what it has seen is kept.
+function sendTops(same) {
   const z = new Array(GW * GH).fill(0);
   for (let i = 0; i < occ.length; i++) if (occ[i]) z[i % (GW * GH)] = Math.max(z[i % (GW * GH)], Math.round((Math.floor(i / (GW * GH)) + 1) * 10) / 100);
-  eyeWorker.postMessage({ kind: "tops", body: { width: GW, height: GH, cell: CELL, z, known: onOwn() ? own.map.top : undefined } });
+  eyeWorker.postMessage({ kind: "tops", body: { width: GW, height: GH, cell: CELL, z, known: onOwn() ? own.map.top : undefined, holes: holes.list.map((h) => [...h, DEEP]), same } });
 }
 // The laser meets shins, not bodies: which way someone faces, and how far one
 // leg is before the other (m): a step of up to 0.2 m either way, two in 1.1 m.
@@ -370,7 +389,7 @@ function look(at_s) {
   });
 }
 function stepEyes(dt) {
-  if (!eyesOpen()) return;
+  if (!eyesOpen() || fell) return;
   if (chinned()) {
     // And with its front up, when the ground ahead of it is higher.
     const c = Math.cos(robot.th), s = Math.sin(robot.th), g = groundAt(robot.x, robot.y);
@@ -932,7 +951,67 @@ function loftGround(x, y) {
 // over an edge (the ground within its radius more than 0.35 m apart).
 const GROUND_M = 0.2;
 let stands = null; // that, as it is
+let groundZ = null; // and as the robot has it, but for the holes it has found
+// How far it stays from those (m): a hole's near edge is seen last, and was
+// some 0.2 m nearer than it took it to be where it fell in.
+const CLEAR = SHAPES.legged.radius + 0.2;
+function postGround() {
+  if (!groundZ) return;
+  const nx = Math.round(W / GROUND_M), ny = Math.round(H / GROUND_M), z = groundZ.slice(), n = Math.ceil(CLEAR / GROUND_M);
+  for (const [x, y] of holes.seen)
+    for (let j = Math.max(0, Math.floor(y / GROUND_M) - n); j <= Math.min(ny - 1, Math.floor(y / GROUND_M) + n); j++)
+      for (let i = Math.max(0, Math.floor(x / GROUND_M) - n); i <= Math.min(nx - 1, Math.floor(x / GROUND_M) + n); i++)
+        if (Math.hypot((i + 0.5) * GROUND_M - x, (j + 0.5) * GROUND_M - y) < CLEAR) z[j * nx + i] = 10;
+  barred = holes.seen.length ? (x, y) => z[Math.floor(y / GROUND_M) * nx + Math.floor(x / GROUND_M)] === 10 : () => false;
+  worker.postMessage({ kind: "ground", body: { width: nx, height: ny, cell: GROUND_M, origin: [GROUND_M / 2, GROUND_M / 2], z } });
+}
+let barred = () => false;
+// How near a place is to where it has found no floor.
+const toHole = (x, y) => holes.seen.reduce((d, c) => Math.min(d, Math.hypot(c[0] - x, c[1] - y)), Infinity);
+// Where a plan comes over a hole it has found since: the index of that point
+// (-1: nowhere). Away from one it is by already is no matter.
+function overHole(pl) {
+  if (!holes.seen.length) return -1;
+  const near = Math.min(CLEAR - 0.05, toHole(robot.x, robot.y) - 0.01);
+  return pl.pts.findIndex(([s, x, y]) => s > t && toHole(x, y) < near);
+}
+// With no way past a hole it waits where nobody walks: within 2.5 m, off the
+// lines people are on, either way (they come back).
+let spot = null;
+function outOfTheWay(x, y, who) {
+  const room = (u, v) => who.reduce((m, p) => {
+    const k = Math.hypot(p.vx, p.vy) > 0.2 ? Math.max(-5, Math.min(5, ((u - p.x) * p.vx + (v - p.y) * p.vy) / (p.vx * p.vx + p.vy * p.vy))) : 0;
+    return Math.min(m, Math.hypot(u - p.x - k * p.vx, v - p.y - k * p.vy));
+  }, 1.3) - 0.1 * Math.hypot(u - x, v - y);
+  const free = (u, v) => stands(u, v) && toHole(u, v) > 0.9 && groundTo(u, v) < groundTo(x, y) + 0.05;
+  // Where it meant to wait already, or is, unless elsewhere is a good deal better.
+  let best = spot && free(...spot) ? spot : [x, y], most = room(...best) + 0.25;
+  for (let v = y - 2.4; v <= y + 2.5; v += 0.4)
+    for (let u = x - 2.4; u <= x + 2.5; u += 0.4)
+      if (free(u, v) && room(u, v) > most) { most = room(u, v); best = [u, v]; }
+  return (spot = best);
+}
+// It goes as far as it may, and stands there till there is a new one.
+function stopShort(pl) {
+  const k = pl ? overHole(pl) : -1;
+  if (k < 0) return pl;
+  const [s, x, y, z] = k ? pl.pts[k - 1] : [t, robot.x, robot.y, robot.z];
+  return { ...pl, why: null, pts: [...pl.pts.slice(0, k), [Math.max(s, t) + 60, x, y, z]] };
+}
+// The robot has found a hole, or more or less of it: a new plan at once.
+function noFloor() {
+  postGround();
+  if (!holes.seen.length) return;
+  if (t - sawHole > 4) toast(L.hole.sees);
+  sawHole = t;
+  const was = plan;
+  plan = stopShort(plan); nextPlan = stopShort(nextPlan);
+  if (plan !== was) showPlan();
+  lastReplan = -1;
+}
+let sawHole = -9;
 function sendGround() {
+  groundZ = null; barred = () => false;
   if (!terrain) {
     worker.postMessage({ kind: "ground", body: { width: 0, height: 0, cell: GROUND_M, origin: [0, 0], z: [] } });
     return;
@@ -961,7 +1040,8 @@ function sendGround() {
       z.push(hit || hi - lo > 0.35 ? 10 : g);
     }
   stands = (x, y) => x > 0 && y > 0 && x < W && y < H && z[Math.floor(y / GROUND_M) * nx + Math.floor(x / GROUND_M)] < 10;
-  worker.postMessage({ kind: "ground", body: { width: nx, height: ny, cell: GROUND_M, origin: [GROUND_M / 2, GROUND_M / 2], z: onOwn() ? own.map.stand : z } });
+  groundZ = onOwn() ? own.map.stand : z;
+  postGround();
 }
 
 function loadScene(name) {
@@ -977,6 +1057,7 @@ function loadScene(name) {
   start = home = s.start;
   goal = s.goal;
   terrain = s.ground || null;
+  holes.clear();
   own?.set(null);
   offerOwn();
   sensed = !!SCENES[name].eyes || Q.has("laser"); // ?laser: in any flat scene
@@ -1009,8 +1090,52 @@ beginOwn.addEventListener("click", () => startOwn("drive"));
 function offerOwn() {
   if (!ownPanel) return;
   ownPanel.hidden = !terrain;
-  if (!own?.on) ownPanel.replaceChildren(beginOwn);
+  const t = document.querySelector('[data-tool="hole"]');
+  if (t) t.hidden = !terrain;
+  if (!terrain && tool === "hole") pickTool("goal");
+  if (!own?.on) ownPanel.replaceChildren(beginOwn, digAhead);
 }
+// A hole on the way it means to go, 2.6 m on or a little further, with room
+// to go round it if there is any.
+const digAhead = document.createElement("button");
+digAhead.textContent = L.hole.dig;
+digAhead.addEventListener("click", () => {
+  const h = onGround() && !fell && plan && wayHole();
+  if (h) return void dig(h);
+  // None fits on its way: the visitor's own choice.
+  pickTool("hole");
+  toast(L.hole.pick);
+});
+function wayHole() {
+  let gone = 0;
+  for (let k = 1; k < plan.pts.length; k++) {
+    const [s, x, y] = plan.pts[k], [, px, py] = plan.pts[k - 1];
+    if (s <= t) continue;
+    gone += Math.hypot(x - px, y - py);
+    const h = holes.between(x, y, x, y);
+    if (gone > 2.6 && holes.near(h, robot.x, robot.y) > 1.8 && Math.hypot(goal[0] - x, goal[1] - y) > 1.2 && !holes.at(x, y, 0.8) && holes.fits(h)) return h;
+  }
+  return null;
+}
+function dig(h) {
+  if (!onGround() || driven()) return void toast(L.hole.who, "bad");
+  if (!holes.fits(h)) return void toast(L.hole.where, "bad");
+  if (holes.near(h, robot.x, robot.y) < 0.5) return void toast(L.hole.near, "bad");
+  holes.dig(h);
+  // Only a 3D laser that looks down sees the floor.
+  if ($("mode").value === "forecast" && !["mid", "chin"].includes(eyesKind())) {
+    eyesWish = "mid";
+    const was = [tracks, known];
+    openEyes();
+    [tracks, known] = was;
+    toast(L.hole.eyes);
+  } else if (eyeWorker && eyesOpen()) sendTops(true);
+}
+function fillIn(h) {
+  holes.fill(h);
+  if (eyeWorker && eyesOpen()) sendTops(true);
+}
+let fell = null; // since when it lies in a hole
 let home = null; // where the scene has it start
 async function startOwn(how, map) {
   if (!own) {
@@ -1024,6 +1149,7 @@ async function startOwn(how, map) {
   }
   if (!terrain) return;
   if (how) { $("shape").value = "legged"; $("mode").value = "forecast"; }
+  if (how === "drive") holes.clear(); // they are for what the map does not have
   if (map) [own.map, own.from] = [map, map.from];
   start = how === "go" ? own.from : home;
   own.set(how);
@@ -1046,6 +1172,8 @@ function reset() {
   pending = false;
   planId++; // answers to earlier queries are dropped
   t = 0;
+  fell = spot = null; sawHole = -9;
+  for (const h of holes.list) if (holes.near(h, start[0], start[1]) < 0.4) holes.fill(h);
   lastReplan = heldAt = -1;
   seen = null;
   lastWhy = null; whyUntil = -1; slowed = false;
@@ -1323,7 +1451,11 @@ function stepPeople(dt) {
         else { p.dir = -p.dir; p.wait = 0.8; }
       }
     }
+    const was = [p.x, p.y];
     place(p);
+    // They see a hole, and turn round before it.
+    const h = holes.list.length && !p.poly && groundAt(p.x, p.y) < 0.1 && holes.at(p.x, p.y, 0.35);
+    if (h && holes.near(h, p.x, p.y) < holes.near(h, ...was)) { p.s -= (p.dir * p.v * dt) / len; p.dir = -p.dir; p.wait = 0.5; place(p); }
   }
 }
 
@@ -1556,6 +1688,7 @@ function mayTurn(p) {
 const planAt = (r, tt) => (r.nextPlan && tt >= r.nextPlan.pts[0][0] ? r.nextPlan : r.plan);
 let heldAt = -1; // when it last stopped short of someone, off its plan
 function requestPlan() {
+  if (fell) return;
   if (pending || !goal) return;
   // Plan from where the robot will be once the answer is back, by the
   // sim's clock (slower than the wall's when frames are slow, faster at
@@ -1567,7 +1700,7 @@ function requestPlan() {
   askedAt = t;
   const tq = t + lead;
   const from = planAt({ plan, nextPlan }, tq);
-  const [x, y, z] = from ? at(from, tq) : [robot.x, robot.y, robot.z];
+  let [x, y, z] = from ? at(from, tq) : [robot.x, robot.y, robot.z];
   if (meet != null && stats.arrived == null) goal = meetGoal(tq, x, y);
   const forecastOn = $("mode").value === "forecast";
   // With people who stand for it, the forecast planner knows they do; a
@@ -1580,6 +1713,17 @@ function requestPlan() {
   // On a scene with stairs the forecast planner walks the ground; the
   // costmap side has the one floor, where they are walls.
   const walk = forecastOn && onGround();
+  // Nearer to a hole than it likes: from the nearest place that is not.
+  detour = null;
+  if (walk && barred(x, y)) {
+    let best = 0.7;
+    for (let a = 0; a < 2 * Math.PI; a += Math.PI / 12)
+      for (let d = 0.05; d < best; d += 0.05) {
+        const u = x + d * Math.cos(a), v = y + d * Math.sin(a);
+        if (stands(u, v) && !barred(u, v)) { best = d; detour = { from: [tq, x, y, z], d }; [detour.x, detour.y] = [u, v]; }
+      }
+    if (detour) [x, y, z] = [detour.x, detour.y, groundTo(detour.x, detour.y)];
+  }
   // Crouching: a point in posture space (the map grown by its radius),
   // people grown by it too; it may crouch on a forecast, while the
   // costmap side has one height, standing.
@@ -1686,6 +1830,9 @@ function requestPlan() {
   const retry = [];
   if (sigma > 0.05) retry.push({ sigma_growth: 0.05, max_risk: 0.5 });
   if (sigma > 0) retry.push({ sigma_growth: 0.05, max_risk: 1.0 });
+  const waits = walk && holes.seen.length > 0;
+  if (waits) retry.push({ goal: outOfTheWay(x, y, on), sigma_growth: 0.05 });
+  askAside = waits ? retry.length : -1;
   worker.postMessage({
     kind: "plan",
     id: ++planId,
@@ -1695,7 +1842,7 @@ function requestPlan() {
       goal: goal[2] == null || !shape.outline ? [goal[0], goal[1]] : [goal[0], goal[1], goal[2]],
       z: walk ? [0, 0] : crawl ? [z, POSE.stand] : [onGround() ? shape.z : z, gz],
       ground: walk,
-      kept: walk && plan ? [[tq, x, y, z], ...plan.pts.filter((q) => q[0] > tq)] : undefined,
+      kept: walk && plan && !detour && overHole(plan) < 0 ? [[tq, x, y, z], ...plan.pts.filter((q) => q[0] > tq)] : undefined,
       gain: Number(Q.get("gain") ?? 1), // s; ?gain= to try others
       team: mates.length ? mates.map((m) => {
         const its = planAt(m, tq), [mx, my] = its ? at(its, tq) : [m.x, m.y];
@@ -1762,15 +1909,22 @@ worker.onmessage = (e) => {
     showPlan();
     return;
   }
+  if (detour) {
+    const s = detour.d / 0.4;
+    r.plan = [detour.from, ...r.plan.map(([u, ...p]) => [u + s, ...p])];
+    if (r.facing) r.facing = [r.facing[0], ...r.facing];
+  }
   ahead = r.aim || null;
   const end = r.plan[r.plan.length - 1];
-  const target = r.aim || goal;
+  const waits = r.tried === askAside;
+  if (!waits) spot = null;
+  const target = r.aim || (waits ? spot : goal);
   const short = target && Math.hypot(end[1] - target[0], end[2] - target[1]) > 0.35;
   // A plan cut short by the search budget now and then is normal (the next
   // one goes on); say so only when it keeps happening.
   shortRun = short ? shortRun + 1 : 0;
-  $("status").textContent = shortRun >= 3 ? L.partial : "";
-  nextPlan = { pts: r.plan, facing: r.facing, aim: r.aim, why: target ? explain(r.plan, target) : null };
+  $("status").textContent = waits ? L.hole.waits : shortRun >= 3 ? L.partial : "";
+  nextPlan = stopShort({ pts: r.plan, facing: r.facing, aim: r.aim, why: target ? explain(r.plan, target) : null });
 };
 
 // Why the plan does what it does, about the person it plans round (only on
@@ -1827,6 +1981,20 @@ function explain(pts, target) {
 
 const walk = (s) => s && !s.now;
 
+// A foot over the edge: the run ends there. In it goes, where it fits.
+function fall() {
+  const [x0, y0, x1, y1] = FALLEN(), fit = (v, lo, hi) => (hi - lo < 0.7 ? (lo + hi) / 2 : Math.max(lo + 0.35, Math.min(hi - 0.35, v)));
+  const c = Math.cos(robot.th), s = Math.sin(robot.th);
+  fell = { t, x: robot.x, y: robot.y, z: robot.z, to: [fit(robot.x + 0.3 * c, x0, x1), fit(robot.y + 0.3 * s, y0, y1)] };
+  plan = nextPlan = null; planId++; pending = false;
+  showPlan();
+  stats.fell = true;
+  ring(robot.x, robot.y, 0, css("--contact"), 1.0);
+  toast(L.hole.fell, "bad");
+  $("status").textContent = $("mode").value === "forecast" && ["mid", "chin"].includes(eyesKind()) && eyesOpen() ? L.hole.blind : L.hole.costmap;
+}
+const FALLEN = () => holes.list.reduce((a, b) => (holes.near(b, robot.x, robot.y) < holes.near(a, robot.x, robot.y) ? b : a));
+
 function stepMates(dt) {
   for (const m of mates) {
     if (m.nextPlan && t >= m.nextPlan.pts[0][0]) { m.plan = m.nextPlan; m.nextPlan = null; }
@@ -1841,7 +2009,17 @@ function stepMates(dt) {
   }
 }
 
+let detour = null;
+let askAside = -1; // so many questions on, the answer is where to wait
 function stepRobot(dt) {
+  if (fell) {
+    const s = t - fell.t, down = Math.min(DEEP - 0.25, 4.9 * s * s);
+    robot.x = fell.x + (fell.to[0] - fell.x) * Math.min(1, s / 0.35);
+    robot.y = fell.y + (fell.to[1] - fell.y) * Math.min(1, s / 0.35);
+    robot.z = fell.z - down;
+    return;
+  }
+  if (holes.list.length && onGround() && robot.z < 0.1 && holes.under(robot.x, robot.y, robot.th)) return void fall();
   if (driven()) {
     const { x, y } = robot;
     own.step(dt, robot, people, Number($("speed").value));
@@ -1947,6 +2125,7 @@ function robotGap(p) {
 }
 
 function score() {
+  if (fell) { stats.touching = false; return; }
   let touching = false;
   const near = (g) => {
     if (stats.arrived == null) stats.closest = Math.min(stats.closest, g);
@@ -2120,16 +2299,26 @@ function setFloor(kind) {
   if (floor.material.map && !floor.userData.shared) floor.material.map.dispose();
   floor.userData.shared = false;
   const m = (floor.material = new THREE.MeshStandardMaterial({ map, roughness: kind === "wood" ? 0.55 : 0.8 }));
+  holes.cut();
   if (Q.has("plain")) return;
   return surface(kind).then((s) => {
     if (floor.material !== m) return;
     for (const k of ["map", "normalMap", "roughnessMap"]) s[k].repeat.set(W / s.size, H / s.size);
     floor.material = new THREE.MeshStandardMaterial({ map: s.map, normalMap: s.normalMap, ...(kind === "wood" ? { roughness: 0.6 } : { roughnessMap: s.roughnessMap }), color: dark ? "#8a8f96" : "#ffffff" });
+    holes.cut();
     floor.userData.shared = true;
     grid.visible = false;
   }).catch((e) => console.warn("floor:", e));
 }
 floor.rotation.x = -Math.PI / 2;
+const holes = makeHoles({
+  scene, floor, V, W, H, CELL,
+  flat(x, y) {
+    if (x < 0 || y < 0 || x > W || y > H || groundAt(x, y) > 0.01) return false;
+    for (let k = 0; k < GD; k++) if (occ[(k * GH + Math.floor(y / CELL)) * GW + Math.floor(x / CELL)]) return false;
+    return true;
+  },
+});
 floor.receiveShadow = true;
 scene.add(floor);
 const grid = new THREE.GridHelper(W, W, css("--route"), css("--route"));
@@ -2801,8 +2990,8 @@ function syncHud() {
   h("t").textContent = (stats.arrived != null ? stats.arrived : t - (stats.from || 0)).toFixed(1) + L.sec;
   h("contacts").textContent = L.contacts(stats.contacts);
   h("contacts").classList.toggle("bad", stats.contacts > 0);
-  h("cuts").hidden = !stats.cuts && !stats.cutsQ;
-  h("cuts").textContent = stats.cutsQ ? L.cutsLine(stats.cutsQ) : L.cuts(stats.cuts);
+  h("cuts").hidden = !stats.cuts && !stats.cutsQ && !fell;
+  h("cuts").textContent = fell ? L.hole.fell : stats.cutsQ ? L.cutsLine(stats.cutsQ) : L.cuts(stats.cuts);
   // An explanation stays up at least 1 s, so as not to flicker between plans.
   const now = plan && plan.why && stats.arrived == null && t < plan.why.tb ? plan.why : null;
   if (now) { lastWhy = now; whyUntil = Math.max(now.tb, t + 1); }
@@ -2962,6 +3151,10 @@ function draw() {
   if (drag && drag.kind === "person") {
     dragLine.visible = true;
     dragLine.geometry.setFromPoints([V(drag.x0, drag.y0, 0.05), V(drag.x, drag.y, 0.05)]);
+  } else if (drag && drag.kind === "hole") {
+    const [x0, y0, x1, y1] = holes.between(drag.x0, drag.y0, drag.x, drag.y);
+    dragLine.visible = true;
+    dragLine.geometry.setFromPoints([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]].map(([x, y]) => V(x, y, 0.05)));
   } else dragLine.visible = false;
   if (follow) chase();
   // Near the people, their forecasts would fill the view: fainter.
@@ -3029,7 +3222,7 @@ if (RECORD) {
       recClock += 1 / 30;
       frame(recClock * 1000);
     }
-    return { t, arrived: stats.arrived, contacts: stats.contacts, closest: stats.closest, cuts: stats.cuts + stats.cutsQ, robot: [robot.x, robot.y, robot.z], people: people.map((p) => [p.x, p.y]) };
+    return { t, arrived: stats.arrived, contacts: stats.contacts, closest: stats.closest, cuts: stats.cuts + stats.cutsQ, fell: !!fell, robot: [robot.x, robot.y, robot.z], people: people.map((p) => [p.x, p.y]) };
   };
 }
 
@@ -3087,6 +3280,8 @@ el.addEventListener("pointerdown", (e) => {
     let best = -1, bd = 0.6;
     people.forEach((q, k) => { const d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; best = k; } });
     if (best >= 0) { people.splice(best, 1); post({ ev: "remove", k: best }); return; }
+    const h = holes.at(x, y, 0.1);
+    if (h) return void fillIn(h);
     el.setPointerCapture(e.pointerId);
     drag = { kind: "wall", x0: x, y0: y, x, y, erase: true };
     paint(x, y, true);
@@ -3125,6 +3320,7 @@ el.addEventListener("pointerup", () => {
     start = [x0, y0, far ? Math.atan2(y - y0, x - x0) : 0];
     reset();
   } else if (kind === "wall") sendMap();
+  else if (kind === "hole") dig(holes.between(x0, y0, x, y));
   drag = null;
 });
 
@@ -3219,12 +3415,11 @@ function paint(x, y, erase) {
   box(x - 0.15, y - 0.15, x + 0.15, y + 0.15, z1, erase ? 0 : 1);
 }
 
-document.querySelectorAll("[data-tool]").forEach((b) =>
-  b.addEventListener("click", () => {
-    tool = b.dataset.tool;
-    document.querySelectorAll("[data-tool]").forEach((o) => o.setAttribute("aria-pressed", o === b));
-  })
-);
+function pickTool(name) {
+  tool = name;
+  document.querySelectorAll("[data-tool]").forEach((o) => o.setAttribute("aria-pressed", o.dataset.tool === name));
+}
+document.querySelectorAll("[data-tool]").forEach((b) => b.addEventListener("click", () => pickTool(b.dataset.tool)));
 $("scene").addEventListener("change", () => loadScene($("scene").value));
 document.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", () => loadScene(b.dataset.pick)));
 $("shape").addEventListener("change", () => { leaveOwn(); if (posture) sendMap(); reset(); });
@@ -3308,6 +3503,10 @@ loadScene(SCENES[Q.get("scene")] ? Q.get("scene") : "loft");
 if (Q.get("view") === "follow") setFollow(true);
 // ?scene=loft&own: straight to making its map.
 if (Q.has("own") && !EMBED && terrain) await startOwn("drive");
+// ?scene=loft&hole: with one in its way as soon as it knows its way.
+if (Q.has("hole") && !EMBED && terrain) {
+  const soon = setInterval(() => { if (plan && !RECORD) { clearInterval(soon); digAhead.click(); } }, 100);
+}
 if (RECORD) { last = 0; draw(); } else requestAnimationFrame(frame);
 post({ ev: "ready" });
 // For tests: the state, read-only.
@@ -3315,6 +3514,15 @@ window.demo = {
   get people() { return people; }, get robot() { return robot; }, get goal() { return goal; }, get stats() { return stats; },
   get eyes() { return { open: eyesOpen(), tracks, lean, scan }; },
   occ: () => occ,
+  holes, dig, tell() { if (eyeWorker && eyesOpen()) sendTops(true); },
+  // So far on along its plan (m).
+  way(far) {
+    for (let k = 1, gone = 0; plan && k < plan.pts.length; k++) {
+      gone += Math.hypot(plan.pts[k][1] - plan.pts[k - 1][1], plan.pts[k][2] - plan.pts[k - 1][2]);
+      if (gone >= far) return plan.pts[k].slice(1, 3);
+    }
+    return null;
+  },
   own: startOwn, get mine() { return own; },
   // Where the floor point (x, y) is on the screen.
   screen(x, y) {

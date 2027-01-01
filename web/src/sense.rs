@@ -10,12 +10,13 @@ use factor_tracker_core::{
     Cartesian3DTracker, Cartesian3DTrackerConfig, FrameId, ObservationBatch3D,
     Position3DObservation, SensorId, Timestamp, TrackLifecycleState,
 };
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use nalgebra::{Matrix3, Vector3};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::dome;
+use crate::drops::Drops;
 use crate::legs::{self, Kind};
 use crate::survey::{Survey, UNSEEN_M};
 
@@ -24,6 +25,8 @@ const RANGE_M: f64 = 8.0;
 pub(crate) const NOISE_M: f64 = 0.02;
 pub(crate) const STEP_M: f64 = 0.02;
 const LASER_M: f64 = 0.3;
+/// Where it stands there is floor, this far round (m).
+const UNDER_FOOT_M: f64 = 0.3;
 /// A body as the detector takes it to be, and how far off it may be (m).
 pub(crate) const BODY_M: f64 = 0.25;
 pub(crate) const SIGMA_M: f64 = 0.1;
@@ -46,6 +49,12 @@ pub(crate) struct Tops {
     /// The same as the robot has it, if it made its own map (none: not seen).
     #[serde(default)]
     known: Vec<Option<f64>>,
+    /// Holes in the floor, `[x0, y0, x1, y1, how deep]`, that are on no map.
+    #[serde(default)]
+    holes: Vec<[f64; 5]>,
+    /// The same building as before, but for its holes.
+    #[serde(default)]
+    pub(crate) same: bool,
 }
 
 impl Tops {
@@ -55,8 +64,30 @@ impl Tops {
         (z.len() == self.z.len()).then(|| Tops {
             z: z.iter().map(|z| z.unwrap_or(UNSEEN_M)).collect(),
             known: Vec::new(),
+            holes: Vec::new(),
             ..*self
         })
+    }
+
+    /// The holes dug, for the laser: the robot is not told.
+    pub(crate) fn dig(&mut self) {
+        for [x0, y0, x1, y1, deep] in std::mem::take(&mut self.holes) {
+            let cells = |lo: f64, hi: f64, n: usize| {
+                let at = |v: f64| ((v / self.cell).round().max(0.0) as usize).min(n);
+                at(lo)..at(hi)
+            };
+            let (is, js) = (cells(x0, x1, self.width), cells(y0, y1, self.height));
+            for k in js.flat_map(|j| is.clone().map(move |i| (i, j))) {
+                self.z[k.1 * self.width + k.0] -= deep;
+            }
+        }
+    }
+
+    /// Where the floor should be, as the robot has it.
+    fn drops(&self) -> Drops {
+        let seen = |z: &f64| if *z < UNSEEN_M { *z } else { f64::NAN };
+        let tops: Vec<f64> = self.z.iter().map(seen).collect();
+        Drops::new((DVec2::ZERO, self.cell, [self.width, self.height]), &tops)
     }
 
     pub(crate) fn whole(&self) -> bool {
@@ -154,13 +185,19 @@ pub(crate) fn noise(n: u64) -> f64 {
     (-2.0 * (1.0 - u(0)).ln()).sqrt() * (2.0 * PI * u(1)).cos()
 }
 
+/// Whether the building or the floor is at `p`, `z` up.
+pub(crate) fn ends(tops: &Tops, p: DVec2, z: f64) -> bool {
+    tops.at(p)
+        .is_none_or(|top| top > z || (z <= 0.0 && top >= 0.0))
+}
+
 /// How far a beam along `d`, rising by `rise` (m a metre), goes before the
 /// building or the floor, up to `max_m`.
 pub(crate) fn reach(tops: &Tops, eye: Eye, rise: f64, d: DVec2, max_m: f64) -> f64 {
     let mut r = STEP_M;
     while r < max_m {
         let z = eye.z + rise * r;
-        if z <= 0.0 || tops.at(eye.at + d * r).is_none_or(|top| top > z) {
+        if ends(tops, eye.at + d * r, z) {
             return r;
         }
         r += STEP_M;
@@ -301,11 +338,15 @@ pub(crate) struct Eyes {
     sequence: u64,
     known: Option<Tops>,
     survey: Survey,
+    drops: Drops,
 }
 
 impl Eyes {
-    pub(crate) fn new(known: Option<Tops>) -> Option<Self> {
+    /// Before `tops` has its holes dug: the robot has none of them.
+    pub(crate) fn new(tops: &mut Tops) -> Option<Self> {
+        let known = tops.take_known();
         Some(Self {
+            drops: known.as_ref().unwrap_or(tops).drops(),
             tracker: Cartesian3DTracker::new(tracking()).ok()?,
             kind: Kind::default(),
             sequence: 0,
@@ -332,7 +373,15 @@ impl Eyes {
                 tops, known, eye, tilt, really, &people, q.chin, q.mid, q.t, q.seed, false,
             );
             let tracks = self.track(&seen.found, q.t);
-            return json!({ "t": q.t, "tracks": tracks, "lean": [0.0, 0.0], "dome": true, "scan": seen.scan });
+            // From where it is: it stands there, so there is floor.
+            let o = at.extend(eye.z);
+            let pts: Vec<DVec3> = seen.cloud.iter().map(|p| o + *p).collect();
+            self.drops.found(at, UNDER_FOOT_M);
+            self.drops.see(o + seen.lidar, &pts);
+            let cm = |v: f64| (v * 100.0).round() / 100.0;
+            let gone = self.drops.cells(at);
+            let gone: Vec<[f64; 2]> = gone.iter().map(|c| [cm(c.x), cm(c.y)]).collect();
+            return json!({ "t": q.t, "tracks": tracks, "lean": [0.0, 0.0], "dome": true, "scan": seen.scan, "drops": gone });
         }
         let beams: Vec<Beam> = (0..BEAMS)
             .map(|k| {

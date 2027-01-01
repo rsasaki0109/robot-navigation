@@ -31,7 +31,9 @@
 //! - `set_tops(ptr, len)`: `{"width", "height", "cell", "z": [m, ...]}`: the
 //!   top of what stands in each cell, for the laser; also forgets whom it
 //!   has seen. With `"known"` (m, or null where not seen), as the robot has
-//!   it from a map of its own: people are what does not fit that.
+//!   it from a map of its own: people are what does not fit that. `"holes"`:
+//!   `[[x0, y0, x1, y1, depth]]` in the floor, for the laser only; with
+//!   `"same": true` it is the same building, and nothing seen is forgotten.
 //! - `survey(ptr, len)`: as `sense` with `"dome"`, but into a map of its own
 //!   (`survey.rs`), begun by `set_tops`; with `"map"`, the robot's radius,
 //!   the answer has that so far: `"map": {"top", "walk"}`, by cell, and
@@ -45,7 +47,9 @@
 //!   (rad), for that laser where a Go2 has it, or "mid": [heading, nose
 //!   down (rad)] for a Mid-360 on its back}`; returns `{"t", "tracks":
 //!   [[id, x, y, vx, vy, sigma]], "lean": how to lean to see most of
-//!   "ahead", "scan": [x, y, z, 1 on a person, ... per beam]}`.
+//!   "ahead", "scan": [x, y, z, 1 on a person, ... per beam]}`, and from a
+//!   3D laser `"drops"`: `[[x, y]]`, the cells where the floor is not there
+//!   (`drops.rs`).
 //! - On such tracks, a plan has `"people_sigma"` (m, one each) and
 //!   `"narrow"` (m/s): with no safe way on the ground, it looks again with
 //!   people's uncertainty growing by no more than this.
@@ -58,6 +62,7 @@
 //!   answer then has `"team": [{plan...} or {"error"}]`.
 
 mod dome;
+mod drops;
 mod legs;
 mod sense;
 mod survey;
@@ -319,11 +324,16 @@ pub unsafe extern "C" fn set_tops(ptr: *const u8, len: usize) -> u32 {
     let Some(mut tops) = tops.ok().filter(sense::Tops::whole) else {
         return 1;
     };
-    let Some(eyes) = sense::Eyes::new(tops.take_known()) else {
-        return 1;
-    };
-    EYES.with(|e| *e.borrow_mut() = Some((tops, eyes)));
-    0
+    EYES.with(|e| {
+        let mut e = e.borrow_mut();
+        let was = e.take().filter(|_| tops.same).map(|(_, eyes)| eyes);
+        let Some(eyes) = was.or_else(|| sense::Eyes::new(&mut tops)) else {
+            return 1;
+        };
+        tops.dig();
+        *e = Some((tops, eyes));
+        0
+    })
 }
 
 /// One scan of the robot's own laser; see the module docs.

@@ -13,7 +13,8 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use glam::{DVec2, DVec3};
 
 use crate::sense::{
-    noise, person, reach, Eye, Person, Tops, BODY_M, HIP_M, NOISE_M, SHIN_M, STEP_M, TILT_SIGMA,
+    ends, noise, person, reach, Eye, Person, Tops, BODY_M, HIP_M, NOISE_M, SHIN_M, STEP_M,
+    TILT_SIGMA,
 };
 use crate::survey;
 
@@ -83,7 +84,7 @@ fn sharp(tops: &Tops, eye: Eye, rise: f64, d: DVec2, r: f64) -> f64 {
     for _ in 0..5 {
         let mid = (free + met) / 2.0;
         let z = eye.z + rise * mid;
-        if z <= 0.0 || tops.at(eye.at + d * mid).is_none_or(|top| top > z) {
+        if ends(tops, eye.at + d * mid, z) {
             met = mid;
         } else {
             free = mid;
@@ -100,7 +101,6 @@ pub(crate) struct Seen {
     pub(crate) scan: Vec<f64>,
     /// The points from the body, held level as it takes itself to stand; and
     /// the laser from there.
-    /// None unless asked for.
     pub(crate) cloud: Vec<DVec3>,
     pub(crate) lidar: DVec3,
 }
@@ -179,12 +179,14 @@ pub(crate) fn look(
         }
         let met = r;
         let r = r + NOISE_M * noise((1 << 41) + seed * n + k) / climbs.hypot(1.0);
-        if survey {
-            // Not the step after it met something, but where it did: heights
-            // are found from those before, and centimetres would add up.
-            let r = r - met + sharp(tops, eye, climbs, d, met);
-            cloud.push(lidar + (d * r).extend(thought * r));
-        }
+        // For a map, not the step after it met something, but where it did:
+        // heights are found from those before, and centimetres would add up.
+        let on = if survey {
+            r - met + sharp(tops, eye, climbs, d, met)
+        } else {
+            r
+        };
+        cloud.push(lidar + (d * on).extend(thought * on));
         let short = r + 0.2;
         let found = [0.0, 3.0 * TILT_SIGMA, -3.0 * TILT_SIGMA].iter().all(|m| {
             let rise = thought + m * (1.0 + thought * thought);
