@@ -30,24 +30,35 @@ TAKES = ("before", "now", "shut")
 FALL_S = 0.8
 
 
-def data(d, stack):
-    os.environ["STAIRS_WORLD"] = "office"
+def data(d, stack, world):
+    os.environ["STAIRS_WORLD"] = world
     argv, sys.argv = sys.argv, ["x", "drawn", os.devnull]
     sys.path.insert(0, os.path.join(stack, "scripts/ros2"))
     import stairs_nav2 as sn
 
     sys.argv = argv
     ease = lambda u: (lambda u: u * u * (3 - 2 * u))(min(1, max(0, u)))  # noqa: E731
+    w = sn.WORLD
     for take in TAKES:
         here = os.path.join(d, take)
         run = json.load(open(os.path.join(here, "run.trace")))
         tr, hole = run["trace"], run["hole"]
         lines = lambda n: [json.loads(q) for q in open(os.path.join(here, n))]  # noqa: E731
-        both = [(q["t"] - run["t0"], r.get("drops", [])) for q, r in zip([q for q in lines("frames") if "t" in q], lines("replies"))]
-        ends = sn.kept_off(sn.WORLD.people, hole)
+        both = [(q["t"] - run["t0"], r) for q, r in zip([q for q in lines("frames") if "t" in q], lines("replies"))]
+        ends = sn.kept_off(w.people, hole)
         ways = sn.people_at(ends)
-        seen = next((t for t, r in both if r), math.inf)
-        past = next((q[0] for q in tr if q[1] > hole[2] + 0.5), math.inf)
+        end = tr[-1][0]
+        off = lambda x, y: math.hypot(max(hole[0] - x, 0, x - hole[2]), max(hole[1] - y, 0, y - hole[3]))  # noqa: E731
+        level = sn.ground((hole[0] + hole[2]) / 2, (hole[1] + hole[3]) / 2)
+        seen = next((t for t, r in both if r.get("drops")), math.inf)
+        past = max((q[0] for q in tr if off(q[1], q[2]) < 0.9), default=math.inf)
+        near = next((q[0] for q in tr if off(q[1], q[2]) < 2.2), end - 3)
+        # Its nose, as the simulation turns it: to where it is asked, at 1 rad/s.
+        noses, nod = [], 0.0
+        for k in range(round(end * 100) + 1):
+            asked = next((r["nod"] for t, r in reversed(both) if t <= k / 100 and "nod" in r), 0.0) if k % 5 == 0 else asked
+            nod += max(-0.01, min(0.01, asked - nod))
+            noses.append(nod)
 
         def picture(t):
             x, y, th = between(tr, t)
@@ -55,26 +66,34 @@ def data(d, stack):
             if plan:
                 k = min(range(len(plan)), key=lambda k: math.dist(plan[k], (x, y)))
                 plan = [[x, y], *(q for q in plan[k:] if math.dist(q, (x, y)) > 0.3)]
-            return {"robot": [t, x, y, th], "people": walkers(ways, ends, (run["start"] * sn.APART_S + t) * 30), "plan": plan,
-                    "drops": next((r for s, r in reversed(both) if s <= t), []), "may": [], "wrong": [], "sure": []}
+            nod = noses[min(len(noses) - 1, max(0, round(t * 100)))]
+            # How near before it the lowest beam meets the floor there.
+            gx = (sn.ground(x + 0.3, y) - sn.ground(x - 0.3, y)) / 0.6
+            gx = (gx if abs(gx) < 0.5 else 0.0) * math.cos(th)
+            low = sn.NOSE_DOWN + math.radians(7) + nod - math.atan(gx)
+            high = sn.ground(x, y) + sn.BODY + sn.MOUNT[2] - sn.ground(x + 0.6 * math.cos(th), y + 0.6 * math.sin(th))
+            blind = min(1.8, sn.MOUNT[0] + high / math.tan(low)) if low > 0.05 else 1.8
+            return {"robot": [t, x, y, th], "people": walkers(ways, ends, (run["start"] * sn.APART_S + t) * 30), "plan": plan, "nod": nod,
+                    "blind": blind if off(x, y) < 2.2 and sn.ground(x, y) > level - 0.2 else 0, "drops": next((r.get("drops", []) for s, r in reversed(both) if s <= t), []), "may": [], "wrong": [], "sure": []}
 
-        end = tr[-1][0]
         # From when, and slowed to half from when to when.
-        t, a, b = {"before": (4.0, end - 1.5, end), "now": (4.0, seen - 0.5, past), "shut": (seen - 3.0, seen - 0.3, seen + 2.0)}[take]
+        first = near - 6
+        t, a, b = {"before": (first, near, end), "now": (first, near, min(past, seen + 3)), "shut": (near - 3, near, seen + 1.5)}[take]
         pictures = []
-        while t < end:
-            speed = 0.5 if a <= t < b else 1 if t < a or take == "shut" else 2
-            phase = "walks" if t < seen else "past" if t > past else "sees"
-            near = 1 - ease((t - past) / 3) if take == "now" else 1
-            pictures.append({**picture(t), "near": near, "speed": speed, "phase": phase})
+        while t < min(end, seen + 5 if take == "shut" else end):
+            speed = 0.5 if a <= t < b else 1 if t < past or take == "shut" else 2
+            p = picture(t)
+            phase = "past" if t > past and take == "now" else "sees" if t >= seen else "looks" if p["nod"] > 0.05 and t >= near else "climbs" if t >= near else "walks"
+            p = {**p, "near": ease((t - first) / 4) * (1 - ease((t - past) / 3) if take == "now" else 1), "speed": speed, "phase": phase}
+            pictures.append(p)
             t += speed / FPS
         if run["fell"]:
             n = round(FALL_S * FPS)
-            pictures += [{**picture(end), "plan": [], "near": 1, "speed": 0.5, "phase": "falls", "fall": (k + 1) / n} for k in range(n)]
-        w = sn.WORLD
-        world = {"size": w.size, "loft": w.loft, "up": w.up, "flight": w.flight, "boxes": w.boxes, "goal": w.goal, "hole": hole, "look": (hole[0] + hole[2]) / 2 - 0.6}
-        json.dump({"world": world, "pictures": pictures, **{k: run[k] for k in ("there", "fell", "contacts", "closest_m")}}, open(os.path.join(here, "lost.json"), "w"))
-        print(take, len(pictures), f"{len(pictures) / FPS:.1f} s", "first seen", round(seen, 1), "past", past, "end", end, "contacts", run["contacts"])
+            pictures += [{**picture(end), "plan": [], "blind": 0, "near": 1, "speed": 0.5, "phase": "falls", "fall": (k + 1) / n} for k in range(n)]
+        scene = {"size": w.size, "loft": w.loft, "up": w.up, "flight": w.flight, "boxes": w.boxes, "goal": w.goal, "hole": hole,
+                 "near": [(hole[0] + hole[2]) / 2 + (0.6 if w.flight[4] == "-x" else -0.6), (w.flight[1] + w.flight[3]) / 2]}
+        json.dump({"world": scene, "pictures": pictures, **{k: run[k] for k in ("there", "fell", "contacts", "closest_m")}}, open(os.path.join(here, "lost.json"), "w"))
+        print(take, len(pictures), f"{len(pictures) / FPS:.1f} s", "near", near, "first seen", round(seen, 1), "past", past, "end", end, "contacts", run["contacts"])
 
 
 # Fell in, of how many climbs, before and now (robot-autonomy's
@@ -87,12 +106,17 @@ NOTES_TALL = ["Without a hole: no false alarm in 132 climbs.", "", "With a way r
               "The real ROS 2 node; a simulated building,", "robot and people. Not tried on a real robot."]
 OPEN_S, END_S, CARD_S = 1.5, 1.8, 7.0
 SAY = {
-    ("before", "walks"): ("Before: a hole that is not on the map", "Green: its plan. Its map says there is floor", TEXT),
-    ("before", "falls"): ("It falls in", "", BAD),
+    ("before", "walks"): ("Before: a hole that is not on the map", "Green: its plan. It keeps off holes that it sees", TEXT),
+    ("before", "climbs"): ("As it climbs, it looks over the floor", "Orange: floor before its feet that its laser does not see", TEXT),
+    ("before", "falls"): ("It never saw the hole: it falls in", "", BAD),
     ("now", "walks"): ("Now: the same start, the same hole", "", TEXT),
-    ("now", "sees"): ("It sees that the floor is not there", "Red: where its laser sees under the floor. It plans round it", BAD),
+    ("now", "climbs"): ("Now: the same start, the same hole", "Orange: floor before its feet that its laser does not see", TEXT),
+    ("now", "looks"): ("It puts its nose down to look", "Orange: floor before its feet that its laser does not see", OURS),
+    ("now", "sees"): ("There is no floor there", "Red: where its laser sees under the floor. It plans round it", BAD),
     ("now", "past"): ("Round it, and on to its goal", "", GOOD),
     ("shut", "walks"): ("And with no way round?", "A trench from wall to wall, not on the map either", TEXT),
+    ("shut", "climbs"): ("And with no way round?", "A trench from wall to wall, not on the map either", TEXT),
+    ("shut", "looks"): ("It puts its nose down to look", "Orange: floor before its feet that its laser does not see", OURS),
     ("shut", "sees"): ("It sees the trench", "Red: where its laser sees under the floor", BAD),
 }
 
@@ -149,7 +173,7 @@ def frames(tall, d):
 
 def main(argv):
     if argv[1] == "data":
-        return data(argv[2], argv[3])
+        return data(*argv[2:5])
     out, d, tall = argv[1], argv[2], "--upright" in argv
     if "--still" in argv:
         k = int(float(argv[argv.index("--still") + 1]) * FPS)

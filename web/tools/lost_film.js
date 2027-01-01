@@ -46,6 +46,10 @@ const s = await surface("vinyl");
 for (const k of ["map", "normalMap", "roughnessMap"]) s[k].repeat.set(W / s.size, H / s.size);
 const vinyl = new THREE.MeshStandardMaterial({ map: s.map, normalMap: s.normalMap, roughnessMap: s.roughnessMap }), hole = q.world.hole;
 // A piece of the floor, its picture where the whole floor would have it.
+const [fx0, fy0, fx1, fy1, rises, steps] = q.world.flight, upper = (x, y) => q.world.up.some(([a, b, c, d]) => x >= a && y >= b && x < c && y < d);
+const along = (x) => (rises === "-x" ? fx1 - x : x - fx0) / (fx1 - fx0), inFlight = (x, y) => x >= fx0 && x < fx1 && y >= fy0 && y < fy1;
+const ground = (x, y) => (upper(x, y) ? LOFT : inFlight(x, y) ? along(x) * LOFT : 0);
+const tread = (x, y) => (upper(x, y) ? LOFT : inFlight(x, y) ? (Math.min(steps - 1, Math.floor(along(x) * steps)) + 1) * LOFT / steps : 0);
 const piece = (x0, y0, x1, y1) => {
   const g = new THREE.PlaneGeometry(x1 - x0, y1 - y0), uv = g.attributes.uv;
   for (let k = 0; k < uv.count; k++) uv.setXY(k, (x0 + uv.getX(k) * (x1 - x0)) / W, (y0 + uv.getY(k) * (y1 - y0)) / H);
@@ -57,10 +61,12 @@ const piece = (x0, y0, x1, y1) => {
 };
 if (hole) {
   const [x0, y0, x1, y1, deep] = hole;
-  for (const r of [[0, 0, W, y0], [0, y1, W, H], [0, y0, x0, y1], [x1, y0, W, y1]]) piece(...r);
-  const pit = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, deep, y1 - y0), new THREE.MeshStandardMaterial({ color: 0x4a4540, roughness: 1, side: THREE.BackSide }));
+  const base = ground((x0 + x1) / 2, (y0 + y1) / 2);
+  if (base > deep) piece(0, 0, W, H);
+  else for (const r of [[0, 0, W, y0], [0, y1, W, H], [0, y0, x0, y1], [x1, y0, W, y1]]) piece(...r);
+  const pit = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 - 0.02, deep, y1 - y0 - 0.02), new THREE.MeshStandardMaterial({ color: 0x4a4540, roughness: 1, side: THREE.BackSide }));
   pit.material = Array.from({ length: 6 }, (_, k) => { const m = pit.material.clone(); m.visible = k !== 2; return m; }); // open above
-  pit.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, -deep / 2 - 0.002));
+  pit.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, base - deep / 2 - 0.002));
   pit.receiveShadow = true;
   scene.add(pit);
 } else piece(0, 0, W, H);
@@ -68,17 +74,20 @@ const full = new Uint8Array(GW * GH);
 const fill = (x0, y0, x1, y1) => { for (let j = Math.round(y0 / CELL); j < Math.round(y1 / CELL); j++) for (let i = Math.round(x0 / CELL); i < Math.round(x1 / CELL); i++) full[j * GW + i] = 1; };
 fill(0, 0, W, 0.1); fill(0, H - 0.1, W, H); fill(0, 0, 0.1, H); fill(W - 0.1, 0, W, H);
 const place = (o, x0, y0, x1, y1, z = 0) => { o.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, z)); scene.add(o); };
-const [fx0, fy0, fx1, fy1, , steps] = q.world.flight, ground = (x, y) => (x >= fx1 ? LOFT : x >= fx0 && y >= fy0 && y < fy1 ? ((x - fx0) / (fx1 - fx0)) * LOFT : 0);
-const tread = (x, y) => (x >= fx1 ? LOFT : x >= fx0 && y >= fy0 && y < fy1 ? (Math.floor(((x - fx0) / (fx1 - fx0)) * steps) + 1) * LOFT / steps : 0);
 q.world.boxes.forEach(([x0, y0, x1, y1, top], n) => {
   if (top >= TOP) return fill(x0, y0, x1, y1);
-  const z = x0 > fx1 ? LOFT : 0, h = top - z;
+  const z = upper((x0 + x1) / 2, (y0 + y1) / 2) ? LOFT : 0, h = top - z;
   place((h < 0.9 ? makeTable : makeShelf)(x1 - x0, y1 - y0, h, n), x0, y0, x1, y1, z);
 });
-for (const [x0, y0, x1, y1] of q.world.up) place(makeLoft(x1 - x0, y1 - y0, LOFT), x0, y0, x1, y1);
+for (const [x0, y0, x1, y1] of q.world.up) {
+  const [a, b, c, d] = hole || [0, 0, 0, 0];
+  const cut = hole && a >= x0 && c <= x1 && b >= y0 && d <= y1;
+  for (const [p0, p1, p2, p3] of cut ? [[x0, y0, x1, b], [x0, d, x1, y1], [x0, b, a, d], [c, b, x1, d]] : [[x0, y0, x1, y1]]) place(makeLoft(p2 - p0, p3 - p1, LOFT), p0, p1, p2, p3);
+}
 for (let k = 0; k < steps; k++) {
   const w = (fx1 - fx0) / steps;
-  place(makeLoft(w, fy1 - fy0, ((k + 1) * LOFT) / steps), fx0 + k * w, fy0, fx0 + (k + 1) * w, fy1);
+  const n = rises === "-x" ? steps - 1 - k : k;
+  place(makeLoft(w, fy1 - fy0, ((n + 1) * LOFT) / steps), fx0 + k * w, fy0, fx0 + (k + 1) * w, fy1);
 }
 const room = makeRoom((i, j) => full[j * GW + i] === 1, GW, GH, CELL, TOP, V, "vinyl");
 scene.add(room.group); // without the glass over the cut walls, to see in
@@ -122,12 +131,23 @@ gone.frustumCulled = false;
 gone.count = 0;
 scene.add(gone);
 
+// The floor before its feet that its laser does not see.
+const blind = new THREE.Mesh(new THREE.BufferGeometry(), flat(0xffb020, 0.5));
+blind.material.side = THREE.DoubleSide;
+scene.add(blind);
+
 // Upright, the building's length goes away from us.
 const tall = innerHeight > innerWidth, camera = new THREE.PerspectiveCamera(26, innerWidth / innerHeight, 0.1, 100);
 const FAR = tall ? [[-27.5, 24.5, 0], [-1.9, 0, 0]] : [[0, 22.5, 16.6], [0, 0, 0.35]];
 const LOOK = (q.world.look ?? (tall ? 7.6 : 9.3)) - W / 2; // the middle of the near view
 const NEAR = tall ? [[LOOK - 15.8, 15.6, 0], [LOOK, 0, 0]] : [[LOOK, 16.8, 13.2], [LOOK, 0, 0.45]];
-if (hole) NEAR[0] = NEAR[0].map((v, k) => NEAR[1][k] + 0.7 * (v - NEAR[1][k])); // nearer, to see into it
+if (q.world.near) { // its own middle of the near view, and its own size
+  const [x, y] = q.world.near, c = V(x, y, LOFT / 2);
+  const k = W / 24, off = tall ? [-15.8, 15.6, 0] : [0, 16.3, 13.2];
+  for (const at of FAR) at.forEach((v, n) => { at[n] = v * (tall ? 0.62 : Math.max(k, 0.56)); });
+  NEAR[1] = [c.x, c.y, c.z];
+  NEAR[0] = NEAR[1].map((v, n) => v + 0.55 * off[n]);
+} else if (hole) NEAR[0] = NEAR[0].map((v, k) => NEAR[1][k] + 0.7 * (v - NEAR[1][k])); // nearer, to see into it
 window.count = q.pictures.length;
 window.show = (i, draw) => {
   const p = q.pictures[i], [t, x, y, th] = p.robot;
@@ -139,6 +159,7 @@ window.show = (i, draw) => {
     robot.position.y -= u * u * (hole[4] - 0.05);
   }
   tilt.rotation.z = -0.55 * Math.sin(Math.PI * Math.min(1, (p.fall || 0) * 0.85));
+  dog.getObjectByName("trunk").rotation.z = -(p.nod || 0);
   dog.userData.walk(t, x, y, ground(x, y), th, tread);
   people.forEach((m, n) => {
     if (!(m.visible = !!p.people[n])) return;
@@ -159,9 +180,15 @@ window.show = (i, draw) => {
     g.userData.see(at[3]);
   });
   const at = new THREE.Matrix4();
-  (p.drops || []).forEach(([x, y], n) => gone.setMatrixAt(n, at.makeTranslation(V(x, y, 0.02))));
+  (p.drops || []).forEach(([x, y], n) => gone.setMatrixAt(n, at.makeTranslation(V(x, y, ground(x, y) + 0.025))));
   gone.count = (p.drops || []).length;
   gone.instanceMatrix.needsUpdate = true;
+  if ((blind.visible = p.blind > 0.36)) {
+    blind.geometry.dispose();
+    blind.geometry = new THREE.RingGeometry(0.34, p.blind, 40, 1, -0.6, 1.2).rotateX(-Math.PI / 2);
+    blind.position.copy(V(x, y, Math.max(ground(x, y), ground(x + 0.5 * Math.cos(th), y + 0.5 * Math.sin(th))) + 0.03));
+    blind.rotation.y = th;
+  }
   if ((plan.visible = p.plan.length > 2)) {
     plan.geometry.dispose();
     plan.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p.plan.map(([a, b]) => V(a, b, ground(a, b) + 0.1))), 80, 0.045, 6);
