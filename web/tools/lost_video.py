@@ -29,6 +29,28 @@ SLOW, FAST = 1 / 3, 1.5
 WRONG = 0.3  # m off its place
 
 
+def between(rows, t):
+    """x, y, heading at t, of rows of (t, x, y, heading)."""
+    k = next((k for k, q in enumerate(rows) if q[0] >= t), len(rows) - 1)
+    a, b = rows[max(0, k - 1)], rows[k]
+    u = 0 if b[0] <= a[0] else min(1, max(0, (t - a[0]) / (b[0] - a[0])))
+    return [a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2]), a[3] + u * math.remainder(b[3] - a[3], math.tau)]
+
+
+def walkers(ways, ends, now):
+    """Everyone's x, y, heading and m/s at `now` of their `ways`, in its steps."""
+    k, u = int(now), now - int(now)
+    at = lambda k: ways[min(len(ways) - 1, max(0, k))]  # noqa: E731
+    people = []
+    for (ax, ay), (bx, by), end in zip(at(k), at(k + 1), ends):
+        v = math.dist((ax, ay), (bx, by)) * 30
+        # Which way it walks, also while it stands.
+        step = next((q for q in ((at(k - j), at(k + 1 - j)) for j in range(400)) if math.dist(q[0][len(people)], q[1][len(people)]) > 1e-4), None)
+        (cx, cy), (ex, ey) = (step[0][len(people)], step[1][len(people)]) if step else end[:2]
+        people.append([ax + u * (bx - ax), ay + u * (by - ay), math.atan2(ey - cy, ex - cx), v])
+    return people
+
+
 def data(d, stack):
     os.environ["STAIRS_WORLD"] = "office"
     argv, sys.argv = sys.argv, ["x", "drawn", os.devnull]
@@ -45,13 +67,6 @@ def data(d, stack):
     lost = [t for t, r in both if r.get("lost")]
     ways = sn.people_at()
 
-    def between(rows, t):
-        """x, y, heading at t, of rows of (t, x, y, heading)."""
-        k = next((k for k, q in enumerate(rows) if q[0] >= t), len(rows) - 1)
-        a, b = rows[max(0, k - 1)], rows[k]
-        u = 0 if b[0] <= a[0] else min(1, max(0, (t - a[0]) / (b[0] - a[0])))
-        return [a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2]), a[3] + u * math.remainder(b[3] - a[3], math.tau)]
-
     # Each place it may be in, followed from reply to reply.
     follow = []
     for t, r in both:
@@ -65,16 +80,7 @@ def data(d, stack):
 
     def picture(t):
         x, y, th = between(tr, t)
-        now = (k0 * sn.APART_S + t) * 30
-        k, u = int(now), now - int(now)
-        at = lambda k: ways[min(len(ways) - 1, max(0, k))]  # noqa: E731
-        people = []
-        for (ax, ay), (bx, by), end in zip(at(k), at(k + 1), sn.WORLD.people):
-            v = math.dist((ax, ay), (bx, by)) * 30
-            # Which way it walks, also while it stands.
-            step = next((q for q in ((at(k - j), at(k + 1 - j)) for j in range(400)) if math.dist(q[0][len(people)], q[1][len(people)]) > 1e-4), None)
-            (cx, cy), (ex, ey) = (step[0][len(people)], step[1][len(people)]) if step else end[:2]
-            people.append([ax + u * (bx - ax), ay + u * (by - ay), math.atan2(ey - cy, ex - cx), v])
+        people = walkers(ways, sn.WORLD.people, (k0 * sn.APART_S + t) * 30)
         is_lost = lost[0] <= t <= lost[-1]
         shown = {"may": [], "wrong": [], "sure": []}
         if is_lost:
