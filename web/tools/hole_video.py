@@ -5,7 +5,7 @@ look and goes round, or stops where there is no way round. Three climbs in 3D,
 and the counts of all in robot-autonomy's results/stairs_mid360_ros2.txt.
 
 The start, 255 in the house, was picked as one where it falls in without
-looking, and had a part in making the looking. Each take is the first recorded.
+looking, and had a part in making the looking. Each take is the first recorded of its version.
 
     python3 web/tools/hole_video.py data DIR STACK WORLD
         In a shell with ROS 2 (for STACK/scripts/ros2/stairs_nav2.py), from
@@ -104,13 +104,13 @@ def data(d, stack, world):
 # Fell in, of how many climbs (robot-autonomy's
 # results/stairs_mid360_ros2.txt): four buildings together.
 COLUMNS = ("no notice", "keeps off", "looks down")
-ROWS = [("A hole with a way round", "12 of 44", "7 of 100", "0 of 100"), ("A trench from wall to wall", "40 of 44", "6 of 100", "0 of 100")]
-NOTES = ["With a way round it got to its goal in 99 of 100. No hole: one false alarm in 100.",
-         "The price: looking down it touches more people, 12 of 100 climbs with no hole, 3 without looking.",
-         "It can still fall in. This start was picked to show a fall.",
+ROWS = [("A hole with a way round", "12 of 44", "4 of 100", "0 of 100"), ("A trench from wall to wall", "40 of 44", "5 of 100", "0 of 100")]
+NOTES = ["With a way round it got to its goal in 96 of 100. No hole: one false alarm in 200.",
+         "With no hole it touched someone in 11 of 200 climbs, and in 6 without looking: that can be chance.",
+         "It can still fall in: once in 36 on starts picked as hard. This one was picked to show a fall.",
          "The real ROS 2 node; a simulated building, robot and people. Not tried on a real robot."]
-NOTES_TALL = ["With a way round it got to its goal in", "99 of 100. No hole: one false alarm in 100.", "", "The price: looking down it touches more", "people, 12 of 100 climbs with no hole,", "3 without looking.", "",
-              "It can still fall in. This start was picked", "to show a fall.", "", "The real ROS 2 node; a simulated building,", "robot and people. Not tried on a real robot."]
+NOTES_TALL = ["With a way round it got to its goal in", "96 of 100. No hole: one false alarm in 200.", "", "With no hole it touched someone in 11 of", "200 climbs, and in 6 without looking:", "that can be chance.", "",
+              "It can still fall in: once in 36 on starts", "picked as hard. This one shows a fall.", "", "The real ROS 2 node; a simulated building,", "robot and people. Not tried on a real robot."]
 OPEN_S, END_S, CARD_S = 1.5, 1.8, 7.0
 SAY = {
     ("before", "walks"): ("A hole that is not on the map", "Green: its plan. It keeps off holes that it sees", TEXT),
