@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""A hole in the floor that is not on the map: before, the robot fell in; now
-it sees that the floor is not there and goes round, or stops where there is no
-way round. Start 135 of robot-autonomy's results/stairs_mid360_ros2.txt once
-more, in 3D, and the counts of all.
+"""A hole in the floor that is not on the map: looking only from its back, the
+robot fell in just over the head of the stairs; now it puts its nose down to
+look and goes round, or stops where there is no way round. Three climbs in 3D,
+and the counts of all in robot-autonomy's results/stairs_mid360_ros2.txt.
 
-    python3 web/tools/hole_video.py data DIR STACK
+The start, 255 in the house, was picked as one where it falls in without
+looking, and had a part in making the looking. Each take is the first recorded.
+
+    python3 web/tools/hole_video.py data DIR STACK WORLD
         In a shell with ROS 2 (for STACK/scripts/ros2/stairs_nav2.py), from
-        climbs with STAIRS_WORLD=office: STAIRS_HOLE=open with the brain of
-        2b6078e in DIR/before, with today's in DIR/now, and =shut in DIR/shut,
+        climbs with STAIRS_WORLD=WORLD: STAIRS_HOLE=open without --nod in
+        DIR/before, with --nod 0.35 in DIR/now, and =shut with it in DIR/shut,
         each with run.trace (STAIRS_TRACE's), frames (the node's BRAIN_FRAMES)
         and replies (the brain's to them): DIR/*/lost.json
     lost_film.js SITE DIR/TAKE wide 1280x590; ... tall 720x960, for each take
@@ -52,7 +55,9 @@ def data(d, stack, world):
         level = sn.ground((hole[0] + hole[2]) / 2, (hole[1] + hole[3]) / 2)
         seen = next((t for t, r in both if r.get("drops")), math.inf)
         past = max((q[0] for q in tr if off(q[1], q[2]) < 0.9), default=math.inf)
-        near = next((q[0] for q in tr if off(q[1], q[2]) < 2.2), end - 3)
+        # When it last came near it before seeing it (it may have passed below).
+        far = max((q[0] for q in tr if q[0] < min(seen, end) and off(q[1], q[2]) >= 2.2), default=0)
+        near = next((q[0] for q in tr if q[0] > far), end - 3)
         # Its nose, as the simulation turns it: to where it is asked, at 1 rad/s.
         noses, nod = [], 0.0
         for k in range(round(end * 100) + 1):
@@ -96,17 +101,19 @@ def data(d, stack, world):
         print(take, len(pictures), f"{len(pictures) / FPS:.1f} s", "near", near, "first seen", round(seen, 1), "past", past, "end", end, "contacts", run["contacts"])
 
 
-# Fell in, of how many climbs, before and now (robot-autonomy's
+# Fell in, of how many climbs (robot-autonomy's
 # results/stairs_mid360_ros2.txt): four buildings together.
-ROWS = [("A hole with a way round", "15 of 44", "4 of 132"), ("A trench from wall to wall", "40 of 44", "5 of 132")]
-NOTES = ["Without a hole: no false alarm in 132 climbs.", "With a way round it got to its goal in 116 of 132. Still fell in 9 of 264: its laser sees no floor",
-         "nearer than 1.3 m, and a hole just behind a corner may be seen too late.",
+COLUMNS = ("no notice", "keeps off", "looks down")
+ROWS = [("A hole with a way round", "12 of 44", "7 of 100", "0 of 100"), ("A trench from wall to wall", "40 of 44", "6 of 100", "0 of 100")]
+NOTES = ["With a way round it got to its goal in 99 of 100. No hole: one false alarm in 100.",
+         "The price: looking down it touches more people, 12 of 100 climbs with no hole, 3 without looking.",
+         "It can still fall in. This start was picked to show a fall.",
          "The real ROS 2 node; a simulated building, robot and people. Not tried on a real robot."]
-NOTES_TALL = ["Without a hole: no false alarm in 132 climbs.", "", "With a way round it got to its goal in", "116 of 132. Still fell in 9 of 264: its laser", "sees no floor nearer than 1.3 m, and a hole", "just behind a corner may be seen too late.", "",
-              "The real ROS 2 node; a simulated building,", "robot and people. Not tried on a real robot."]
+NOTES_TALL = ["With a way round it got to its goal in", "99 of 100. No hole: one false alarm in 100.", "", "The price: looking down it touches more", "people, 12 of 100 climbs with no hole,", "3 without looking.", "",
+              "It can still fall in. This start was picked", "to show a fall.", "", "The real ROS 2 node; a simulated building,", "robot and people. Not tried on a real robot."]
 OPEN_S, END_S, CARD_S = 1.5, 1.8, 7.0
 SAY = {
-    ("before", "walks"): ("Before: a hole that is not on the map", "Green: its plan. It keeps off holes that it sees", TEXT),
+    ("before", "walks"): ("A hole that is not on the map", "Green: its plan. It keeps off holes that it sees", TEXT),
     ("before", "climbs"): ("As it climbs, it looks over the floor", "Orange: floor before its feet that its laser does not see", TEXT),
     ("before", "falls"): ("It never saw the hole: it falls in", "", BAD),
     ("now", "walks"): ("Now: the same start, the same hole", "", TEXT),
@@ -135,7 +142,7 @@ def frames(tall, d):
         if last and take == "now":
             head, line, hue = "At its goal", f"{q['robot'][0]:.0f} s, {touched}", GOOD
         if last and take == "shut":
-            head, line, hue = "No way round: it stops before it", "And says so. Someone walked into it once as it stood" if log["contacts"] else "And says so", GOOD
+            head, line, hue = "No way round: it stops before it", "And says so. It touched someone once, before this clip" if log["contacts"] else "And says so", GOOD
         c.text((20, 16), head, font=font(36 if tall else 46), fill=hue)
         for k, part in enumerate(line.split(". ", 1) if tall else [line]):
             c.text((20, (74 if tall else 80) + 38 * k), part, font=font(27 if tall else 28, False), fill=TEXT)
@@ -156,15 +163,15 @@ def frames(tall, d):
     c.text((size[0] / 2, 80 if tall else 60), "Holes that are not on the map" if tall else "Holes that are not on the map: how often it fell in", font=font(40), fill=TEXT, anchor="mm")
     if tall:
         c.text((size[0] / 2, 135), "how often it fell in", font=font(28, False), fill=DIM, anchor="mm")
-    xs = (440, 620) if tall else (780, 1060)
-    for x, words in zip(xs, ("before", "now")):
-        c.text((x, 210 if tall else 145), words, font=font(26), fill=DIM, anchor="mm")
-    for k, (what, was, now) in enumerate(ROWS):
+    xs = (350, 490, 635) if tall else (690, 890, 1110)
+    for x, words in zip(xs, COLUMNS):
+        c.text((x, 210 if tall else 145), words, font=font(22 if tall else 26), fill=DIM, anchor="mm")
+    for k, (what, *counts) in enumerate(ROWS):
         y = (300 + 110 * k) if tall else (225 + 85 * k)
         words = what.replace(" with ", "\nwith ").replace(" from ", "\nfrom ") if tall else what
-        c.multiline_text((24 if tall else 130, y), words, font=font(26 if tall else 34), fill=OURS, anchor="lm")
-        for x, v, hue in zip(xs, (was, now), (BAD, GOOD)):
-            c.text((x, y), v, font=font(32 if tall else 42), fill=hue, anchor="mm")
+        c.multiline_text((24 if tall else 60, y), words, font=font(24 if tall else 32), fill=OURS, anchor="lm")
+        for x, v, hue in zip(xs, counts, (BAD, BAD, GOOD)):
+            c.text((x, y), v, font=font(26 if tall else 40), fill=hue, anchor="mm")
     for k, line in enumerate(NOTES_TALL if tall else NOTES):
         c.text((size[0] / 2, (560 if tall else 440) + k * 38), line, font=font(28 if tall else 26, False), fill=DIM, anchor="mm")
     c.text((size[0] / 2, size[1] - 45), "rsasaki0109.github.io/robot-navigation", font=font(32), fill=OURS, anchor="mm")
